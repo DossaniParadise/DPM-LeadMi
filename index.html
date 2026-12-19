@@ -211,6 +211,14 @@
   /* Simple mode: bench only. Labor and People & Certs stay in the code but are hidden until they come back. */
   body.simple .full-only { display: none !important; }
   body.simple.is-admin .full-only { display: none !important; }
+  /* View as (admins): banner + framed app while viewing as someone else */
+  .va-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+  .va-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--bg, #f6f7fb); border: 1px solid var(--line, #e2e8f0); border-radius: 9px; text-align: left; cursor: pointer; font: inherit; }
+  .va-row:hover { border-color: #f59e0b; background: #fff; }
+  .va-row b { font-size: .86rem; } .va-row span { font-size: .72rem; color: var(--muted, #64748b); }
+  #simBanner { position: sticky; top: 0; z-index: 400; display: flex; align-items: center; gap: 12px; padding: 8px 18px; background: #fef3c7; border-bottom: 2px solid #f59e0b; color: #78350f; font-size: .82rem; }
+  #simBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #f59e0b; color: #fff; padding: 3px 8px; border-radius: 5px; }
+  #simBanner button { margin-left: auto; }
   .gate .btn { margin-top: 12px; }
   .gate .gate-seg { margin-top: 14px; }
   .gate .gate-seg button { padding: 7px 16px; }
@@ -376,6 +384,7 @@
     <button class="hbtn admin-only full-only" onclick="openImport()">⬆ Import roster</button>
     <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn" onclick="exportReport()">⬇ Report</button>
+    <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
     <button class="hbtn admin-only" onclick="openSettings()">⚙ Settings</button>
     <button class="hbtn" onclick="signOut()" title="Sign out">⏻</button>
   </div>
@@ -480,6 +489,16 @@
 </div>
 
 <!-- Import modal -->
+<div class="backdrop" id="vaModal">
+  <div class="modal">
+    <div class="mh"><h3>View as…</h3><button class="x" onclick="closeModal('vaModal')">×</button></div>
+    <div class="mb">
+      <p style="font-size:.78rem;color:var(--muted);margin:0 0 8px;">See LeadMi exactly as a director, District Manager or store sees it. Editing is off while you're viewing as someone.</p>
+      <input type="search" id="vaSearch" placeholder="Search store #, store name or person…" oninput="filterViewAs(this.value)" style="width:100%;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font:inherit;">
+      <div class="va-list" id="vaList"></div>
+    </div>
+  </div>
+</div>
 <div class="backdrop" id="impModal">
   <div class="modal wide">
     <div class="mh"><h3>Import roster from Excel</h3><button class="x" onclick="closeModal('impModal')">×</button></div>
@@ -1389,6 +1408,70 @@ function pruneTree() {
   const un = tree.unassigned; un.children = (un.children || []).filter(pruneDm); un.stores = (un.stores || []).filter(ok);
   autoAlias = {};
 }
+/* ---------- View as (admins only), modeled on FixMi ----------
+   Builds the same session shape resolveSession makes, so the view matches what that person sees.
+   REAL_SESSION keeps the admin's own session; nothing is saved to sign-in storage while viewing as. */
+let REAL_SESSION = null;
+function viewAsSession(kind, id) {
+  const M = findmi || {}, rests = Object.values(M.restaurants || {}).filter(isRestaurant);
+  const numOf = r => digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+  const em = o => (o && o.email || "").toLowerCase();
+  if (kind === "director") {
+    const d = (M.directors || {})[id]; if (!d) return null;
+    const dms = new Set(Object.keys(M.areaCoaches || {}).filter(c => M.areaCoaches[c].assignedDirectorId === id));
+    return { email: em(d), role: "director", name: d.name, scope: "stores", refId: "fm_" + id, _sim: true, stores: new Set(rests.filter(r => r.assignedDirectorId === id || coachIds(r).some(c => dms.has(c))).map(numOf).filter(Boolean)) };
+  }
+  if (kind === "coach") {
+    const c = (M.areaCoaches || {})[id]; if (!c) return null;
+    return { email: em(c), role: "coach", name: c.name, scope: "stores", refId: "fm_" + id, _sim: true, stores: new Set(rests.filter(r => coachIds(r).includes(id)).map(numOf).filter(Boolean)) };
+  }
+  if (kind === "manager") {
+    const r = (M.restaurants || {})[id]; if (!r) return null; const num = numOf(r);
+    return { email: em(r), role: "manager", name: storeShort(r), scope: "stores", refId: "store_" + num, _sim: true, stores: new Set([num]) };
+  }
+  return null;
+}
+function viewAsRoster() {
+  const M = findmi || {}, list = [];
+  Object.entries(M.directors || {}).forEach(([id, d]) => list.push({ kind: "director", id, main: "Director · " + d.name, sub: "", k: "1" + d.name }));
+  Object.entries(M.areaCoaches || {}).forEach(([id, c]) => list.push({ kind: "coach", id, main: "District Manager · " + c.name, sub: "", k: "2" + c.name }));
+  Object.entries(M.restaurants || {}).filter(([, r]) => isRestaurant(r)).forEach(([id, r]) => {
+    const dm = coachIds(r).map(c => (M.areaCoaches || {})[c]).filter(Boolean).map(c => c.name).join(", ");
+    list.push({ kind: "manager", id, main: "Store · " + storeShort(r), sub: dm ? "District Manager: " + dm : "", k: "3" + (digits(r.storeNumber) || "").padStart(6, "0") });
+  });
+  return list.sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
+}
+window.openViewAs = function () {
+  if (!isAdmin()) return;
+  $("vaList").innerHTML = viewAsRoster().map(r => `<button class="va-row" data-s="${esc((r.main + " " + r.sub).toLowerCase())}" onclick="startViewAs('${r.kind}','${esc(r.id)}')"><b>${esc(r.main)}</b>${r.sub ? `<span>${esc(r.sub)}</span>` : ""}</button>`).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
+  $("vaSearch").value = ""; $("vaModal").classList.add("active"); setTimeout(() => $("vaSearch").focus(), 30);
+};
+window.filterViewAs = function (q) {
+  q = (q || "").toLowerCase().trim();
+  document.querySelectorAll("#vaList .va-row").forEach(r => r.style.display = r.dataset.s.includes(q) ? "" : "none");
+};
+window.startViewAs = function (kind, id) {
+  if (!REAL_SESSION && !isAdmin()) return;
+  const sim = viewAsSession(kind, id);
+  if (!sim) { toast("Couldn't load that view"); return; }
+  if (!REAL_SESSION) REAL_SESSION = SESSION;
+  closeModal("vaModal"); selectedId = null; clearSearch();
+  applySession(sim);
+  renderSimBanner();
+};
+window.returnToMyAccount = function () {
+  if (!REAL_SESSION) return;
+  const me = REAL_SESSION; REAL_SESSION = null;
+  const b = $("simBanner"); if (b) b.remove();
+  selectedId = null; clearSearch();
+  applySession(me);
+  toast("Back to your account");
+};
+function renderSimBanner() {
+  let b = $("simBanner");
+  if (!b) { b = document.createElement("div"); b.id = "simBanner"; document.querySelector("header").after(b); }
+  b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : ""} · editing is off</span><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
+}
 function applySession(sess) {
   SESSION = sess;
   document.body.classList.toggle("is-admin", isAdmin());
@@ -1396,7 +1479,7 @@ function applySession(sess) {
   buildTree();
   focusId = seesAll() ? null : (findNode(sess.refId) ? sess.refId : null);
   if (!focusId && !seesAll()) { const first = Object.values(storeIndex)[0]; if (first && SESSION.stores.size === 1) focusId = first.id; }
-  setLock(!["admin", "director", "coach", "manager"].includes(sess.role));
+  setLock(!!sess._sim || !["admin", "director", "coach", "manager"].includes(sess.role));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
   setTab("staffing");
@@ -1739,7 +1822,7 @@ function renderSelf() {
 
 window.signOut = function () {
   try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
-  SESSION = null; document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; { const sb = $("simBanner"); if (sb) sb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; selfId = null; focusId = null; clearSearch();
