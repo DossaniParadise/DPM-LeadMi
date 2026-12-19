@@ -1,0 +1,64 @@
+# DPM LeadMi
+
+One place to see how each store is staffed, how its labor is running, who the high-potential people are, and whether everyone's certifications are current. LeadMi is built on TrainMi and shares its database, so it covers everything TrainMi does.
+
+It's plain static files with no build step: `index.html`, `labor.js`, `staffing.js`. Host it with GitHub Pages (Settings → Pages → Deploy from a branch → `main` / root) or any static host.
+
+## Sign in
+
+Same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
+
+| Who | Sees | Can change |
+|---|---|---|
+| Overwatch admins (itsupport@, rahim@, or an `admins` entry in FindMi) | every store | everything: roster import, FindMi sync, settings, labor imports |
+| Support / Viewer | every store | nothing |
+| Director | their stores | certificates and talent notes in their stores |
+| District Manager | their stores | certificates and talent notes in their stores |
+| General Manager (store email + store password) | their store | certificates and talent notes in their store |
+
+Talent and notes are only shown for people below your own level.
+
+**No passwords are in this repository.** On first run the sign-in card shows *First-time setup*: an Overwatch admin enters each role password and the store-password prefix/suffix. Only a SHA-256 of each role password is saved (Firestore `config/auth`), and the browser remembers only that hash. Change them later in Settings → Sign-in passwords.
+
+Like FixMi, this is screen-level access: the page decides what each person sees.
+
+## Tabs
+
+**People**: the TrainMi hierarchy (VP → Directors → District Managers → stores → people), live from FindMi. Each card shows certification compliance, labor for the selected period (hours, OT %, cost, people on the clock) and high-potential counts. Click a person for their certificates and the **Talent & notes** panel: potential (High potential / Promotable / Develop), readiness, next role, and dated notes. Talent and notes are management-only and never appear in the employee self-service view.
+
+**Labor**: hours, overtime, estimated labor cost and headcount by role (Crew, Hourly mgmt, Manager, Salaried mgmt) per store, grouped by District Manager. It includes hours by day, a per-store people list, and **Hires & departures**.
+
+**Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
+
+## Every pay period
+
+Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `TimePunches.csv` (plus `Payroll.csv` when you have it). The preview shows:
+- the dates in the file; dates already saved are **replaced**, never doubled
+- **new hires**: people punching for the first time
+- **departures**: people who were active, have no punches since before this file starts, and aren't on this payroll
+- **rehires** and **transfers** (home store = the store with the most hours)
+
+Nothing is written until **Apply to database**. The first import is the baseline roster.
+
+## Data (Firestore, project `dpm-trainmi`)
+
+| Collection | What |
+|---|---|
+| `employees` | roster, certificates (shared with TrainMi), plus `talent` and `notes` |
+| `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
+| `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
+| `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
+| `labor_imports/{timestamp}` | import log |
+
+Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
+
+Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers have no rate, so their hours are counted but not costed.
+
+## Shared data contract (`window.LM`)
+
+- `LM.punches`: `{store, date, empId, first, last, timecard, role, inAt, outAt, hours, adj, group}` for every loaded month (the latest 2 months at start; earlier months load when the date filter reaches them)
+- `LM.payroll`: newest pay period's rows `{store, empId, timecard, name, role, rate, reg, ot, prem, total}`; `LM.payrollPeriods`: `[{from, to, rows}]`
+- `LM.people`: `{eid: {name, store, role, rate, firstSeen, lastSeen, status, events}}`; `LM.imports`: import log, newest first
+- `LM.range`: loaded punch span; `LM.available`: everything saved
+- `LM.findmi`: raw FindMi payload; `LM.stores[num]`: `{num, name, fullName, dmId, dmName, doName, managers}`
+- Event `leadmi-data` fires on `window` after an import, a date change or a FindMi load.
