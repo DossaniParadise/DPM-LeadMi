@@ -288,10 +288,10 @@
       });
       for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) { const n = heat.n[d] || 1; heat.mgr[d][h] /= n; heat.crew[d][h] /= n; }
 
-      const targets = { gm: DEFAULT_TARGETS.gm, agm: DEFAULT_TARGETS.agm, shift: liveTarget(fnum) || (bp && bp.shiftTarget) || DEFAULT_TARGETS.shift };
+      const targets = storeTargets(fnum, LM);
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || (bp && bp.dm ? bp.dm + " (bench plan)" : "") || "Unassigned";
-      const short = { gm: Math.max(0, targets.gm - gm.length), agm: Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length) };
+      const short = { gm: Math.max(0, targets.gm - gm.length), agm: Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length) };
       const status = short.gm ? "bad" : (short.agm || short.shift >= 3) ? "warn" : short.shift ? "watch" : "ok";
       rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, joined, left, otherSal, crew, targets, short, status, ready, bench: bp || null,
                   hasPunches: !!stores[num], gapHours, openHours, gapByDowHour, heat, empCount: emps.length });
@@ -348,6 +348,13 @@
   .stf .stf-bar select,.stf .stf-bar input[type=date],.stf .stf-bar input[type=search]{font-size:.8rem;padding:6px 8px;border:1px solid var(--line-2,#cbd5e1);border-radius:7px;background:var(--surface,#fff);height:32px}
   .stf .stf-bar label.chk{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;color:var(--ink-2,#334155)}
   .stf .stf-scroll{max-height:62vh;overflow:auto}
+  .stf .stf-sug{color:#7c3aed;font-style:italic;font-weight:700}
+  .stf .stf-tgs{display:flex;gap:10px;flex-wrap:wrap}
+  .stf .stf-tg{border:1px solid var(--line,#dee1e8);border-radius:8px;padding:8px 10px;min-width:130px;background:var(--surface,#fff)}
+  .stf .stf-tg .l{font-size:.64rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#64748b)}
+  .stf .stf-tg .row{display:flex;align-items:center;gap:6px;margin:3px 0;font-size:1.05rem}
+  .stf .stf-tg input{width:62px;font-size:.9rem;padding:4px 6px}
+  .stf .stf-tg .stf-sug{font-size:.72rem}
   `;
 
   /* ============================================================
@@ -387,6 +394,54 @@
     return S.stores.has(fnum);
   }
   function liveTarget(fnum) { const d = BENCH.docs["target_" + fnum]; return d && Number(d.shift) > 0 ? Number(d.shift) : 0; }
+  // Suggestions from punch history: enough shift managers that a manager is on the clock every open hour,
+  // and enough team members to cover the crew hours the store actually uses.
+  const HIST = { key: "", data: {} };
+  function storeHistory(LM) {
+    const P = (LM && LM.punches) || [];
+    const key = P.length + "|" + (P.length ? P[0].inAt + P[P.length - 1].inAt : "") + "|" + (G.storeIndex() ? Object.keys(G.storeIndex()).length : 0);
+    if (HIST.key === key) return HIST.data;
+    const by = {}, wk = d => { const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() - t.getDay()); return isoDay(t.getTime()); };
+    let crewH = 0, shiftH = 0; const crewPW = new Set(), shiftPW = new Set();
+    P.forEach(p => {
+      const f = fmNumOf(p.store), h = +p.hours || 0;
+      const s = by[f] || (by[f] = { days: new Set(), crew: 0, shift: 0, sal: 0, slots: new Set() });
+      s.days.add(p.date);
+      if (p.role === "Crew") { s.crew += h; crewH += h; crewPW.add(p.empId + "|" + wk(p.date)); }
+      else if (p.role === "Mgmt Hrly") { s.shift += h; shiftH += h; shiftPW.add(p.empId + "|" + wk(p.date)); }
+      else s.sal += h;
+      const a = parseTs(p.inAt), b = parseTs(p.outAt);
+      if (a == null || b == null || b <= a || (b - a) / 36e5 > MAX_PUNCH_HOURS) return;
+      for (let t = a; t < b; t += 36e5) { const d = new Date(t); s.slots.add(isoDay(t) + "|" + d.getHours()); }
+    });
+    const avgCrew = crewPW.size ? crewH / crewPW.size : 25, avgShift = shiftPW.size ? shiftH / shiftPW.size : 35;
+    // company-wide managers on the clock per open hour (peaks need more than one)
+    let mgrAll = 0, openAll = 0; Object.values(by).forEach(s => { mgrAll += s.shift + s.sal; openAll += s.slots.size; });
+    const ratio = openAll ? Math.max(1, mgrAll / openAll) : 1.5;
+    const out = {};
+    Object.entries(by).forEach(([f, s]) => {
+      const weeks = Math.max(1, s.days.size / 7);
+      const open = s.slots.size / weeks, crew = s.crew / weeks, sal = s.sal / weeks;
+      out[f] = { weeks, open: Math.round(open), crew: Math.round(crew), sal: Math.round(sal), avgCrew: Math.round(avgCrew), avgShift: Math.round(avgShift),
+                 ratio: Math.round(ratio * 10) / 10, need: Math.round(open * ratio),
+                 shift: Math.max(1, Math.round(Math.max(0, open * ratio - sal) / avgShift)), team: Math.max(1, Math.round(crew / avgCrew)) };
+    });
+    HIST.key = key; HIST.data = out; return out;
+  }
+  // Targets a GM / DM / Director set for a store; anything not set falls back to the history suggestion.
+  function storeTargets(fnum, LM) {
+    const d = BENCH.docs["target_" + fnum] || {}, h = storeHistory(LM)[fnum] || null;
+    const isSet = k => d[k] !== undefined && d[k] !== null && d[k] !== "" && !isNaN(+d[k]);
+    const pick = (k, sug, def) => isSet(k) ? { v: +d[k], src: "set" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
+    const t = { gm: pick("gm", null, 1), agm: pick("agm", null, 1), shift: pick("shift", h && h.shift, DEFAULT_TARGETS.shift), team: pick("team", h && h.team, 0) };
+    return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, by: d.by || "", at: d.at || 0 };
+  }
+  function canSetTargets() {
+    const S = G.session();
+    return G.canEdit() && (!S || ["admin", "director", "coach", "manager"].includes(S.role));
+  }
+  // "/6" for a set target, "/~5" in the suggestion color otherwise
+  function tgt(v, src) { return src === "set" ? `<span class="stf-muted">/${v}</span>` : `<span class="stf-sug" title="${src === "suggested" ? "Suggested from punch history. No target set for this store yet." : "Company default. No target set yet."}">/~${v}</span>`; }
   function liveReady(fnum) {
     return Object.entries(BENCH.docs).filter(([id, d]) => d && d.fmStore === fnum && !id.startsWith("promo_") && !id.startsWith("target_") && /^(R|R1)$/.test(d.code || ""))
       .map(([, d]) => ({ name: titleName(d.name), code: d.code }));
@@ -494,13 +549,13 @@
       all.forEach(p => { p.doc = BENCH.docs[p.eid] || {}; });
       const byName = (a, b) => a.name.localeCompare(b.name);
       shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); hipo.sort(byName); tm.sort(byName);
-      const target = liveTarget(num) || DEFAULT_TARGETS.shift;
+      const T = storeTargets(num, LM), target = T.shift;
       const counts = {}; CODES.forEach(c => counts[c] = 0);
       all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
       const candidates = [...shift, ...hipo, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
-      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, target, variance: shift.length - target, counts, candidates, people: all });
+      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, T, target, variance: shift.length - target, counts, candidates, people: all });
     });
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name));
     return { stores, trackFrom, hasPeople: Object.keys(byStore).length > 0 };
@@ -524,19 +579,20 @@
     if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
     const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
     const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
-    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">Variance</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">Variance</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
     let last = null;
     rows.forEach(s => {
       if (s.dm !== last) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
         const v = sum(g, x => x.variance);
-        h += `<tr class="stf-dm"><td colspan="12">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} (${v > 0 ? "+" : ""}${v}) · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} (${v > 0 ? "+" : ""}${v}) · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
       }
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
         <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
         <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
-        <td class="n">${pips(s.shift.length, s.target)}<b>${s.shift.length}</b><span class="stf-muted">/${s.target}</span></td>
+        <td class="n">${pips(s.shift.length, s.target)}<b>${s.shift.length}</b>${tgt(s.target, s.T.src.shift)}</td>
         <td class="n"><b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></td>
+        <td class="n"><b>${s.hipo.length + s.tm.length}</b>${tgt(s.T.team, s.T.src.team)}</td>
         ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
         <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
     });
@@ -562,13 +618,22 @@
     };
     const section = (title, list, sec, extra) => `<tr class="stf-dm"><td colspan="7">${title} <span class="stf-muted" style="font-weight:600">· ${list.length}${extra || ""}</span></td></tr>` +
       (list.length ? list.map(p => row(p, sec)).join("") : `<tr><td colspan="7" class="stf-muted" style="${/GM/.test(title) ? "color:var(--bad,#b91c1c);font-weight:700" : ""}">${/GM/.test(title) ? "Open seat" : "Nobody here yet"}</td></tr>`);
-    const tgt = edit ? `<label class="chk">Shift Manager Target <input type="number" min="0" max="20" data-act="target" value="${s.target}" style="width:58px"></label>` : `<span class="stf-note">Shift Manager Target <b>${s.target}</b></span>`;
+    const T = s.T, H = T.hist, canT = canSetTargets();
+    const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
+        <div class="row"><b>${have}</b><span class="stf-muted">of</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T.src[k] === "set" ? T[k] : `<span class="stf-sug">~${T[k]}</span>`}</b>`}</div>
+        ${sug != null ? `<div class="stf-sug" title="Based on punch history">~${sug} suggested</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
+    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
+      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.hipo.length + s.tm.length, H && H.team)}
+        ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
+      ${H ? `<div class="stf-note" style="margin-top:6px"><span class="stf-sug">Suggestions</span> come from about ${H.weeks.toFixed(1)} weeks of punches: the store is open ~${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's ~${H.need} manager hours. Salaried managers cover ~${H.sal}, so shift managers need ~${Math.max(0, H.need - H.sal)} hours at ~${H.avgShift} h each. Crew worked ~${H.crew} hours a week at ~${H.avgCrew} h per person. They update as you upload more punches.</div>` : ""}
+      ${canT ? "" : `<div class="stf-note">GMs, District Managers and Directors can set these after unlocking editing.</div>`}</div>`;
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)} · GM/AGM from FindMi · others from the punch roster</div></div>
-        ${tgt}<span class="stf-note">Variance to fill <b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
+        <span class="stf-note">Variance to fill <b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
         <button class="btn xs" data-act="bclose">Close</button></div></div>
+      ${targetPanel}
       <div class="stf-scroll" style="max-height:none"><table><thead><tr><th>Name</th><th>Date of hire</th><th class="n">Pay rate</th><th>Code</th><th>Comments</th><th>Mentor</th><th></th></tr></thead><tbody>
-        ${section("GM", s.gm, "gm")}${section("AGM", s.agm, "agm")}${section("Shift Managers", s.shift, "shift", ` of ${s.target} target`)}${section("High Potential Team Members", s.hipo, "hipo")}${section("Team Members", s.tm, "tm")}
+        ${section("GM", s.gm, "gm")}${section("AGM", s.agm, "agm")}${section("Shift Managers", s.shift, "shift", ` of ${s.target} ${T.src.shift === "set" ? "target" : "suggested"}`)}${section("High Potential Team Members", s.hipo, "hipo")}${section("Team Members", s.tm, "tm")}
       </tbody></table></div>
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
       ${edit ? "" : `<div class="stf-sec stf-note">Unlock editing to set codes, comments and mentors.</div>`}
@@ -634,7 +699,7 @@
         <div class="stat"><div class="l">Stores</div><div class="v">${scoped.length}</div><div class="s">${dms.length} District Manager${dms.length === 1 ? "" : "s"}</div></div>
         <div class="stat ${tot.gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v">${tot.gmOpen}</div><div class="s">per FindMi</div></div>
         <div class="stat ${tot.agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v">${tot.agmOpen}</div><div class="s">per FindMi</div></div>
-        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}<span class="stf-muted" style="font-size:1rem">/${tot.target}</span></div><div class="s">variance ${tot.shift - tot.target > 0 ? "+" : ""}${tot.shift - tot.target}</div></div>
+        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}<span class="stf-muted" style="font-size:1rem">/${tot.target}</span></div><div class="s">variance ${tot.shift - tot.target > 0 ? "+" : ""}${tot.shift - tot.target}${scoped.some(s => s.T.src.shift !== "set") ? ` · <span class="stf-sug">~ = suggested</span>` : ""}</div></div>
         <div class="stat ok"><div class="l">Ready now / ≤1 mo</div><div class="v">${tot.ready}</div><div class="s">coded R or R1</div></div>
         <div class="stat ${tot.risk ? "bad" : ""}"><div class="l">At risk</div><div class="v">${tot.risk}</div><div class="s">coded AR</div></div>
       </div>
@@ -646,13 +711,18 @@
       </div>
       ${sel ? benchSheet(sel, M) : ""}
       <div class="stf-panel">${benchRollup(M)}</div>
-      ${!sel && M.stores.length ? `<div class="stf-note">Select a store to open its bench sheet${G.canEdit() ? " and set codes, comments and mentors" : ""}.</div>` : ""}`;
+      ${!sel && M.stores.length ? `<div class="stf-note">Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. <span class="stf-sug">~ numbers</span> are suggestions from punch history until someone sets a target.</div>` : ""}
+      ${G.canEdit() ? `<div class="stf-note">Already filled in a District Manager's <b>Bench Planning Template</b> spreadsheet (like Paul's or Jennifer's .xlsx)? <label style="cursor:pointer;color:var(--navy,#251d7f);font-weight:700;text-decoration:underline">Copy its codes, comments and mentors in<input type="file" accept=".xlsx" multiple hidden data-act="seed"></label>. Only needed once; after that the plan lives here.</div>` : ""}`;
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
     on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; rerenderLast(); });
     on("bq", "input", e => { state.bq = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="bq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
     on("bclose", "click", () => { state.bsel = ""; rerenderLast(); });
-    on("target", "change", e => { const v = Math.max(0, Math.round(+e.target.value || 0)); if (sel) saveDoc("target_" + sel.num, { fmStore: sel.num, shift: v || DEFAULT_TARGETS.shift, ...stamp() }).then(rerenderLast); });
+    el.querySelectorAll("[data-tk]").forEach(inp => inp.addEventListener("change", () => {
+      if (!sel) return; const raw = inp.value.trim();
+      saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
+    }));
+    on("usesug", "click", () => { if (!sel || !sel.T.hist) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: sel.T.hist.shift, team: sel.T.hist.team, ...stamp() }).then(rerenderLast); });
     el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
       const tr = inp.closest("tr"), f = inp.dataset.bf, eid = inp.dataset.eid;
       const val = f === "section" ? (inp.checked ? "hipo" : "tm") : inp.value.trim();
@@ -700,6 +770,7 @@
     let t = STATUS_TXT[r.status];
     if (r.status === "warn") t = r.short.agm ? "No AGM" : `Short ${r.short.shift} shift`;
     if (r.status === "watch") t = `Short ${r.short.shift} shift`;
+    if ((r.status === "warn" || r.status === "watch") && !r.short.agm && r.targets.src.shift !== "set") t += " (vs suggestion)";
     return `<span class="pill ${{ bad: "bad", warn: "warn", watch: "info", ok: "ok" }[r.status]}">${esc(t)}</span>`;
   }
 
@@ -736,9 +807,9 @@
       h += `<tr class="stf-row ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
         <td><b>${esc(r.name)}</b> <span class="stf-muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="pill na">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
-        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="stf-muted">/${r.targets.shift}</span>${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
+        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b>${tgt(r.targets.shift, r.targets.src.shift)}${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
         <td class="n">${r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`}</td>
-        <td class="n">${r.crew.length}</td>
+        <td class="n"><b>${r.crew.length}</b>${tgt(r.targets.team, r.targets.src.team)}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
         <td>${statusChip(r)}</td></tr>`;
     });
@@ -852,7 +923,6 @@
       <div class="stf-bar"><h2 class="stf-title">Bench &amp; Staffing</h2>
         <div class="seg">${tabs.map(([k, l]) => `<button data-view="${k}" class="${state.view === k ? "on" : ""}">${l}</button>`).join("")}</div>
         <span class="grow"></span>
-        ${edit ? `<label class="btn" style="cursor:pointer" title="One-time seed: copies codes, comments, mentors, targets and promotions from Paul's or Jennifer's Bench Planning Template">⬆ Seed from bench template<input type="file" accept=".xlsx,.xls" multiple hidden data-act="seed"></label>` : ""}
       </div>
       ${BENCH.err ? `<div class="stf-note" style="color:var(--bad,#b91c1c)">${esc(BENCH.err)}</div>` : ""}
       ${BENCH.local && G.session() ? `<div class="stf-note" style="color:var(--warn,#b45309)">The shared database isn't connected, so bench edits are only saved in this browser.</div>` : ""}
