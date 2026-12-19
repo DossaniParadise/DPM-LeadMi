@@ -216,6 +216,14 @@
   #simBanner { position: sticky; top: 0; z-index: 400; display: flex; align-items: center; gap: 12px; padding: 8px 18px; background: #fef3c7; border-bottom: 2px solid #f59e0b; color: #78350f; font-size: .82rem; }
   #simBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #f59e0b; color: #fff; padding: 3px 8px; border-radius: 5px; }
   #simBanner button { margin-left: auto; }
+  /* Info tooltips: explanations live behind a small "i", not as captions */
+  .itip { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--muted); background: var(--surface); font: italic 700 10px/1 Georgia, serif; cursor: help; vertical-align: 1px; margin-left: 5px; user-select: none; flex: none; text-transform: none; letter-spacing: 0; }
+  .itip:hover, .itip:focus-visible { color: var(--navy); border-color: var(--navy); outline: none; box-shadow: 0 0 0 3px rgba(37,29,127,.12); }
+  .itip.lbl { width: auto; height: auto; border: 0; background: none; font: 600 .74rem/1.2 var(--font-sans); color: var(--muted); gap: 5px; display: inline-flex; align-items: center; }
+  .itip.lbl::before { content: "i"; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-2); font: italic 700 10px/1 Georgia, serif; }
+  .itip.lbl:hover, .itip.lbl:focus-visible { box-shadow: none; color: var(--navy); }
+  #tipPop { position: fixed; z-index: 2000; max-width: 320px; padding: 8px 11px; border-radius: 8px; background: var(--navy-900); color: #fff; font: 500 .76rem/1.45 var(--font-sans); box-shadow: var(--shadow-md); pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
+  #tipPop.on { opacity: 1; transform: none; }
   .gate .btn { margin-top: 12px; }
   .gate .gate-seg { margin-top: 14px; }
   .gate .gate-seg button { padding: 7px 16px; }
@@ -438,7 +446,7 @@
     <div class="mf"><button class="btn" onclick="closeModal('labImpModal')">Cancel</button><button class="btn ok" id="labImpApply" disabled>Apply to database</button></div>
   </div>
 </div>
-<footer>DPM LeadMi · v2.0 · District Managers, stores and GM/AGM alignments come live from DPM FindMi · Roster, certificates, talent notes and labor history live in Firestore (shared with TrainMi)</footer>
+<footer>DPM LeadMi · v2.0<span class="itip" tabindex="0" role="img" aria-label="About LeadMi" data-tip="District Managers, stores and GM/AGM come live from DPM FindMi. Roster, certifications, talent notes, bench plans and labor history are saved in Firestore.">i</span></footer>
 
 <!-- Sync modal -->
 <div class="backdrop" id="syncModal">
@@ -486,6 +494,27 @@
 </div>
 
 <!-- Import modal -->
+<div id="tipPop" role="tooltip"></div>
+<script>
+/* One shared tooltip for every [data-tip] element: hover or keyboard focus shows it, it stays inside the window. */
+(function () {
+  const pop = document.getElementById("tipPop"); let cur = null;
+  window.tipHtml = (text, label) => `<span class="itip${label ? " lbl" : ""}" tabindex="0" role="img" aria-label="${String(text).replace(/"/g, "&quot;")}" data-tip="${String(text).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">${label || "i"}</span>`;
+  function show(el) {
+    cur = el; pop.textContent = el.getAttribute("data-tip"); pop.classList.add("on");
+    const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.top - h - 8;
+    if (y < 8) y = r.bottom + 8;
+    pop.style.left = x + "px"; pop.style.top = y + "px";
+  }
+  function hide() { cur = null; pop.classList.remove("on"); }
+  document.addEventListener("mouseover", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t && t !== cur) show(t); else if (!t && cur) hide(); });
+  document.addEventListener("focusin", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t) show(t); });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+  addEventListener("scroll", hide, true);
+})();
+</script>
 <div class="backdrop" id="vaModal">
   <div class="modal">
     <div class="mh"><h3>View as…</h3><button class="x" onclick="closeModal('vaModal')">×</button></div>
@@ -2015,7 +2044,7 @@ function startFirestore() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="labor.js?v=20261219b"></script>
-<script src="staffing.js?v=20261219b" onerror="this.remove()"></script>
+<script src="labor.js?v=20261219c"></script>
+<script src="staffing.js?v=20261219c" onerror="this.remove()"></script>
 </body>
 </html>

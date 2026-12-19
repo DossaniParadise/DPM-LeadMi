@@ -37,7 +37,7 @@
   .lab .filters .fg { display: flex; flex-direction: column; gap: 3px; margin: 0; }
   .lab .filters label { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .lab .filters input, .lab .filters select { padding: 6px 8px; font-size: .85rem; }
-  .lab .src-note { font-size: .74rem; color: var(--muted); margin-left: auto; max-width: 460px; text-align: right; }
+  .lab .src-note { font-size: .74rem; color: var(--muted); margin-left: auto; align-self: center; }
   .lab .layout2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   @media (min-width: 1100px) { .lab .layout2.has-detail { grid-template-columns: minmax(0, 1fr) 540px; } }
   .lab .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; margin-bottom: 14px; min-width: 0; }
@@ -468,7 +468,7 @@
     const nums = new Set(shown.map(s => s.num));
     const ev = [];
     Object.values(LM.people || {}).forEach(p => (p.events || []).forEach(e => { if (e.d >= ui.from && e.d <= ui.to && nums.has(e.store)) ev.push(Object.assign({ name: p.name }, e)); }));
-    if (!ev.length && !(LM.imports || []).some(i => !i.baseline)) return `<div class="card"><h2>Hires &amp; departures</h2><div class="muted" style="font-size:.8rem;">Tracking starts with the next punch import: each new file is compared with what's saved, so new names show as hires, people with no punches since the last file show as departures, and home-store changes show as transfers.</div></div>`;
+    if (!ev.length && !(LM.imports || []).some(i => !i.baseline)) return `<div class="card"><h2>Hires &amp; departures${tipHtml("Each new punch file is compared with what is already saved: new names show as hires, people with no punches since the last file show as departures, and home-store changes show as transfers.")}</h2><div class="muted" style="font-size:.8rem;">Starts with the next punch import.</div></div>`;
     const lab = { hire: ["New hire", "ok"], rehire: ["Rehire", "ok"], term: ["Left", "bad"], transfer: ["Transfer", "info"] };
     const c = k => ev.filter(e => e.t === k).length;
     ev.sort((a, b) => b.d.localeCompare(a.d));
@@ -499,8 +499,8 @@
     const q = ui.q.toLowerCase();
     const shown = all.filter(s => (!ui.dm || (s.info.dmId || s.info.dmName) === ui.dm) && (!q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q)));
     $("labNote").innerHTML = usePayrollOT()
-      ? `Hours from time punches. Overtime from the payroll file. Cost = pay rate × regular hours + 1.5× on overtime. Salaried hours aren't costed.`
-      : `Partial date range: overtime is <b>estimated</b> from punches (hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week). Salaried hours aren't costed.`;
+      ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. Salaried hours aren't costed.", "How it's calculated")
+      : tipHtml(`This date range doesn't match a payroll period, so overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week. Salaried hours aren't costed.`, "Overtime estimated");
     const T = { hours: 0, hourly: 0, ot: 0, cost: 0, unc: 0, hc: 0, roles: {}, days: {} };
     shown.forEach(s => {
       T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.unc += s.uncostedHours; T.hc += s.hc;
@@ -520,7 +520,7 @@
     h += `<div class="layout2 ${sel ? "has-detail" : ""}"><div style="min-width:0;">`;
     h += `<div class="card"><h2>Hours by day <span class="r">${legendHTML()}</span></h2>${dayChart(T.days, "labChartAll")}</div>`;
     h += changesCard(shown);
-    h += `<div class="card"><h2>Stores by District Manager <span class="r">Click a store for its people and days</span></h2>${storeTable(shown, sel)}</div>`;
+    h += `<div class="card"><h2>Stores by District Manager${tipHtml("Click a store to see its people and day-by-day hours.")}</h2>${storeTable(shown, sel)}</div>`;
     h += `</div>${sel ? detailHTML(sel) : ""}</div>`;
     body.innerHTML = h;
     wireChart("labChartAll", T.days);
