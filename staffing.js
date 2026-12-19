@@ -232,9 +232,27 @@
 
       // Shift managers = anyone clocking Mgmt Hrly at this store who isn't the GM/AGM
       const shift = emps.filter(e => (e.roles["Mgmt Hrly"] || 0) > 0 && !e._title).sort((a, b) => b.hours - a.hours);
+      // Who joined or left the store's management this period.
+      // Hires, rehires, transfers and terms come from the import history (LM.people events);
+      // promotions and step-downs show up as people who started or stopped clocking as Mgmt Hrly.
       const prev = prevShift[num] || new Map();
-      const joined = hasPrev ? shift.filter(e => !prev.has(e.empId)) : [];
-      const left = hasPrev ? [...prev].filter(([id]) => !st.emps[id] || !(st.emps[id].roles["Mgmt Hrly"] || st.emps[id]._title)).map(([id, n]) => ({ empId: id, name: n })) : [];
+      const joined = [], left = [], seenJ = new Set(), seenL = new Set();
+      const people = (LM && LM.people) || null;
+      if (people) Object.entries(people).forEach(([eid, pp]) => (pp.events || []).forEach(ev => {
+        if (!ev.d || ev.d < from || ev.d > to || !MGR_ROLES[ev.role]) return;
+        const nm = titleName(pp.name || ""), role = ev.role === "Mgmt Hrly" ? "shift mgr" : "salaried mgr";
+        if (ev.store === num && /^(hire|rehire|transfer)$/.test(ev.t) && !seenJ.has(eid)) { seenJ.add(eid); joined.push({ empId: eid, name: nm, why: { hire: "new hire", rehire: "rehire", transfer: "transfer in" }[ev.t] + ", " + role, d: ev.d }); }
+        if (((ev.t === "term" && ev.store === num) || (ev.t === "transfer" && ev.from === num)) && !seenL.has(eid)) { seenL.add(eid); left.push({ empId: eid, name: nm, why: (ev.t === "term" ? "left" : "transferred out") + ", " + role, d: ev.d }); }
+      }));
+      if (hasPrev) {
+        shift.forEach(e => { if (!prev.has(e.empId) && !seenJ.has(e.empId)) { seenJ.add(e.empId); joined.push({ empId: e.empId, name: e.name, why: "started clocking as shift mgr" }); } });
+        prev.forEach((n, id) => {
+          const now = st.emps[id];
+          if (seenL.has(id) || (now && (now.roles["Mgmt Hrly"] || now._title))) return;
+          const pp = people && people[id];
+          seenL.add(id); left.push({ empId: id, name: n, why: pp && pp.status === "inactive" ? "left" : now ? "clocking as crew now" : "no punches this period" });
+        });
+      }
       const otherSal = salEmps.filter(e => !e._title);
       const crew = emps.filter(e => e.kind === "crew");
 
@@ -273,59 +291,50 @@
 
   /* ---------- styles (scoped under .stf, uses the app's CSS variables) ---------- */
   const CSS = `
-  .stf{--c-mgr:#251d7f;--c-crew:#0e7490;--c-gap:#e8091b;display:flex;flex-direction:column;gap:14px;padding:16px;max-width:1400px;margin:0 auto;width:100%}
-  .stf h2{font-family:var(--font-display,serif);font-size:1rem;letter-spacing:.06em;text-transform:uppercase;color:var(--navy,#251d7f)}
-  .stf .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .stf .bar .grow{flex:1}
-  .stf .btn{border:1px solid var(--line-2,#cbd5e1);background:var(--surface,#fff);border-radius:6px;padding:7px 12px;font-weight:700;font-size:.8rem;color:var(--ink-2,#334155)}
-  .stf .btn.primary{background:var(--navy,#251d7f);border-color:var(--navy,#251d7f);color:#fff}
-  .stf .btn:hover{filter:brightness(.97)}
-  .stf .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-  .stf .card{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow-sm)}
-  .stf .card .l{font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted,#64748b)}
-  .stf .card .v{font-size:1.6rem;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
-  .stf .card .s{font-size:.74rem;color:var(--muted,#64748b)}
-  .stf .panel{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:10px;box-shadow:var(--shadow-sm);overflow:hidden}
+  .stf{display:flex;flex-direction:column;gap:12px;padding:14px 16px 24px;max-width:1400px;margin:0 auto;width:100%}
+  .stf h2.stf-title{font-family:var(--font-display,serif);font-size:1rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy,#251d7f)}
+  .stf .stf-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .stf .stf-bar .grow{flex:1;min-width:0}
+  .stf .stf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .stf .stf-cards .stat .v{font-variant-numeric:tabular-nums}
+  .stf .stf-panel{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--navy,#251d7f);border-radius:10px;box-shadow:var(--shadow-sm);overflow:hidden}
+  .stf .stf-panel.accent{border-top-color:var(--red,#e8091b)}
   .stf table{width:100%;border-collapse:collapse;font-size:.82rem}
-  .stf th{position:sticky;top:0;background:var(--surface-2,#f7f8fb);text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#64748b);padding:8px 10px;border-bottom:1px solid var(--line,#dee1e8);white-space:nowrap}
+  .stf th{position:sticky;top:0;z-index:1;background:var(--surface-2,#f7f8fb);text-align:left;font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted,#64748b);padding:8px 10px;border-bottom:1px solid var(--line,#dee1e8);white-space:nowrap}
   .stf td{padding:8px 10px;border-bottom:1px solid var(--line,#dee1e8);vertical-align:middle}
   .stf td.n,.stf th.n{text-align:center;font-variant-numeric:tabular-nums}
-  .stf tr.dm td{background:var(--tint,#eef0fb);font-weight:800;color:var(--navy-800,#1b1660);font-size:.78rem}
-  .stf tr.st{cursor:pointer}
-  .stf tr.st:hover td{background:var(--surface-2,#f7f8fb)}
-  .stf tr.st.sel td{background:var(--tint-2,#e0e7ff)}
-  .stf .who{font-size:.72rem;color:var(--muted,#64748b);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .stf .chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.7rem;font-weight:800;white-space:nowrap}
-  .stf .ok{background:var(--ok-bg,#dcfce7);color:var(--ok,#15803d)}
-  .stf .watch{background:var(--info-bg,#eff6ff);color:var(--info,#1d4ed8)}
-  .stf .warn{background:var(--warn-bg,#fef3c7);color:var(--warn,#b45309)}
-  .stf .bad{background:var(--bad-bg,#fee2e2);color:var(--bad,#b91c1c)}
-  .stf .muted{color:var(--muted,#64748b)}
-  .stf .pips{display:inline-flex;gap:3px;vertical-align:middle;margin-right:6px}
-  .stf .pip{width:9px;height:9px;border-radius:2px;background:var(--line-2,#cbd5e1)}
-  .stf .pip.on{background:var(--navy,#251d7f)}
-  .stf .pip.over{background:#7c74d6}
-  .stf .detail{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px}
-  @media (max-width:900px){.stf .detail{grid-template-columns:1fr}}
-  .stf .sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
-  .stf .sec:last-child{border-bottom:0}
-  .stf .sec h4{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted,#64748b);margin-bottom:6px;display:flex;justify-content:space-between}
-  .stf .person{display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:.82rem}
-  .stf .person .h{color:var(--muted,#64748b);font-variant-numeric:tabular-nums;font-size:.76rem;white-space:nowrap}
-  .stf .heat{display:grid;grid-template-columns:38px repeat(24,minmax(14px,1fr));gap:2px;font-size:.62rem;font-variant-numeric:tabular-nums}
-  .stf .heat .c{height:24px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative}
-  .stf .heat .c.gap{outline:2px solid var(--c-gap);outline-offset:-2px}
-  .stf .heat .hd{color:var(--muted,#64748b);text-align:center;align-self:end}
-  .stf .heat .rl{color:var(--ink-2,#334155);font-weight:700;align-self:center}
-  .stf .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.72rem;color:var(--muted,#64748b);align-items:center}
-  .stf .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
-  .stf .tabs{display:inline-flex;border:1px solid var(--line-2,#cbd5e1);border-radius:6px;overflow:hidden}
-  .stf .tabs button{border:0;background:var(--surface,#fff);padding:6px 10px;font-size:.76rem;font-weight:700;color:var(--ink-2,#334155)}
-  .stf .tabs button.on{background:var(--navy,#251d7f);color:#fff}
-  .stf .empty{padding:40px 20px;text-align:center;color:var(--muted,#64748b)}
-  .stf .note{font-size:.74rem;color:var(--muted,#64748b)}
-  .stf select,.stf input[type=date],.stf input[type=search]{font-size:.8rem;padding:6px 8px;border:1px solid var(--line-2,#cbd5e1);border-radius:6px;background:var(--surface,#fff)}
-  .stf .scroll{max-height:62vh;overflow:auto}
+  .stf tr.stf-dm td{background:var(--tint,#eef0fb);font-weight:800;color:var(--navy-800,#1b1660);font-size:.76rem}
+  .stf tr.stf-row{cursor:pointer}
+  .stf tr.stf-row:hover td{background:var(--surface-2,#f7f8fb)}
+  .stf tr.stf-row.sel td{background:var(--tint-2,#e0e7ff)}
+  .stf .stf-who{font-size:.72rem;color:var(--muted,#64748b);max-width:200px;margin:0 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .stf .stf-muted{color:var(--muted,#64748b)}
+  .stf .stf-pips{display:inline-flex;gap:3px;vertical-align:middle;margin-right:6px}
+  .stf .stf-pip{width:9px;height:9px;border-radius:2px;background:var(--line-2,#cbd5e1)}
+  .stf .stf-pip.on{background:var(--navy,#251d7f)}
+  .stf .stf-pip.over{background:#7c74d6}
+  .stf .stf-detail{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:12px;align-items:start}
+  @media (max-width:900px){.stf .stf-detail{grid-template-columns:1fr}}
+  .stf .stf-sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
+  .stf .stf-sec:last-child{border-bottom:0}
+  .stf .stf-sec h4{font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted,#64748b);margin:0 0 6px;display:flex;justify-content:space-between;gap:8px}
+  .stf .stf-head{background:var(--tint,#eef0fb)}
+  .stf .stf-head h3{font-size:1.05rem;font-weight:800;color:var(--ink,#14161f)}
+  .stf .stf-person{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:.82rem}
+  .stf .stf-person .h{color:var(--muted,#64748b);font-variant-numeric:tabular-nums;font-size:.76rem;white-space:nowrap}
+  .stf .stf-heat{display:grid;grid-template-columns:38px repeat(24,minmax(14px,1fr));gap:2px;font-size:.62rem;font-variant-numeric:tabular-nums}
+  .stf .stf-heat .c{height:24px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--surface-2,#f7f8fb)}
+  .stf .stf-heat .c.gap{outline:2px solid var(--red,#e8091b);outline-offset:-2px}
+  .stf .stf-heat .hd{color:var(--muted,#64748b);text-align:center;align-self:end}
+  .stf .stf-heat .rl{color:var(--ink-2,#334155);font-weight:700;align-self:center}
+  .stf .stf-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.72rem;color:var(--muted,#64748b);align-items:center}
+  .stf .stf-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+  .stf .stf-empty{padding:36px 20px;text-align:center;color:var(--muted,#64748b);font-size:.85rem}
+  .stf .stf-note{font-size:.74rem;color:var(--muted,#64748b);line-height:1.45}
+  .stf .stf-note.info{color:var(--info,#1d4ed8)}
+  .stf .stf-bar select,.stf .stf-bar input[type=date],.stf .stf-bar input[type=search]{font-size:.8rem;padding:6px 8px;border:1px solid var(--line-2,#cbd5e1);border-radius:7px;background:var(--surface,#fff);height:32px}
+  .stf .stf-bar label.chk{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;color:var(--ink-2,#334155)}
+  .stf .stf-scroll{max-height:62vh;overflow:auto}
   `;
 
   /* ---------- rendering ---------- */
@@ -334,13 +343,13 @@
   function pips(have, target) {
     let h = "";
     const n = Math.max(have, target);
-    for (let i = 0; i < n; i++) h += `<span class="pip ${i < Math.min(have, target) ? "on" : i < have ? "over" : ""}"></span>`;
-    return `<span class="pips" aria-hidden="true">${h}</span>`;
+    for (let i = 0; i < n; i++) h += `<span class="stf-pip ${i < Math.min(have, target) ? "on" : i < have ? "over" : ""}"></span>`;
+    return `<span class="stf-pips" aria-hidden="true">${h}</span>`;
   }
   function countCell(list, target) {
     const n = list.length, cls = n >= target ? "" : "c-bad";
     const names = list.map(m => m.name + (m.guess ? "?" : "")).join(", ");
-    return `<td class="n"><b class="${cls}" style="${n < target ? "color:var(--bad,#b91c1c)" : ""}">${n}/${target}</b>${names ? `<div class="who" title="${esc(names)}">${esc(names)}</div>` : `<div class="who" style="color:var(--bad,#b91c1c)">Open</div>`}</td>`;
+    return `<td class="n"><b class="${cls}" style="${n < target ? "color:var(--bad,#b91c1c)" : ""}">${n}/${target}</b>${names ? `<div class="stf-who" title="${esc(names)}">${esc(names)}</div>` : `<div class="stf-who" style="color:var(--bad,#b91c1c)">Open</div>`}</td>`;
   }
   const STATUS_TXT = { bad: "No GM", warn: "Short", watch: "Thin bench", ok: "On target" };
 
@@ -348,7 +357,7 @@
     let t = STATUS_TXT[r.status];
     if (r.status === "warn") t = r.short.agm ? "No AGM" : `Short ${r.short.shift} shift`;
     if (r.status === "watch") t = `Short ${r.short.shift} shift`;
-    return `<span class="chip ${r.status}">${esc(t)}</span>`;
+    return `<span class="pill ${{ bad: "bad", warn: "warn", watch: "info", ok: "ok" }[r.status]}">${esc(t)}</span>`;
   }
 
   function overview(res) {
@@ -357,12 +366,12 @@
     const gmOpen = withP.filter(r => r.short.gm).length, agmOpen = withP.filter(r => r.short.agm).length;
     const shiftHave = withP.reduce((a, r) => a + Math.min(r.shift.length, r.targets.shift), 0), shiftTgt = withP.reduce((a, r) => a + r.targets.shift, 0);
     const gaps = withP.reduce((a, r) => a + r.gapHours, 0);
-    return `<div class="cards">
-      <div class="card"><div class="l">Stores</div><div class="v">${withP.length}</div><div class="s">with punches ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : ""}</div></div>
-      <div class="card"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">target 1 per store</div></div>
-      <div class="card"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--warn,#b45309)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">target 1 per store</div></div>
-      <div class="card"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave} seats to fill to target</div></div>
-      <div class="card"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s">crew on the clock, no manager</div></div>
+    return `<div class="stf-cards">
+      <div class="stat"><div class="l">Stores</div><div class="v">${withP.length}</div><div class="s">with punches ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : ""}</div></div>
+      <div class="stat ${gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">target 1 per store</div></div>
+      <div class="stat ${agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--warn,#b45309)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">target 1 per store</div></div>
+      <div class="stat"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave} seats to fill to target</div></div>
+      <div class="stat ${gaps ? "bad" : "ok"}"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s">crew on the clock, no manager</div></div>
     </div>`;
   }
 
@@ -371,21 +380,21 @@
     if (state.dm) rows = rows.filter(r => r.dm === state.dm);
     if (state.q) { const q = state.q.toLowerCase(); rows = rows.filter(r => (r.name + " " + r.num + " " + r.dm).toLowerCase().includes(q)); }
     if (state.onlyProblems) rows = rows.filter(r => r.status !== "ok");
-    if (!rows.length) return `<div class="empty">No stores match.</div>`;
-    let h = `<div class="scroll"><table><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
+    if (!rows.length) return `<div class="stf-empty">No stores match.</div>`;
+    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
     let lastDm = null;
     rows.forEach(r => {
       if (r.dm !== lastDm) {
         const grp = rows.filter(x => x.dm === r.dm);
         const s = grp.reduce((a, x) => a + Math.min(x.shift.length, x.targets.shift), 0), t = grp.reduce((a, x) => a + x.targets.shift, 0);
-        h += `<tr class="dm"><td colspan="8">District Manager: ${esc(r.dm)} <span class="muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · shift managers ${s}/${t}</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="8">District Manager: ${esc(r.dm)} <span class="stf-muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · shift managers ${s}/${t}</span></td></tr>`;
         lastDm = r.dm;
       }
-      h += `<tr class="st ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
-        <td><b>${esc(r.name)}</b> <span class="muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="chip watch">no punches</span>` : ""}</td>
+      h += `<tr class="stf-row ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
+        <td><b>${esc(r.name)}</b> <span class="stf-muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="pill na">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
-        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="muted">/${r.targets.shift}</span>${r.joined.length || r.left.length ? `<div class="who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} new</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} stopped</span>` : ""}</div>` : ""}</td>
-        <td class="n">${r.bench ? (r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="muted">0</span>`) : `<span class="muted" title="No bench plan imported for this store">—</span>`}</td>
+        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="stf-muted">/${r.targets.shift}</span>${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
+        <td class="n">${r.bench ? (r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`) : `<span class="stf-muted" title="No bench plan imported for this store">—</span>`}</td>
         <td class="n">${r.crew.length}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
         <td>${statusChip(r)}</td></tr>`;
@@ -401,16 +410,16 @@
 
   function detail(r, res) {
     if (!r) return "";
-    const person = (m, extra) => `<div class="person"><span>${esc(m.name)}${m.guess ? ' <span class="chip watch" title="Guessed from salaried punches; FindMi has no GM/AGM for this store">guess</span>' : ""}${m.train ? ' <span class="chip watch">training</span>' : ""}</span><span class="h">${extra}</span></div>`;
-    const mgrLine = (list, title, target) => `<div class="sec"><h4><span>${title}</span><span>${list.length}/${target}</span></h4>${list.length ? list.map(m => person(m, m.onClock === false ? '<span style="color:var(--warn,#b45309)">no punches</span>' : (m.hours || 0).toFixed(1) + " h")).join("") : '<div class="person" style="color:var(--bad,#b91c1c)">Open seat</div>'}</div>`;
-    const benchSec = r.bench ? `<div class="sec"><h4><span>Bench plan · ${esc(r.bench.dm)}</span><span>${r.ready.length} ready</span></h4>${
-      [...r.bench.shift.map(x => ({ ...x, s: "Shift" })), ...r.bench.hipo.map(x => ({ ...x, s: "High potential" })), ...r.bench.tm.map(x => ({ ...x, s: "Team member" }))].filter(x => x.code).map(x => `<div class="person"><span>${esc(titleName(x.name))} <span class="muted">· ${x.s}</span></span><span class="chip ${/^(R|R1)$/.test(x.code) ? "ok" : x.code === "AR" ? "bad" : "watch"}">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") || '<div class="note">No names filled in on this store\'s tab yet.</div>'}</div>`
-      : `<div class="sec"><h4><span>Bench plan</span></h4><div class="note">No Bench Planning Template covers this store. Import the District Manager's file to set targets and see who is ready.</div></div>`;
+    const person = (m, extra) => `<div class="stf-person"><span>${esc(m.name)}${m.guess ? ' <span class="pill info" title="Guessed from salaried punches; FindMi has no GM/AGM for this store">guess</span>' : ""}${m.train ? ' <span class="pill train">training</span>' : ""}</span><span class="h">${extra}</span></div>`;
+    const mgrLine = (list, title, target) => `<div class="stf-sec"><h4><span>${title}</span><span>${list.length}/${target}</span></h4>${list.length ? list.map(m => person(m, m.onClock === false ? '<span style="color:var(--warn,#b45309)">no punches</span>' : (m.hours || 0).toFixed(1) + " h")).join("") : '<div class="stf-person" style="color:var(--bad,#b91c1c)">Open seat</div>'}</div>`;
+    const benchSec = r.bench ? `<div class="stf-sec"><h4><span>Bench plan · ${esc(r.bench.dm)}</span><span>${r.ready.length} ready</span></h4>${
+      [...r.bench.shift.map(x => ({ ...x, s: "Shift" })), ...r.bench.hipo.map(x => ({ ...x, s: "High potential" })), ...r.bench.tm.map(x => ({ ...x, s: "Team member" }))].filter(x => x.code).map(x => `<div class="stf-person"><span>${esc(titleName(x.name))} <span class="stf-muted">· ${x.s}</span></span><span class="pill ${/^(R|R1)$/.test(x.code) ? "ok" : x.code === "AR" ? "bad" : "watch"}">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") || '<div class="stf-note">No names filled in on this store\'s tab yet.</div>'}</div>`
+      : `<div class="stf-sec"><h4><span>Bench plan</span></h4><div class="stf-note">No Bench Planning Template covers this store. Import the District Manager's file to set targets and see who is ready.</div></div>`;
 
     const H = r.heat, mode = state.heatMode;
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
     let max = 0; grid.forEach(row => row.forEach(v => { if (v > max) max = v; }));
-    let hm = `<div class="heat"><div></div>${Array.from({ length: 24 }, (_, h) => `<div class="hd">${h % 3 === 0 ? hourLabel(h) : ""}</div>`).join("")}`;
+    let hm = `<div class="stf-heat"><div></div>${Array.from({ length: 24 }, (_, h) => `<div class="hd">${h % 3 === 0 ? hourLabel(h) : ""}</div>`).join("")}`;
     [1, 2, 3, 4, 5, 6, 0].forEach(d => {
       hm += `<div class="rl">${DOW[d]}</div>`;
       for (let h = 0; h < 24; h++) {
@@ -425,26 +434,26 @@
     const worst = Object.entries(r.gapByDowHour).sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([k, n]) => { const [d, h] = k.split("|"); return `${DOW[d]} ${hourLabel(+h)}m (${n}×)`; });
 
-    const shiftList = r.shift.map(e => person(e, e.hours.toFixed(1) + " h · last " + fmtDay(e.last))).join("") || '<div class="person" style="color:var(--bad,#b91c1c)">None on the clock</div>';
-    const other = r.otherSal.length ? `<div class="sec"><h4><span>Other salaried on the clock</span><span>${r.otherSal.length}</span></h4>${r.otherSal.map(e => person(e, e.hours.toFixed(1) + " h")).join("")}<div class="note">Salaried punches that FindMi doesn't list as this store's GM or AGM (could be an MIT, a cover manager, or FindMi needs updating).</div></div>` : "";
+    const shiftList = r.shift.map(e => person(e, e.hours.toFixed(1) + " h · last " + fmtDay(e.last))).join("") || '<div class="stf-person" style="color:var(--bad,#b91c1c)">None on the clock</div>';
+    const other = r.otherSal.length ? `<div class="stf-sec"><h4><span>Other salaried on the clock</span><span>${r.otherSal.length}</span></h4>${r.otherSal.map(e => person(e, e.hours.toFixed(1) + " h")).join("")}<div class="stf-note">Salaried punches that FindMi doesn't list as this store's GM or AGM (could be an MIT, a cover manager, or FindMi needs updating).</div></div>` : "";
 
-    return `<div class="detail">
-      <div class="panel">
-        <div class="sec" style="background:var(--tint,#eef0fb)"><h2 style="font-size:.9rem">${esc(r.name)} <span class="muted" style="font-family:var(--font-sans);letter-spacing:0">#${esc(r.num)}</span></h2><div class="note">District Manager: ${esc(r.dm)}${r.gmSrc ? ` · GM/AGM from ${esc(r.gmSrc)}` : ""}</div></div>
+    return `<div class="stf-detail">
+      <div class="stf-panel accent">
+        <div class="stf-sec stf-head"><h3>${esc(r.name)} <span class="stf-muted" style="font-weight:600">#${esc(r.num)}</span></h3><div class="stf-note">District Manager: ${esc(r.dm)}${r.gmSrc ? ` · GM/AGM from ${esc(r.gmSrc)}` : ""}</div></div>
         ${mgrLine(r.gm, "General Manager", r.targets.gm)}${mgrLine(r.agm, "Assistant GM", r.targets.agm)}
-        <div class="sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev ? `<div class="note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">New since ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}:</b> ${esc(r.joined.map(e => e.name).join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">No manager punches this period:</b> ${esc(r.left.map(e => e.name).join(", "))}` : ""}${!r.joined.length && !r.left.length ? "Same shift managers as the period before." : ""}</div>` : ""}</div>
+        <div class="stf-sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev || r.joined.length || r.left.length ? `<div class="stf-note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">Joined:</b> ${esc(r.joined.map(e => e.name + " (" + e.why + ")").join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">Left:</b> ${esc(r.left.map(e => e.name + " (" + e.why + ")").join(", "))}` : ""}${!r.joined.length && !r.left.length ? "No manager changes this period." : ""}</div>` : ""}</div>
         ${other}${benchSec}
       </div>
-      <div class="panel">
-        <div class="sec"><div class="bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : "day"}</span></h4>
-          <div class="tabs" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
-        <div class="sec">${r.hasPunches ? hm : '<div class="empty">No punches for this store in the selected dates.</div>'}</div>
-        <div class="sec legend">
+      <div class="stf-panel">
+        <div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : "day"}</span></h4>
+          <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
+        <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
+        <div class="stf-sec stf-legend">
           ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
-            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--c-gap);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
+            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
         </div>
-        <div class="sec"><h4><span>Where coverage breaks</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="note">A manager was on the clock every hour crew was working.</div>'}
-          <div class="note" style="margin-top:6px">An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.</div></div>
+        <div class="stf-sec"><h4><span>Where coverage breaks</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="stf-note">A manager was on the clock every hour crew was working.</div>'}
+          <div class="stf-note" style="margin-top:6px">An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.</div></div>
       </div>
     </div>`;
   }
@@ -452,7 +461,7 @@
   function benchBar(res) {
     const files = res.benchFiles;
     const txt = files.length ? `Bench plans: ${files.map(f => `<b>${esc(f.dm)}</b> (${f.stores.length} store${f.stores.length === 1 ? "" : "s"})`).join(", ")}${res.benchUnmatched.length ? ` · <span style="color:var(--warn,#b45309)">${res.benchUnmatched.length} tab${res.benchUnmatched.length === 1 ? "" : "s"} without a store number (${esc(res.benchUnmatched.map(s => s.unit).join(", "))})</span>` : ""}` : "No Bench Planning Templates imported yet. Targets default to 1 GM, 1 AGM and 6 shift managers per store.";
-    return `<div class="note">${txt}</div>`;
+    return `<div class="stf-note">${txt}</div>`;
   }
 
   function render(container, LM) {
@@ -464,31 +473,31 @@
     const sel = res.rows.find(r => r.num === state.sel);
 
     container.innerHTML = `<div class="stf">
-      <div class="bar"><h2 class="grow">Store staffing</h2>
+      <div class="stf-bar"><h2 class="stf-title grow">Store staffing</h2>
         <label class="btn" style="cursor:pointer">⬆ Import bench plans<input type="file" accept=".xlsx,.xls" multiple hidden data-act="bench"></label>
         ${res.benchFiles.length ? `<button class="btn" data-act="clearbench" title="Forget imported bench plans">Clear bench plans</button>` : ""}
       </div>
-      ${!res.hasPunches ? `<div class="panel"><div class="empty">Import <b>TimePunches.csv</b> to see staffing. Bench plans can be imported now and will be matched by store number.</div></div>` : ""}
+      ${!res.hasPunches ? `<div class="stf-panel"><div class="stf-empty">Import <b>TimePunches.csv</b> to see staffing. Bench plans can be imported now and will be matched by store number.</div></div>` : ""}
       ${res.hasPunches ? overview(res) : ""}
-      <div class="bar">
+      <div class="stf-bar">
         <select data-act="dm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.dm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store…" value="${esc(state.q)}" data-act="q">
-        <label class="note"><input type="checkbox" data-act="probs" ${state.onlyProblems ? "checked" : ""}> Only stores below target</label>
+        <label class="chk"><input type="checkbox" data-act="probs" ${state.onlyProblems ? "checked" : ""}> Only stores below target</label>
         <span class="grow"></span>
-        <span class="note">Punches</span>
+        <span class="stf-note">Punches</span>
         <input type="date" data-act="from" value="${esc(state.from)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
-        <span class="note">to</span>
+        <span class="stf-note">to</span>
         <input type="date" data-act="to" value="${esc(state.to)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
         ${state.custom ? `<button class="btn" data-act="latest">Latest 2 weeks</button>` : ""}
       </div>
-      ${benchBar(res)}${state.msg ? `<div class="note" style="color:var(--info,#1d4ed8)">${esc(state.msg)}</div>` : ""}
-      <div class="panel">${table(res)}</div>
-      ${sel ? detail(sel, res) : res.hasPunches ? `<div class="note">Select a store to see its managers, bench and hour-by-hour coverage.</div>` : ""}
-      <div class="note">GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates. ${res.longPunches ? `${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}</div>
+      ${benchBar(res)}${state.msg ? `<div class="stf-note" style="color:var(--info,#1d4ed8)">${esc(state.msg)}</div>` : ""}
+      <div class="stf-panel">${table(res)}</div>
+      ${sel ? detail(sel, res) : res.hasPunches ? `<div class="stf-note">Select a store to see its managers, bench and hour-by-hour coverage.</div>` : ""}
+      <div class="stf-note">GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates. ${res.longPunches ? `${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}</div>
     </div>`;
 
     const rerender = () => render(container, LM);
-    container.querySelectorAll("tr.st").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
+    container.querySelectorAll("tr.stf-row").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
     container.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerender(); }));
     const on = (act, ev, fn) => { const el = container.querySelector(`[data-act="${act}"]`); if (el) el.addEventListener(ev, fn); };
     on("dm", "change", e => { state.dm = e.target.value; rerender(); });

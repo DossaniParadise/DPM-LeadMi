@@ -4,6 +4,24 @@ One place to see how each store is staffed, how its labor is running, who the hi
 
 It's plain static files with no build step: `index.html`, `labor.js`, `staffing.js`. Host it with GitHub Pages (Settings → Pages → Deploy from a branch → `main` / root) or any static host.
 
+## Sign in
+
+Same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
+
+| Who | Sees | Can change |
+|---|---|---|
+| Overwatch admins (itsupport@, rahim@, or an `admins` entry in FindMi) | every store | everything: roster import, FindMi sync, settings, labor imports |
+| Support / Viewer | every store | nothing |
+| Director | their stores | certificates and talent notes in their stores |
+| District Manager | their stores | certificates and talent notes in their stores |
+| General Manager (store email + store password) | their store | certificates and talent notes in their store |
+
+Talent and notes are only shown for people below your own level.
+
+**No passwords are in this repository.** On first run the sign-in card shows *First-time setup*: an Overwatch admin enters each role password and the store-password prefix/suffix. Only a SHA-256 of each role password is saved (Firestore `config/auth`), and the browser remembers only that hash. Change them later in Settings → Sign-in passwords.
+
+Like FixMi, this is screen-level access: the page decides what each person sees.
+
 ## Tabs
 
 **People**: the TrainMi hierarchy (VP → Directors → District Managers → stores → people), live from FindMi. Each card shows certification compliance, labor for the selected period (hours, OT %, cost, people on the clock) and high-potential counts. Click a person for their certificates and the **Talent & notes** panel: potential (High potential / Promotable / Develop), readiness, next role, and dated notes. Talent and notes are management-only and never appear in the employee self-service view.

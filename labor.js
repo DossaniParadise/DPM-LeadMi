@@ -146,7 +146,24 @@
 
   /* ---------- derived ---------- */
   let payIdx = {}, groupIdx = {};
+  const scoped = () => !!(window.SESSION_SCOPED && window.SESSION_SCOPED());
+  function applyScope() {   // non-admin sessions only keep their own stores' labor
+    LM._all = LM._all || {};
+    ["punches", "payroll", "people", "payrollPeriods"].forEach(k => { if (LM[k] !== LM._all[k + "_view"]) LM._all[k] = LM[k]; });
+    const all = LM._all;
+    groupIdx = {}; (all.punches || []).forEach(p => { if (!groupIdx[p.store] && p.group) groupIdx[p.store] = p.group; });
+    if (!scoped() || !window.LM_TREE_READY) { LM.punches = all.punches || []; LM.payroll = all.payroll || []; LM.people = all.people || {}; LM.payrollPeriods = all.payrollPeriods || []; }
+    else {
+      const ok = n => !!nodeFor(n);
+      LM.punches = (all.punches || []).filter(p => ok(p.store));
+      LM.payroll = (all.payroll || []).filter(r => ok(r.store));
+      LM.people = Object.fromEntries(Object.entries(all.people || {}).filter(([, p]) => ok(p.store)));
+      LM.payrollPeriods = (all.payrollPeriods || []).map(pp => Object.assign({}, pp, { rows: pp.rows.filter(r => ok(r.store)) }));
+    }
+    ["punches", "payroll", "people", "payrollPeriods"].forEach(k => all[k + "_view"] = LM[k]);
+  }
   function rebuildIndexes() {
+    applyScope();
     // rate + role: latest payroll seen for each person (labor_people), falling back to the newest payroll file
     payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
     Object.entries(LM.people || {}).forEach(([eid, p]) => { if (p.rate) payIdx[eid] = Object.assign({}, payIdx[eid] || {}, { empId: eid, rate: p.rate, role: p.payRole || (payIdx[eid] || {}).role || p.role, name: (payIdx[eid] || {}).name || p.name, store: (payIdx[eid] || {}).store || p.store, ot: 0 }); });
@@ -159,13 +176,14 @@
     });
     const ds = LM.punches.map(p => p.date).sort();
     LM.range = ds.length ? { from: ds[0], to: ds[ds.length - 1] } : null;
-    groupIdx = {}; LM.punches.forEach(p => { if (!groupIdx[p.store] && p.group) groupIdx[p.store] = p.group; });
   }
   // Labor store number -> FindMi store node (exact, Settings alias, or name match — same rules as the roster)
   function nodeFor(num) {
     if (typeof resolveStore !== "function" || !window.LM_TREE_READY) return null;
-    const g = String(groupIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
-    return resolveStore({ storeNum: num, storeDesc: g }) || null;
+    // exact store number, then a Settings alias. No name guessing: labor must never land on the wrong store.
+    if (storeIndex[num]) return storeIndex[num];
+    const al = ((typeof config !== "undefined" && config.storeAliases) || {})[num];
+    return (al && storeIndex[digits(al)]) || null;
   }
   function dmOf(node) {
     if (!node || !tree) return null;
@@ -315,7 +333,7 @@
   /* ---------- import: preview the change, then apply (like FindMi's batch import) ---------- */
   let pending = {}, plan = null;
   window.openLaborImport = function () {
-    if (typeof unlocked !== "undefined" && !unlocked) { if (typeof openPw === "function") openPw(); toast("Unlock editing to import labor files"); return; }
+    if (typeof isAdmin === "function" && !isAdmin()) { toast("Only Overwatch admins can import labor files"); return; }
     pending = {}; plan = null; $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
   };
   async function takeFiles(files) {
@@ -467,6 +485,7 @@
 
   function renderLabor() {
     const body = $("labBody"); if (!body) return;
+    if (typeof SESSION !== "undefined" && !SESSION) { body.innerHTML = ""; return; }
     syncInputs();
     if (!LM.punches.length) {
       $("labNote").textContent = "";
@@ -599,7 +618,7 @@
 
   /* ---------- wiring ---------- */
   window.renderLabor = renderLabor;
-  window.addEventListener("leadmi-tree", () => { window.LM_TREE_READY = true; buildStores(); invalidate(); renderLabor(); window.dispatchEvent(new CustomEvent("leadmi-data")); });
+  window.addEventListener("leadmi-tree", () => { window.LM_TREE_READY = true; buildStores(); rebuildIndexes(); invalidate(); renderLabor(); window.dispatchEvent(new CustomEvent("leadmi-data")); });
   function init() {
     $("labImpDrop").addEventListener("click", () => $("labImpInput").click());
     $("labImpInput").addEventListener("change", e => takeFiles([...e.target.files]));

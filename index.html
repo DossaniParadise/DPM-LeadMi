@@ -205,7 +205,9 @@
   .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .gate .logo { font-family: var(--font-display); font-weight: 700; color: var(--navy); letter-spacing: .06em; font-size: 1.1rem; }
   .gate input, .gate select { width: 100%; font-size: 1rem; margin: 10px 0 0; }
-  .gate #gateInput { text-align: center; letter-spacing: .28em; }
+  .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; color: #fff; font-size: .76rem; font-weight: 700; }
+  .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .admin-only { display: none !important; } body.is-admin .admin-only { display: inline-flex !important; }
   .gate .btn { margin-top: 12px; }
   .gate .gate-seg { margin-top: 14px; }
   .gate .gate-seg button { padding: 7px 16px; }
@@ -320,23 +322,39 @@
   <div class="box">
     <div class="logo">DPM LeadMi</div>
     <p style="font-size:.8rem;color:var(--muted);margin-top:6px;">Stores, people, certifications &amp; labor</p>
-    <div class="seg gate-seg"><button class="on" id="gtEmp" onclick="gateMode('emp')">My status</button><button id="gtMgr" onclick="gateMode('mgr')">Management</button></div>
-    <div id="gateEmp">
+    <div class="seg gate-seg"><button class="on" id="gtMgr" onclick="gateMode('mgr')">Sign in</button><button id="gtEmp" onclick="gateMode('emp')">My certifications</button></div>
+    <div id="gateEmp" style="display:none;">
       <input type="text" id="gLast" placeholder="Last name" autocomplete="family-name" autocapitalize="words" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelf();}">
       <input type="text" id="gCode" placeholder="Paycom employee code (e.g. A8G3)" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelf();}">
       <select id="gStore"><option value="">Loading stores…</option></select>
       <div class="err" id="gateErrEmp"></div>
       <button class="btn primary" onclick="submitSelf()">See my certifications</button>
     </div>
-    <div id="gateMgr" style="display:none;">
-      <p style="font-size:.76rem;color:var(--muted);margin-top:10px;">Contact IT Support for access.</p>
-      <input type="password" id="gateInput" inputmode="numeric" placeholder="Access code" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGate();}">
+    <div id="gateMgr">
+      <input type="email" id="gEmail" placeholder="Work email (you@dossaniparadise.com)" autocomplete="username" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();$('gPw').focus();}">
+      <input type="password" id="gPw" placeholder="Role password (same as FixMi)" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();doLogin();}">
       <div class="err" id="gateErr"></div>
-      <button class="btn primary" onclick="submitGate()">Open LeadMi</button>
+      <button class="btn primary" id="gLoginBtn" onclick="doLogin()">Sign in</button>
+      <p style="font-size:.7rem;color:var(--muted);margin-top:10px;">Your stores come live from FindMi. Trouble signing in? Contact IT Support.</p>
+    </div>
+    <div id="setupBox" style="display:none;text-align:left;">
+      <p style="font-size:.76rem;color:var(--muted);margin-top:10px;"><b>First-time setup.</b> Overwatch admin: set the role passwords (use the same ones as FixMi). Only a hash of each is saved.</p>
+      <input type="email" id="suEmail" placeholder="Your admin email" autocomplete="username">
+      <input type="password" id="suAdmin" placeholder="Overwatch (admin) password" autocomplete="new-password">
+      <input type="password" id="suDirector" placeholder="Director password" autocomplete="new-password">
+      <input type="password" id="suCoach" placeholder="District Manager password" autocomplete="new-password">
+      <input type="password" id="suSupport" placeholder="Support password" autocomplete="new-password">
+      <input type="password" id="suViewer" placeholder="Viewer password" autocomplete="new-password">
+      <div style="display:flex;gap:6px;"><input id="suPre" placeholder="Store pw prefix" autocomplete="off"><input id="suSuf" placeholder="Store pw suffix" autocomplete="off"></div>
+      <p style="font-size:.68rem;color:var(--muted);margin-top:4px;">Store passwords are prefix + 5-digit store number + suffix, like FixMi.</p>
+      <div class="err" id="suErr"></div>
+      <button class="btn primary" onclick="saveAuthSetup()">Save and sign in</button>
     </div>
   </div>
 </div>
 
+<!-- First-time sign-in setup (shown only while config/auth doesn't exist) -->
+<template id="setupTpl"></template>
 <!-- Employee self-service view -->
 <div id="selfView" class="self" style="display:none;"></div>
 
@@ -350,11 +368,11 @@
   </div>
   <div class="hdr-actions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
-    <button class="hbtn" id="lockBtn" onclick="toggleLock()">🔒 Locked</button>
-    <button class="hbtn edit-only" onclick="openImport()">⬆ Import roster</button>
-    <button class="hbtn" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
+    <span class="who" id="whoChip"></span>
+    <button class="hbtn admin-only" onclick="openImport()">⬆ Import roster</button>
+    <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn" onclick="exportReport()">⬇ Report</button>
-    <button class="hbtn edit-only" onclick="openSettings()">⚙ Settings</button>
+    <button class="hbtn admin-only" onclick="openSettings()">⚙ Settings</button>
     <button class="hbtn" onclick="signOut()" title="Sign out">⏻</button>
   </div>
 </header>
@@ -387,7 +405,7 @@
       <div class="fg"><label>&nbsp;</label><button class="btn xs" id="labAll">Latest import</button></div>
       <div class="fg"><label for="labDm">District Manager</label><select id="labDm"><option value="">All District Managers</option></select></div>
       <div class="fg"><label for="labQ">Store</label><input type="search" id="labQ" placeholder="Store # or name" style="width:150px;"></div>
-      <div class="fg"><label>&nbsp;</label><button class="btn xs primary edit-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs primary admin-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
       <div class="src-note" id="labNote"></div>
     </div>
     <div id="labBody"></div>
@@ -500,11 +518,19 @@
       <div id="aliasRows"></div>
       <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
 
-      <div class="sect">Access</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
-        <div class="fg"><label>View access code</label><input id="sView"></div>
-        <div class="fg"><label>Editing password</label><input id="sEdit"></div>
+      <input type="hidden" id="sView"><input type="hidden" id="sEdit">
+      <div class="sect">Sign-in passwords</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Change a role's password here when FixMi's changes. Leave a box blank to keep it. Only a hash is saved.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="fg"><label>Overwatch (admin)</label><input type="password" id="spAdmin" autocomplete="new-password"></div>
+        <div class="fg"><label>Director</label><input type="password" id="spDirector" autocomplete="new-password"></div>
+        <div class="fg"><label>District Manager</label><input type="password" id="spCoach" autocomplete="new-password"></div>
+        <div class="fg"><label>Support</label><input type="password" id="spSupport" autocomplete="new-password"></div>
+        <div class="fg"><label>Viewer</label><input type="password" id="spViewer" autocomplete="new-password"></div>
+        <div class="fg"><label>Store password prefix / suffix</label><div style="display:flex;gap:6px;"><input id="spPre" autocomplete="off"><input id="spSuf" autocomplete="off"></div></div>
       </div>
+      <div class="err" id="spErr"></div>
+      <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button>
       <div class="err" id="setErr"></div>
     </div>
     <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
@@ -540,8 +566,8 @@ const VP_NAME_FALLBACK = "Sam Merchant";
 
 // Fallbacks until Settings are saved to Firestore (config/app).
 const DEFAULT_CONFIG = {
-  viewCode: "76051",
-  editPassword: "Train@76051",
+  viewCode: "",
+  editPassword: "",
   warnDays: 30, greenPct: 90, amberPct: 70,
   certs: {
     food_handler: { label: "Food Handler", months: 24 },
@@ -691,7 +717,7 @@ function managersOf(r) {
   return out;
 }
 
-function buildTree() { _buildTree(); window.findmi = findmi; setTimeout(() => window.dispatchEvent(new Event("leadmi-tree"))); }
+function buildTree() { _buildTree(); pruneTree(); window.findmi = findmi; setTimeout(() => window.dispatchEvent(new Event("leadmi-tree"))); }
 function _buildTree() {
   const d = findmi || {};
   const directors = d.directors || {}, coaches = d.areaCoaches || {}, rests = d.restaurants || {}, staff = d.vps || {};
@@ -820,7 +846,7 @@ function matchesView(e) {
   const ev = evalEmp(e);
   if (view === "gaps") return ev.counts.missing + ev.counts.expired > 0;
   if (view === "expiring") return ev.counts.expiring > 0;
-  if (view === "hipo") return !!(e.talent && e.talent.level);
+  if (view === "hipo") return canSeeTalent(e) && !!(e.talent && e.talent.level);
   return true;
 }
 
@@ -828,7 +854,7 @@ function matchesView(e) {
    RENDER — strip, tree, employees
    ============================================================ */
 function render() {
-  if (!tree) return;
+  if (!tree || !SESSION) return;
   renderStrip();
   renderCrumbs();
   renderTree();
@@ -838,15 +864,15 @@ function render() {
 function renderStrip() {
   const all = subtreeEmployees(tree.vp).concat(subtreeEmployees(tree.unassigned));
   const a = aggregate(all);
-  const orphans = Object.values(employees).filter(e => e.status !== "T" && e.storeNum && !resolveStore(e)).length;
+  const orphans = seesAll() ? Object.values(employees).filter(e => e.status !== "T" && e.storeNum && !resolveStore(e)).length : 0;
   const t = tone(a.pct);
   $("strip").innerHTML = `
     <div class="stat ${t}"><div class="l">Compliance</div><div class="v c-${t}">${a.pct == null ? "—" : a.pct + "%"}</div><div class="s">${a.compliant} of ${a.tracked} fully certified</div></div>
-    <div class="stat"><div class="l">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants · ${Object.values(employees).filter(e => e.status !== "T").length} on roster</div></div>
+    <div class="stat"><div class="l">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants · ${Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length} on roster</div></div>
     <div class="stat bad"><div class="l">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">required certs not on file</div></div>
     <div class="stat bad"><div class="l">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">past their expiry date</div></div>
     <div class="stat warn"><div class="l">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">within ${config.warnDays || 30} days</div></div>
-    <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => e.talent && e.talent.level === "high").length}</div><div class="s">${all.filter(e => e.talent && e.talent.level).length} flagged for growth · <a href="#" onclick="setView('hipo');return false;">show</a></div></div>
+    <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => canSeeTalent(e) && e.talent && e.talent.level === "high").length}</div><div class="s">${all.filter(e => canSeeTalent(e) && e.talent && e.talent.level).length} flagged for growth · <a href="#" onclick="setView('hipo');return false;">show</a></div></div>
     ${orphans ? `<div class="stat warn"><div class="l">Unmatched</div><div class="v c-warn">${orphans}</div><div class="s">roster rows at stores not in FindMi</div></div>` : ""}`;
 }
 function findNode(id) {
@@ -871,7 +897,7 @@ function pathTo(id) {
   return found || [tree.vp];
 }
 function childrenOf(node) {
-  if (node.kind === "vp") { const out = node.children.slice(); const un = tree.unassigned; if (un.children.length || un.stores.length) out.push(un); if (orphanEmployees().length) out.push(orphanNode()); return out; }
+  if (node.kind === "vp") { const out = node.children.slice(); const un = tree.unassigned; if (un.children.length || un.stores.length) out.push(un); if (seesAll() && orphanEmployees().length) out.push(orphanNode()); return out; }
   if (node.kind === "do") return node.children.concat(node.directStores);
   if (node.kind === "un") return node.children.concat(node.stores);
   if (node.kind === "dm") return node.stores;
@@ -1265,7 +1291,7 @@ window.exportReport = function () {
     }
   };
   walk(tree.vp, { do: "", dm: "" }); walk(tree.unassigned, { do: "(unassigned)", dm: "" });
-  Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)).forEach(e => rowsOf.push([e, { do: "", dm: "", store: "(not in FindMi) " + (e.storeDesc || e.storeNum || "") }]));
+  if (seesAll()) Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)).forEach(e => rowsOf.push([e, { do: "", dm: "", store: "(not in FindMi) " + (e.storeDesc || e.storeNum || "") }]));
   const data = rowsOf.map(([e, c]) => {
     const ev = evalEmp(e); const o = { "EE Code": e.eeCode || "", "Name": e.name, "Position": posLabel(e.pos), "In Training": e.train ? "Yes" : "", "Store": c.store, "DM": c.dm, "Director": c.do, "Compliant": ev.required ? (ev.compliant ? "Yes" : "No") : "n/a", "Missing": ev.counts.missing, "Expired": ev.counts.expired, "Expiring": ev.counts.expiring };
     certKeys.forEach(k => { const c = (e.certs || {})[k]; const req = ev.items.some(i => i.key === k); o[config.certs[k].label] = c && c.fileUrl ? (certStatus(c) + (c.expiresAt ? " " + c.expiresAt : "")) : (req ? "MISSING" : ""); });
@@ -1279,18 +1305,169 @@ window.exportReport = function () {
 };
 
 /* ============================================================
+   SIGN IN — same model as DPM FixMi: work email + role password, roles and
+   stores resolved live from the FindMi alignment master.
+     admin (Overwatch)  every store, can import and change settings
+     support / viewer   every store, read-only
+     director           their Director's stores        (edit certs & talent)
+     coach (DM)         their District Manager stores   (edit certs & talent)
+     manager (GM)       one store, signed in with the store email + store password
+   This is screen-level access, like FixMi: it decides what each person sees.
+   ============================================================ */
+/* Role passwords are never in this file (the repo is public). config/auth holds a SHA-256 of each
+   role password plus the store-password prefix/suffix; an Overwatch admin sets them on first run
+   and can change them in Settings. The browser remembers only the hash, never the password. */
+let AUTH = null;            // config/auth: { admin, director, coach, support, viewer: sha256 hex, storePrefix, storeSuffix }
+let AUTH_LOADED = false;
+async function sha(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("leadmi-auth:" + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com"];
+const SUPPORT_STAFF = { "karim@dossaniparadise.com": "Karim" };
+const VIEWER_STAFF = { "armaan@dossaniparadise.com": "Armaan" };
+const ROLE_NAME = { admin: "Overwatch", support: "Support", viewer: "Viewer", director: "Director", coach: "District Manager", manager: "General Manager" };
+const ROLE_RANK = { admin: -1, support: -1, viewer: -1, director: 1, coach: 2, manager: 3 };
+let SESSION = null;
+function seesAll() { return !SESSION || SESSION.scope === "all"; }
+function isAdmin() { return !!SESSION && SESSION.role === "admin"; }
+function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return rankOf(e.pos) > ROLE_RANK[SESSION.role]; }
+window.SESSION_SCOPED = () => !seesAll();
+function storePassword(r) {
+  if (!AUTH || !AUTH.storePrefix) return null;
+  const name = String(r.storeName || "").toLowerCase(), raw = String(r.storeNumber || "").replace(/^#/, "").trim(), d = raw.replace(/\D/g, "");
+  let code;
+  if (/scarborough/.test(name) && /travel/.test(name)) code = "STS01";
+  else if (/scarborough/.test(name) && /car\s*wash|\bwash\b/.test(name)) code = "SCW01";
+  else if (/paradise/.test(name) && /car\s*wash|\bwash\b/.test(name)) code = "PCW" + (d || "1").padStart(2, "0");
+  else if (/quick\s*stop/.test(name) || String(r.division || "") === "cstore") code = "PQS" + (d || "0").padStart(2, "0");
+  else code = d.padStart(5, "0");
+  return AUTH.storePrefix + code + (AUTH.storeSuffix || "");
+}
+// cred = { h: sha(password), hu: sha(PASSWORD uppercased) }
+function resolveSession(email, cred) {
+  if (!AUTH) return { error: "Sign-in isn't set up yet. An Overwatch admin needs to finish first-time setup." };
+  const okRole = r => !!AUTH[r] && cred.h === AUTH[r];
+  const lc = email.toLowerCase(), M = findmi || {}, me = o => (o && o.email || "").toLowerCase() === lc;
+  const tier = t => Object.values(M.admins || {}).find(a => a && me(a) && String(a.tier || "").toLowerCase() === t);
+  const vw = Object.values(M.viewers || {}).find(me) || tier("viewer") || (VIEWER_STAFF[lc] && { name: VIEWER_STAFF[lc] });
+  if (vw) return okRole("viewer") ? { email: lc, role: "viewer", name: vw.name || "Viewer", scope: "all" } : { error: "That password doesn't match the viewer role." };
+  const sup = Object.values(M.supportStaff || M.support || {}).find(me) || tier("support") || (SUPPORT_STAFF[lc] && { name: SUPPORT_STAFF[lc] });
+  if (sup) return okRole("support") ? { email: lc, role: "support", name: sup.name || "Support", scope: "all" } : { error: "That password doesn't match the support role." };
+  const adm = Object.values(M.admins || {}).find(me);
+  if (ADMIN_EMAILS.includes(lc) || adm) return okRole("admin") ? { email: lc, role: "admin", name: (adm && adm.name) || { "rahim@dossaniparadise.com": "Rahim Virani", "itsupport@dossaniparadise.com": "IT Support" }[lc] || "Administrator", scope: "all" } : { error: "That password doesn't match the admin role." };
+  const rests = Object.values(M.restaurants || {}).filter(isRestaurant);
+  const numOf = r => digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+  const dId = Object.keys(M.directors || {}).find(id => me(M.directors[id]));
+  if (dId) {
+    if (!okRole("director")) return { error: "That password doesn't match the director role." };
+    const dms = new Set(Object.keys(M.areaCoaches || {}).filter(id => M.areaCoaches[id].assignedDirectorId === dId));
+    return { email: lc, role: "director", name: M.directors[dId].name, scope: "stores", refId: "fm_" + dId, stores: new Set(rests.filter(r => r.assignedDirectorId === dId || coachIds(r).some(c => dms.has(c))).map(numOf).filter(Boolean)) };
+  }
+  const cId = Object.keys(M.areaCoaches || {}).find(id => me(M.areaCoaches[id]));
+  if (cId) {
+    if (!okRole("coach")) return { error: "That password doesn't match the district manager role." };
+    return { email: lc, role: "coach", name: M.areaCoaches[cId].name, scope: "stores", refId: "fm_" + cId, stores: new Set(rests.filter(r => coachIds(r).includes(cId)).map(numOf).filter(Boolean)) };
+  }
+  const st = rests.find(me);
+  if (st) {
+    const spw = storePassword(st);
+    if (!spw || cred.hu !== cred.storeHash(spw)) return { error: "That password doesn't match this store." };
+    const num = numOf(st);
+    return { email: lc, role: "manager", name: storeShort(st), scope: "stores", refId: "store_" + num, stores: new Set([num]) };
+  }
+  return { error: "We couldn't find that email in FindMi. Check it's the email on file." };
+}
+function pruneTree() {
+  if (!tree || seesAll()) return;
+  const ok = s => SESSION.stores.has(s.num);
+  Object.keys(storeIndex).forEach(k => { if (!SESSION.stores.has(k)) delete storeIndex[k]; });
+  const pruneDm = dm => { dm.stores = dm.stores.filter(ok); return dm.stores.length > 0; };
+  tree.vp.children = tree.vp.children.filter(dn => { dn.children = dn.children.filter(pruneDm); dn.directStores = dn.directStores.filter(ok); return dn.children.length || dn.directStores.length; });
+  if (tree.vp.looseDMs) tree.vp.looseDMs = tree.vp.looseDMs.filter(pruneDm);
+  const un = tree.unassigned; un.children = (un.children || []).filter(pruneDm); un.stores = (un.stores || []).filter(ok);
+  autoAlias = {};
+}
+function applySession(sess) {
+  SESSION = sess;
+  document.body.classList.toggle("is-admin", isAdmin());
+  $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}</small>`;
+  buildTree();
+  focusId = seesAll() ? null : (findNode(sess.refId) ? sess.refId : null);
+  if (!focusId && !seesAll()) { const first = Object.values(storeIndex)[0]; if (first && SESSION.stores.size === 1) focusId = first.id; }
+  setLock(!["admin", "director", "coach", "manager"].includes(sess.role));
+  $("gate").classList.add("hidden");
+  if (window.LM_TREE_READY && window.renderLabor) renderLabor();
+  setTab("people");
+  render();
+}
+window.saveAuthSetup = async function (px) {
+  const fromSettings = px === "sp"; px = px || "su";
+  if (fromSettings && !isAdmin()) return;
+  const g = id => ($(id.replace(/^su/, px)) ? $(id.replace(/^su/, px)).value || "" : "").trim();
+  const err = m => $(px + "Err").textContent = m;
+  const email = fromSettings ? SESSION.email : g("suEmail").toLowerCase();
+  if (!fromSettings && !ADMIN_EMAILS.includes(email)) { err("Only an Overwatch admin email can run setup."); return; }
+  const pw = { admin: g("suAdmin"), director: g("suDirector"), coach: g("suCoach"), support: g("suSupport"), viewer: g("suViewer") };
+  if (!fromSettings && Object.values(pw).some(v => !v)) { err("Fill in every role password."); return; }
+  if (!fromSettings && (!g("suPre"))) { err("Enter the store password prefix."); return; }
+  const next = Object.assign({}, AUTH || {});
+  for (const [k, v] of Object.entries(pw)) if (v) next[k] = await sha(v);
+  if (g("suPre")) { next.storePrefix = g("suPre"); next.storeSuffix = g("suSuf"); }
+  if (fromSettings) ["Admin", "Director", "Coach", "Support", "Viewer", "Pre", "Suf"].forEach(k => $("sp" + k).value = "");
+  next.updatedAt = Date.now(); next.updatedBy = fromSettings ? sessionName() : email;
+  try { await FS.setDoc(FS.doc(FS.db, "config", "auth"), next); }
+  catch (e) { err("Couldn't save: " + e.message); return; }
+  AUTH = next; AUTH_LOADED = true;
+  if (fromSettings) { toast("Sign-in passwords updated"); closeModal("setModal"); return; }
+  $("gEmail").value = email; $("gPw").value = pw.admin; doLogin();
+};
+window.doLogin = async function () {
+  const email = $("gEmail").value.trim().toLowerCase(), pw = $("gPw").value;
+  $("gateErr").textContent = "";
+  if (!email || !pw) { $("gateErr").textContent = "Enter your email and password."; return; }
+  const btn = $("gLoginBtn"); btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    if (!findmi) await loadFindMi();
+    if (!findmi) throw new Error("Couldn't reach FindMi. Try again in a moment.");
+    await authReady();
+    const cred = await makeCred(pw, email);
+    const s = resolveSession(email, cred);
+    if (s.error) { $("gateErr").textContent = s.error; return; }
+    try { localStorage.setItem("leadmi_session", JSON.stringify({ email, h: cred.h, hu: cred.hu, sh: cred.sh })); localStorage.setItem("leadmi_editor", s.name); } catch (e) {}
+    $("gPw").value = "";
+    applySession(s);
+  } catch (e) { $("gateErr").textContent = e.message || "Something went wrong."; }
+  finally { btn.disabled = false; btn.textContent = "Sign in"; }
+};
+/* Store passwords are checked by hash too: the expected store password is hashed the same way. */
+async function makeCred(pw, email) {
+  const h = await sha(pw), hu = await sha(String(pw || "").trim().toUpperCase());
+  // precompute the hash of this email's store password (if it's a store email) so the check stays sync
+  let sh = "";
+  const st = Object.values((findmi || {}).restaurants || {}).find(r => (r.email || "").toLowerCase() === email.toLowerCase());
+  if (st && storePassword(st)) sh = await sha(storePassword(st).toUpperCase());
+  return { h, hu, sh, storeHash: () => sh };
+}
+function authReady() { return AUTH_LOADED ? Promise.resolve() : new Promise(r => window.addEventListener("leadmi-auth", r, { once: true })); }
+function restoreSession() {
+  let saved = null; try { saved = JSON.parse(localStorage.getItem("leadmi_session") || "null"); } catch (e) {}
+  if (!saved || !saved.h || !findmi || !AUTH_LOADED) return false;
+  const s = resolveSession(saved.email, { h: saved.h, hu: saved.hu, storeHash: () => saved.sh || "" });
+  if (s.error) { try { localStorage.removeItem("leadmi_session"); } catch (e) {} return false; }
+  applySession(s); return true;
+}
+
+/* ============================================================
    TALENT — high-potential flags and notes (management only, never in the employee self view)
    Stored on the person's employees/{id} doc: talent {level, ready, next, by, at}, notes [{at, by, text}]
    ============================================================ */
 const TALENT = { high: { label: "★ High potential", cls: "hipo" }, promo: { label: "Promotable", cls: "promo" }, watch: { label: "Develop / watch", cls: "watch" } };
 const READY = { now: "Ready now", m6: "Ready in ≤ 6 months", m12: "Ready in 6–12 months", later: "1 year +" };
-function talentPill(e) { const t = TALENT[(e.talent || {}).level]; return t ? `<span class="pill ${t.cls}" title="${esc(READY[e.talent.ready] || "")}${e.talent.next ? " · next: " + esc(posLabel(e.talent.next)) : ""}">${t.label}</span>` : ""; }
+function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[(e.talent || {}).level]; return t ? `<span class="pill ${t.cls}" title="${esc(READY[e.talent.ready] || "")}${e.talent.next ? " · next: " + esc(posLabel(e.talent.next)) : ""}">${t.label}</span>` : ""; }
 function talentCount(n) {
-  const list = nodeEmployees(n).filter(e => e.talent && e.talent.level === "high");
+  const list = nodeEmployees(n).filter(e => canSeeTalent(e) && e.talent && e.talent.level === "high");
   return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(e => esc(e.name)).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
 }
 function talentFocus(f) {
-  const list = nodeEmployees(f).filter(e => e.talent && e.talent.level);
+  const list = nodeEmployees(f).filter(e => canSeeTalent(e) && e.talent && e.talent.level);
   if (!list.length) return "";
   const c = k => list.filter(e => e.talent.level === k).length;
   return `<div class="sub" style="margin-top:6px;">Talent: ${Object.keys(TALENT).filter(c).map(k => `<span class="pill ${TALENT[k].cls}">${TALENT[k].label} ${c(k)}</span>`).join(" ")} <a href="#" onclick="setView('hipo');return false;">show them</a></div>`;
@@ -1301,6 +1478,7 @@ function laborFocus(f) {
   return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore('${esc(f.num)}');return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
 }
 function talentSection(e) {
+  if (!canSeeTalent(e)) return "";
   if (e._ghost) return `<div class="sect">Talent &amp; notes</div><div class="empty" style="padding:6px;">Add this person to the roster to track potential and notes.</div>`;
   const t = e.talent || {}, notes = (e.notes || []).slice().sort((a, b) => b.at - a.at);
   const opt = (obj, cur, blank) => `<option value="">${blank}</option>` + Object.entries(obj).map(([k, v]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
@@ -1313,7 +1491,7 @@ function talentSection(e) {
       <select onchange="setTalent('${id}','next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
   h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote('${id}',${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
   h += `<div class="note-add edit-only block" style="margin-top:8px;"><textarea id="noteText" placeholder="Add a note: strengths, coaching, a conversation, next steps…"></textarea><div style="text-align:right;margin-top:4px;"><button class="btn xs primary" onclick="addNote('${id}')">Add note</button></div></div>`;
-  if (!unlocked) h += `<div class="sub" style="margin-top:6px;">Unlock editing to set potential or add notes.</div>`;
+  if (!unlocked) h += `<div class="sub" style="margin-top:6px;">Read-only for your role.</div>`;
   return h + `</div>`;
 }
 function talentTarget(id) {
@@ -1325,21 +1503,21 @@ async function saveTalentDoc(e, data) {
   await saveEmp(e.id, Object.assign(base, data));
 }
 window.setTalent = async function (id, field, val) {
-  if (!unlocked) { openPw(); return; }
+  if (!unlocked) { toast("Your role can't edit"); return; }
   const e = talentTarget(id); if (!e) return;
   const t = Object.assign({}, e.talent || {}, { [field]: val, by: sessionName(), at: Date.now() });
   if (field === "level" && !val) { t.ready = ""; t.next = ""; }
   try { await saveTalentDoc(e, { talent: t }); toast("Saved"); } catch (x) { alert("Couldn't save: " + x.message); }
 };
 window.addNote = async function (id) {
-  if (!unlocked) { openPw(); return; }
+  if (!unlocked) { toast("Your role can't edit"); return; }
   const e = talentTarget(id); const txt = ($("noteText").value || "").trim();
   if (!e || !txt) return;
   const notes = (employees[id] ? employees[id].notes || [] : []).concat([{ at: Date.now(), by: sessionName(), text: txt.slice(0, 4000) }]);
   try { await saveTalentDoc(e, { notes }); toast("Note added"); } catch (x) { alert("Couldn't save: " + x.message); }
 };
 window.deleteNote = async function (id, at) {
-  if (!unlocked) { openPw(); return; }
+  if (!unlocked) { toast("Your role can't edit"); return; }
   const e = employees[id]; if (!e) return;
   if (!confirm("Delete this note?")) return;
   try { await saveEmp(id, { notes: (e.notes || []).filter(n => n.at !== at) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
@@ -1381,7 +1559,7 @@ function renderSearch() {
   const box = $("results");
   if (!searchQ || !tree) { box.style.display = "none"; $("tree").style.display = ""; return; }
   const q = searchQ, hit = s => String(s || "").toLowerCase().includes(q);
-  const people = Object.values(employees).filter(e => e.status !== "T" && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
+  const people = Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e)) && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
   const nodes = [];
   const walk = (n, path) => {
     if (n.kind !== "vp" && (hit(n.name) || hit(n.fullName) || hit(n.email) || hit(n.address) || (n.managers || []).some(m => hit(m.name)))) nodes.push({ n, path });
@@ -1417,7 +1595,7 @@ window.openSettings = function () {
   Object.keys(config.certs).forEach(k => addCertRow(k, config.certs[k]));
   renderReqGrid();
   $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
-  $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || "";
+  $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
   renderAliasRows();
   $("setErr").textContent = "";
   $("setModal").classList.add("active");
@@ -1485,7 +1663,7 @@ window.confirmUnlock = function () {
 };
 function setLock(locked) {
   unlocked = !locked; document.body.classList.toggle("unlocked", unlocked);
-  const b = $("lockBtn"); b.textContent = unlocked ? "🔓 Editing" : "🔒 Locked"; b.classList.toggle("unlocked", unlocked);
+  const b = $("lockBtn"); if (b) { b.textContent = unlocked ? "🔓 Editing" : "🔒 Locked"; b.classList.toggle("unlocked", unlocked); }
   render();
 }
 /* ---- Employee self-service ---- */
@@ -1494,7 +1672,7 @@ window.gateMode = function (m) {
   gMode = m;
   $("gateEmp").style.display = m === "emp" ? "" : "none"; $("gateMgr").style.display = m === "mgr" ? "" : "none";
   $("gtEmp").classList.toggle("on", m === "emp"); $("gtMgr").classList.toggle("on", m === "mgr");
-  setTimeout(() => (m === "emp" ? $("gLast") : $("gateInput")).focus(), 60);
+  setTimeout(() => (m === "emp" ? $("gLast") : $("gEmail")).focus(), 60);
 };
 function fillGateStores() {
   const sel = $("gStore"); if (!sel || !tree) return;
@@ -1551,12 +1729,14 @@ function renderSelf() {
 }
 
 window.signOut = function () {
-  try { sessionStorage.removeItem("leadmiViewOk"); sessionStorage.removeItem("leadmiSelf"); } catch (e) {}
+  try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
+  SESSION = null; document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
+  if (findmi) buildTree();
   selectedId = null; selfId = null; focusId = null; clearSearch();
   $("selfView").style.display = "none";
   document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active"));
-  $("gateInput").value = ""; $("gateErr").textContent = "";
+  $("gPw").value = ""; $("gateErr").textContent = "";
   $("gate").classList.remove("hidden"); gateMode("mgr");
   render();
 };
@@ -1719,13 +1899,18 @@ async function loadFindMi() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     findmi = await r.json();
     buildTree(); conn.classList.add("ok"); conn.lastChild.textContent = "FindMi + Firestore";
-    fillGateStores(); render(); renderSelf();
+    fillGateStores(); if (!SESSION) restoreSession(); render(); renderSelf();
   } catch (e) {
     conn.lastChild.textContent = "FindMi unreachable";
     $("tree").innerHTML = `<div class="node"><div class="empty">Couldn't load the FindMi directory (${esc(e.message)}). <a href="#" onclick="location.reload();return false;">Reload</a></div></div>`;
   }
 }
 function startFirestore() {
+  FS.onSnapshot(FS.doc(FS.db, "config", "auth"), snap => {
+    AUTH = snap.exists() ? snap.data() : null; const first = !AUTH_LOADED; AUTH_LOADED = true;
+    $("setupBox").style.display = AUTH ? "none" : ""; $("gateMgr").style.display = AUTH ? "" : "none";
+    if (first) { window.dispatchEvent(new Event("leadmi-auth")); if (!SESSION) restoreSession(); }
+  }, e => console.warn("auth", e));
   FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
     autoAlias = {}; render(); renderSelf();
@@ -1736,8 +1921,8 @@ function startFirestore() {
   }, e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; });
 }
 (function init() {
-  let ok = false; try { ok = sessionStorage.getItem("leadmiViewOk") === "1"; selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
-  if (ok || selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gLast").focus(), 100);
+  try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
+  if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
   document.body.classList.add("tab-people");
   if (window.FS) startFirestore(); else window.addEventListener("firebase-ready", startFirestore, { once: true });
   loadFindMi();
