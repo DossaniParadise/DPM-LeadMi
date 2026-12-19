@@ -332,6 +332,7 @@
     </div>
     <div id="gateMgr">
       <input type="email" id="gEmail" placeholder="Work email (you@dossaniparadise.com)" autocomplete="username" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();$('gPw').focus();}">
+      <p id="gNoPw" style="display:none;font-size:.72rem;color:var(--muted);margin-top:8px;">Passwords aren't switched on yet: your email is enough. An admin can switch them on in Settings → Sign-in passwords.</p>
       <input type="password" id="gPw" placeholder="Role password (same as FixMi)" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();doLogin();}">
       <div class="err" id="gateErr"></div>
       <button class="btn primary" id="gLoginBtn" onclick="doLogin()">Sign in</button>
@@ -1343,8 +1344,8 @@ function storePassword(r) {
 }
 // cred = { h: sha(password), hu: sha(PASSWORD uppercased) }
 function resolveSession(email, cred) {
-  if (!AUTH) return { error: "Sign-in isn't set up yet. An Overwatch admin needs to finish first-time setup." };
-  const okRole = r => !!AUTH[r] && cred.h === AUTH[r];
+  // Simple mode: until role passwords are set in Settings (config/auth), the password isn't checked.
+  const okRole = r => !AUTH || !AUTH[r] || cred.h === AUTH[r];
   const lc = email.toLowerCase(), M = findmi || {}, me = o => (o && o.email || "").toLowerCase() === lc;
   const tier = t => Object.values(M.admins || {}).find(a => a && me(a) && String(a.tier || "").toLowerCase() === t);
   const vw = Object.values(M.viewers || {}).find(me) || tier("viewer") || (VIEWER_STAFF[lc] && { name: VIEWER_STAFF[lc] });
@@ -1369,7 +1370,7 @@ function resolveSession(email, cred) {
   const st = rests.find(me);
   if (st) {
     const spw = storePassword(st);
-    if (!spw || cred.hu !== cred.storeHash(spw)) return { error: "That password doesn't match this store." };
+    if (spw && cred.hu !== cred.storeHash(spw)) return { error: "That password doesn't match this store." };
     const num = numOf(st);
     return { email: lc, role: "manager", name: storeShort(st), scope: "stores", refId: "store_" + num, stores: new Set([num]) };
   }
@@ -1422,7 +1423,7 @@ window.saveAuthSetup = async function (px) {
 window.doLogin = async function () {
   const email = $("gEmail").value.trim().toLowerCase(), pw = $("gPw").value;
   $("gateErr").textContent = "";
-  if (!email || !pw) { $("gateErr").textContent = "Enter your email and password."; return; }
+  if (!email || (!pw && AUTH)) { $("gateErr").textContent = "Enter your email and password."; return; }
   const btn = $("gLoginBtn"); btn.disabled = true; btn.textContent = "Checking…";
   try {
     if (!findmi) await loadFindMi();
@@ -1446,10 +1447,10 @@ async function makeCred(pw, email) {
   if (st && storePassword(st)) sh = await sha(storePassword(st).toUpperCase());
   return { h, hu, sh, storeHash: () => sh };
 }
-function authReady() { return AUTH_LOADED ? Promise.resolve() : new Promise(r => window.addEventListener("leadmi-auth", r, { once: true })); }
+function authReady() { return AUTH_LOADED ? Promise.resolve() : new Promise(r => { window.addEventListener("leadmi-auth", r, { once: true }); setTimeout(r, 4000); }); }
 function restoreSession() {
   let saved = null; try { saved = JSON.parse(localStorage.getItem("leadmi_session") || "null"); } catch (e) {}
-  if (!saved || !saved.h || !findmi || !AUTH_LOADED) return false;
+  if (!saved || !saved.email || !findmi || !AUTH_LOADED) return false;
   const s = resolveSession(saved.email, { h: saved.h, hu: saved.hu, storeHash: () => saved.sh || "" });
   if (s.error) { try { localStorage.removeItem("leadmi_session"); } catch (e) {} return false; }
   applySession(s); return true;
@@ -1906,11 +1907,9 @@ async function loadFindMi() {
   }
 }
 function startFirestore() {
-  FS.onSnapshot(FS.doc(FS.db, "config", "auth"), snap => {
-    AUTH = snap.exists() ? snap.data() : null; const first = !AUTH_LOADED; AUTH_LOADED = true;
-    $("setupBox").style.display = AUTH ? "none" : ""; $("gateMgr").style.display = AUTH ? "" : "none";
-    if (first) { window.dispatchEvent(new Event("leadmi-auth")); if (!SESSION) restoreSession(); }
-  }, e => console.warn("auth", e));
+  const authDone = () => { const first = !AUTH_LOADED; AUTH_LOADED = true; $("gNoPw").style.display = AUTH ? "none" : ""; if (first) { window.dispatchEvent(new Event("leadmi-auth")); if (!SESSION) restoreSession(); } };
+  FS.onSnapshot(FS.doc(FS.db, "config", "auth"), snap => { AUTH = snap.exists() ? snap.data() : null; authDone(); },
+    e => { console.warn("auth", e); AUTH = null; authDone(); });
   FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
     autoAlias = {}; render(); renderSelf();
