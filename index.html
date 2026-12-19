@@ -361,7 +361,7 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="people" onclick="setTab('people')">People</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')">Staffing</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')">Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="people" onclick="setTab('people')">People &amp; Certs</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -1396,7 +1396,7 @@ function applySession(sess) {
   setLock(!["admin", "director", "coach", "manager"].includes(sess.role));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
-  setTab("people");
+  setTab("staffing");
   render();
 }
 window.saveAuthSetup = async function (px) {
@@ -1527,7 +1527,11 @@ window.deleteNote = async function (id, at) {
 /* ============================================================
    TABS
    ============================================================ */
-let currentTab = "people";
+let currentTab = "staffing";
+window.fsErrorText = function (e) {
+  const m = (e && (e.code || e.message)) || String(e);
+  return /permission/i.test(m) ? "The database refused this (permission denied). The Firestore rules for dpm-trainmi need the LeadMi collections added. See README → Database rules." : m;
+};
 window.setTab = function (t) {
   currentTab = t;
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
@@ -1922,7 +1926,7 @@ function startFirestore() {
 (function init() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
   if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
-  document.body.classList.add("tab-people");
+  setTab("staffing");
   if (window.FS) startFirestore(); else window.addEventListener("firebase-ready", startFirestore, { once: true });
   loadFindMi();
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });

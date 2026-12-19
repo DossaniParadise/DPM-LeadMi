@@ -315,7 +315,7 @@
       const first = LM.imports.reduce((m, x) => !m || x.from < m ? x.from : m, "");
       LM.available = last ? { from: first, to: last } : null;
       if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
-    } catch (e) { console.warn("labor load", e); toast("Couldn't load labor data: " + e.message); }
+    } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
     afterData(true);
   }
   function afterData(resetRange) {
@@ -347,7 +347,8 @@
         pending[kind] = { name: f.name, rows: norm };
       } catch (e) { $("labImpErr").textContent += `${f.name}: ${e.message}. `; }
     }
-    await buildPlan();
+    try { await buildPlan(); }
+    catch (e) { console.warn("plan", e); $("labImpErr").textContent = "Couldn't read what's already saved: " + (window.fsErrorText ? fsErrorText(e) : e.message); $("labImpApply").disabled = true; }
   }
   async function buildPlan() {
     const P = pending.punches, R = pending.payroll;
@@ -450,7 +451,7 @@
       $("labImpModal").classList.remove("active");
       loadedMonths = new Set(); dayDocs = {};
       await loadData();
-    } catch (e) { alert("Import failed: " + e.message); }
+    } catch (e) { $("labImpErr").textContent = "Import failed: " + (window.fsErrorText ? fsErrorText(e) : e.message); }
     btn.textContent = "Apply to database"; btn.disabled = false;
   }
 
@@ -489,6 +490,7 @@
     syncInputs();
     if (!LM.punches.length) {
       $("labNote").textContent = "";
+      if (LM.loadError) { body.innerHTML = `<div class="card empty empty-card" style="padding:30px 20px;"><h3>Couldn't load labor data</h3><p>${esc(LM.loadError)}</p></div>`; return; }
       body.innerHTML = `<div class="card empty empty-card" style="padding:40px 20px;"><h3>No labor data yet</h3><p>Unlock editing, then import <b>TimePunches.csv</b> and <b>Payroll.csv</b> to see hours, overtime, labor cost and headcount for every store. Add a new punch file every pay period to build history and track hires and departures.</p><p style="margin-top:12px;"><button class="btn primary" onclick="openLaborImport()">⬆ Import labor CSVs</button></p></div>`;
       return;
     }
