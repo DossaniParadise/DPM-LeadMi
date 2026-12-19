@@ -454,6 +454,15 @@
     if (a && lastMount.container.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { pendingRender = true; return; }
     render(lastMount.container, lastMount.LM);
   }
+  // A filter the user just changed applies at once (rerenderLast waits while a field has focus, which held back dropdown changes).
+  function renderNow(src) {
+    if (!lastMount) return;
+    pendingRender = false;
+    const act = src && src.dataset && src.dataset.act, pf = src && src.dataset && src.dataset.pf;
+    render(lastMount.container, lastMount.LM);
+    const x = act ? lastMount.container.querySelector(`[data-act="${act}"]`) : pf ? lastMount.container.querySelector(`[data-pf="${pf}"]`) : null;
+    if (x) x.focus({ preventScroll: true });
+  }
   function startBench() {
     if (BENCH.unsub || BENCH.local) return;
     const FS = global.FS;
@@ -713,7 +722,7 @@
       <div class="stf-panel">${benchRollup(M)}</div>`;
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
-    on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; rerenderLast(); });
+    on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; renderNow(e.target); });
     on("bq", "input", e => { state.bq = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="bq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
     on("bclose", "click", () => { state.bsel = ""; rerenderLast(); });
     el.querySelectorAll("[data-tk]").forEach(inp => inp.addEventListener("change", () => {
@@ -731,7 +740,7 @@
   function bindPromos(el, LM) {
     const M = benchModel(LM);
     const g = k => el.querySelector(`[data-pf="${k}"]`);
-    const st = g("store"); if (st) st.addEventListener("change", () => { state.pStore = st.value; rerenderLast(); });
+    const st = g("store"); if (st) st.addEventListener("change", () => { state.pStore = st.value; renderNow(st); });
     const pe = g("person"); if (pe) pe.addEventListener("change", () => {
       const s = M.stores.find(x => x.num === state.pStore), p = s && s.people.find(x => x.eid === pe.value);
       if (!p) return;
@@ -900,11 +909,11 @@
     container.querySelectorAll("tr.stf-row").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
     container.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerender(); }));
     const on = (act, ev, fn) => { const el = container.querySelector(`[data-act="${act}"]`); if (el) el.addEventListener(ev, fn); };
-    on("dm", "change", e => { state.dm = e.target.value; rerender(); });
+    on("dm", "change", e => { state.dm = e.target.value; renderNow(e.target); });
     on("q", "input", e => { state.q = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="q"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
-    on("probs", "change", e => { state.onlyProblems = e.target.checked; rerender(); });
-    on("from", "change", e => { state.custom = true; state.from = e.target.value || res.dataFrom; rerender(); });
-    on("to", "change", e => { state.custom = true; state.to = e.target.value || res.dataTo; rerender(); });
+    on("probs", "change", e => { state.onlyProblems = e.target.checked; renderNow(e.target); });
+    on("from", "change", e => { state.custom = true; state.from = e.target.value || res.dataFrom; renderNow(e.target); });
+    on("to", "change", e => { state.custom = true; state.to = e.target.value || res.dataTo; renderNow(e.target); });
     on("latest", "click", () => { state.custom = false; rerender(); });
   }
 
