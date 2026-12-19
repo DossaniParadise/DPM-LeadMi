@@ -24,6 +24,7 @@
   const CODE_LABEL = { R: "Ready now", R1: "Ready ≤1 mo", R2: "Ready 2–3 mo", MIT: "In training", N: "New", M: "Meets", AR: "At risk" };
 
   /* ---------- small helpers ---------- */
+  const tip = (t, l) => (window.tipHtml ? window.tipHtml(t, l) : "");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const digits = s => (String(s ?? "").match(/\d+/g) || []).join("");
   const normName = s => {
@@ -622,13 +623,12 @@
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">of</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T.src[k] === "set" ? T[k] : `<span class="stf-sug">~${T[k]}</span>`}</b>`}</div>
         ${sug != null ? `<div class="stf-sug" title="Based on punch history">~${sug} suggested</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
-    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
+    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open ~${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's ~${H.need} manager hours. Salaried managers cover ~${H.sal}, so shift managers need ~${Math.max(0, H.need - H.sal)} hours at ~${H.avgShift} h each. Crew worked ~${H.crew} hours a week at ~${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
       <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.hipo.length + s.tm.length, H && H.team)}
         ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
-      ${H ? `<div class="stf-note" style="margin-top:6px"><span class="stf-sug">Suggestions</span> come from about ${H.weeks.toFixed(1)} weeks of punches: the store is open ~${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's ~${H.need} manager hours. Salaried managers cover ~${H.sal}, so shift managers need ~${Math.max(0, H.need - H.sal)} hours at ~${H.avgShift} h each. Crew worked ~${H.crew} hours a week at ~${H.avgCrew} h per person. They update as you upload more punches.</div>` : ""}
-      ${canT ? "" : `<div class="stf-note">GMs, District Managers and Directors can set these after unlocking editing.</div>`}</div>`;
+      </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)} · GM/AGM from FindMi · others from the punch roster</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")}</div></div>
         <span class="stf-note">Variance to fill <b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
         <button class="btn xs" data-act="bclose">Close</button></div></div>
       ${targetPanel}
@@ -707,12 +707,10 @@
         <select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">
         <span class="grow"></span>
-        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>
+        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Purple ~ numbers are suggestions from punch history until someone sets a target.`)}
       </div>
       ${sel ? benchSheet(sel, M) : ""}
-      <div class="stf-panel">${benchRollup(M)}</div>
-      ${!sel && M.stores.length ? `<div class="stf-note">Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. <span class="stf-sug">~ numbers</span> are suggestions from punch history until someone sets a target.</div>` : ""}
-      ${G.canEdit() ? `<div class="stf-note">Already filled in a District Manager's <b>Bench Planning Template</b> spreadsheet (like Paul's or Jennifer's .xlsx)? <label style="cursor:pointer;color:var(--navy,#251d7f);font-weight:700;text-decoration:underline">Copy its codes, comments and mentors in<input type="file" accept=".xlsx" multiple hidden data-act="seed"></label>. Only needed once; after that the plan lives here.</div>` : ""}`;
+      <div class="stf-panel">${benchRollup(M)}</div>`;
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
     on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; rerenderLast(); });
@@ -864,8 +862,8 @@
           ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
             `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
         </div>
-        <div class="stf-sec"><h4><span>Where coverage breaks</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="stf-note">A manager was on the clock every hour crew was working.</div>'}
-          <div class="stf-note" style="margin-top:6px">An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.</div></div>
+        <div class="stf-sec"><h4><span>Where coverage breaks${tip(`An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.`)}</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="stf-note">A manager was on the clock every hour crew was working.</div>'}
+</div>
       </div>
     </div>`;
   }
@@ -892,10 +890,10 @@
         <span class="stf-note">to</span>
         <input type="date" data-act="to" value="${esc(state.to)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
         ${state.custom ? `<button class="btn" data-act="latest">Latest 2 weeks</button>` : ""}
+        ${tip(`Select a store to see its managers, bench and hour-by-hour coverage. GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates.${res.longPunches ? ` ${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}`)}
       </div>
       <div class="stf-panel">${table(res)}</div>
-      ${sel ? detail(sel, res) : res.hasPunches ? `<div class="stf-note">Select a store to see its managers, bench and hour-by-hour coverage.</div>` : ""}
-      <div class="stf-note">GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates. ${res.longPunches ? `${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}</div>`;
+      ${sel ? detail(sel, res) : ""}`;
 
     const rerender = rerenderLast;
     container.querySelectorAll("[data-open-bench]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); state.view = "bench"; state.bsel = b.dataset.openBench; rerenderLast(); }));
