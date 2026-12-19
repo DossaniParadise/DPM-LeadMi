@@ -69,7 +69,7 @@
         continue;
       }
       if (section && b && !/^(code|r|r1|r2|mit|n|m|ar)$/i.test(b)) {
-        out[section].push({ name: b, code: String(row[4] ?? "").trim().toUpperCase(), hired: row[2] || null });
+        out[section].push({ name: b, code: String(row[4] ?? "").trim().toUpperCase(), hired: row[2] || null, rate: row[3] ?? null, comments: String(row[5] ?? "").trim(), mentor: String(row[7] ?? "").trim() });
       }
     }
     if (!unit) return null;
@@ -81,13 +81,24 @@
     const ab = wb.Sheets["Area Bench Plan"] || wb.Sheets["District Bench Plan"];
     if (ab) { const v = ab["I2"] && ab["I2"].v; if (v && !/'s stores$/i.test(String(v))) dm = String(v).trim(); }
     if (!dm) dm = String(fileName || "").split(/\s+-\s+/)[0].trim();
-    const stores = [];
+    const stores = [], promos = [];
+    const ps = wb.Sheets["Promotions"];
+    if (ps) {
+      const rng = XLSX.utils.decode_range(ps["!ref"] || "A1:A1");
+      for (let r = 3; r <= rng.e.r; r++) {
+        const v = c => { const cell = ps[XLSX.utils.encode_cell({ r, c })]; return cell ? cell.v : null; };
+        const name = String(v(1) ?? "").trim();
+        if (!name || /^name$/i.test(name) || /^john doe$/i.test(name)) continue;   // header and the template's sample row
+        const d = x => x instanceof Date ? isoDay(x.getTime()) : typeof x === "number" ? isoDay(Math.round((x - 25569) * 864e5) + new Date().getTimezoneOffset() * 6e4) : String(x || "");
+        promos.push({ name, location: String(v(2) ?? ""), hired: d(v(3)), prevTitle: String(v(5) ?? ""), prevRate: v(6), newTitle: String(v(7) ?? ""), newRate: v(8), effective: d(v(9)) });
+      }
+    }
     wb.SheetNames.forEach(n => {
       if (/^(promotions|area bench plan|district bench plan|competency list)$/i.test(n)) return;
       const s = parseBenchSheet(wb.Sheets[n], XLSX);
       if (s) { s.tab = n; stores.push(s); }
     });
-    return { dm, fileName, importedAt: Date.now(), stores };
+    return { dm, fileName, importedAt: Date.now(), stores, promos };
   }
 
   async function ensureXLSX() {
@@ -105,7 +116,7 @@
     const XLSX = await ensureXLSX();
     const bench = loadBench(); const added = [];
     for (const f of files) {
-      const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
       const parsed = parseBenchWorkbook(wb, XLSX, f.name);
       bench.files[f.name] = parsed; added.push(parsed);
     }
@@ -204,7 +215,9 @@
     const rows = [];
     allNums.forEach(num => {
       const st = stores[num] || { num, emps: {}, cells: {}, label: "" };
-      const fmS = fm[num], lmS = lmStores[num], bp = benchByNum[num];
+      const fnum = fmNumOf(num);
+      if (!inScope(fnum)) return;
+      const fmS = fm[fnum] || fm[num], lmS = lmStores[fnum] || lmStores[num], bp = benchByNum[num] || benchByNum[fnum];
       const emps = Object.values(st.emps).map(e => {
         const sal = (e.roles["Mgmt Salary"] || 0) + (e.roles["Manager"] || 0), hr = e.roles["Mgmt Hrly"] || 0, crew = e.roles["Crew"] || 0;
         e.kind = sal > 0 && sal >= hr ? "sal" : hr > 0 ? "hrly" : "crew";
@@ -257,7 +270,7 @@
       const crew = emps.filter(e => e.kind === "crew");
 
       // bench plan readiness
-      const ready = bp ? [...bp.shift, ...bp.hipo, ...bp.tm].filter(x => /^(R|R1)$/.test(x.code)) : [];
+      const ready = liveReady(fnum);
 
       // coverage: slots where crew is on the clock (≥30 crew-minutes) but under 30 manager-minutes
       let gapHours = 0, openHours = 0;
@@ -275,7 +288,7 @@
       });
       for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) { const n = heat.n[d] || 1; heat.mgr[d][h] /= n; heat.crew[d][h] /= n; }
 
-      const targets = { gm: DEFAULT_TARGETS.gm, agm: DEFAULT_TARGETS.agm, shift: (bp && bp.shiftTarget) || DEFAULT_TARGETS.shift };
+      const targets = { gm: DEFAULT_TARGETS.gm, agm: DEFAULT_TARGETS.agm, shift: liveTarget(fnum) || (bp && bp.shiftTarget) || DEFAULT_TARGETS.shift };
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || (bp && bp.dm ? bp.dm + " (bench plan)" : "") || "Unassigned";
       const short = { gm: Math.max(0, targets.gm - gm.length), agm: Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length) };
@@ -337,8 +350,338 @@
   .stf .stf-scroll{max-height:62vh;overflow:auto}
   `;
 
+  /* ============================================================
+     LIVE BENCH PLAN
+     Built from live data (FindMi GM/AGM, LM.people / punches for everyone else),
+     with code, comments, mentor, section and promotions saved to Firestore "bench".
+     ============================================================ */
+  const CODES = ["R", "R1", "R2", "MIT", "N", "M", "AR"];
+  const CODE_PILL = { R: "ok", R1: "ok", R2: "info", MIT: "train", N: "na", M: "na", AR: "bad" };
+  const LOCAL_BENCH = "leadmi.benchdocs.v1";   // used only when Firestore isn't available
+  const BENCH = { docs: {}, loaded: false, err: "", unsub: null, local: false };
+  let lastMount = null, pendingRender = false;
+
+  // globals from index.html (classic-script lexical globals), read defensively
+  const G = {
+    session: () => { try { return typeof SESSION !== "undefined" ? SESSION : null; } catch (e) { return null; } },
+    storeIndex: () => { try { return typeof storeIndex !== "undefined" ? storeIndex : null; } catch (e) { return null; } },
+    aliases: () => { try { return (typeof config !== "undefined" && config && config.storeAliases) || {}; } catch (e) { return {}; } },
+    canEdit: () => { try { return typeof unlocked !== "undefined" ? !!unlocked : true; } catch (e) { return true; } },
+    editor: () => { const S = G.session(); if (S && S.name) return S.name; try { return typeof sessionName === "function" ? sessionName() : "editor"; } catch (e) { return "editor"; } },
+  };
+  const stripZeros = n => String(n || "").replace(/^0+(?=\d)/, "");
+  // labor/payroll store number -> FindMi store number (exact, or a Settings alias)
+  function fmNumOf(n) {
+    n = stripZeros(n);
+    const idx = G.storeIndex();
+    if (idx) {
+      if (idx[n]) return n;
+      const al = stripZeros(digits(G.aliases()[n]));
+      if (al && idx[al]) return al;
+    }
+    return n;
+  }
+  function inScope(fnum) {
+    const S = G.session();
+    if (!S || S.scope !== "stores" || !S.stores) return true;
+    return S.stores.has(fnum);
+  }
+  function liveTarget(fnum) { const d = BENCH.docs["target_" + fnum]; return d && Number(d.shift) > 0 ? Number(d.shift) : 0; }
+  function liveReady(fnum) {
+    return Object.entries(BENCH.docs).filter(([id, d]) => d && d.fmStore === fnum && !id.startsWith("promo_") && !id.startsWith("target_") && /^(R|R1)$/.test(d.code || ""))
+      .map(([, d]) => ({ name: titleName(d.name), code: d.code }));
+  }
+
+  function rerenderLast() {
+    if (!lastMount) return;
+    const a = document.activeElement;
+    if (a && lastMount.container.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { pendingRender = true; return; }
+    render(lastMount.container, lastMount.LM);
+  }
+  function startBench() {
+    if (BENCH.unsub || BENCH.local) return;
+    const FS = global.FS;
+    if (!FS) {
+      // no Firestore on this page (or not ready yet): keep edits in this browser until it is
+      try { BENCH.docs = JSON.parse(localStorage.getItem(LOCAL_BENCH)) || {}; } catch (e) { BENCH.docs = {}; }
+      BENCH.loaded = true; BENCH.local = true;
+      global.addEventListener("firebase-ready", () => { BENCH.local = false; startBench(); }, { once: true });
+      return;
+    }
+    BENCH.unsub = FS.onSnapshot(FS.collection(FS.db, "bench"), snap => {
+      const d = {}; snap.forEach(x => { d[x.id] = x.data(); });
+      BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; rerenderLast();
+    }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); });
+  }
+  async function saveDoc(id, data, del) {
+    const prev = BENCH.docs[id];
+    if (del) delete BENCH.docs[id]; else BENCH.docs[id] = Object.assign({}, prev || {}, data);
+    const FS = global.FS;
+    if (!FS || BENCH.local) { try { localStorage.setItem(LOCAL_BENCH, JSON.stringify(BENCH.docs)); } catch (e) {} return; }
+    try {
+      if (del) await FS.deleteDoc(FS.doc(FS.db, "bench", id));
+      else await FS.setDoc(FS.doc(FS.db, "bench", id), data, { merge: true });
+    } catch (err) {
+      if (prev) BENCH.docs[id] = prev; else delete BENCH.docs[id];
+      BENCH.err = "Couldn't save: " + (err && err.message || err) + (/permission/i.test(String(err && err.message)) ? " (publish firestore.rules so the bench collection is allowed)" : "");
+      rerenderLast();
+    }
+  }
+  const stamp = () => ({ by: G.editor(), at: Date.now() });
+
+  // Everyone currently at each FindMi store, from the saved roster history (or the punches as a fallback)
+  function peopleByStore(LM) {
+    const out = {}, P = (LM && LM.people) || {};
+    const payRate = {};
+    ((LM && LM.payroll) || []).forEach(r => { if (r.rate) payRate[r.empId] = Number(r.rate); });
+    const ents = Object.entries(P);
+    if (ents.length) {
+      ents.forEach(([eid, p]) => {
+        if (p.status === "inactive") return;
+        const s = fmNumOf(p.store);
+        (out[s] || (out[s] = [])).push({ eid, name: titleName(p.name), role: p.role || "Crew", firstSeen: p.firstSeen || "", rate: p.rate || payRate[eid] || null, lastSeen: p.lastSeen || "" });
+      });
+      return out;
+    }
+    const punches = (LM && LM.punches) || [];
+    if (!punches.length) return out;
+    const last = punches.reduce((m, p) => p.date > m ? p.date : m, "");
+    const cutoff = isoDay(new Date(last + "T00:00:00").getTime() - 30 * 864e5);
+    const agg = {};
+    punches.forEach(p => {
+      const a = agg[p.empId] || (agg[p.empId] = { eid: p.empId, name: titleName((p.first || "") + " " + (p.last || "")), first: p.date, last: p.date, byStore: {}, byRole: {} });
+      if (p.date < a.first) a.first = p.date; if (p.date > a.last) a.last = p.date;
+      if (p.date >= cutoff) { a.byStore[p.store] = (a.byStore[p.store] || 0) + (+p.hours || 0); a.byRole[p.role] = (a.byRole[p.role] || 0) + (+p.hours || 0); }
+    });
+    Object.values(agg).forEach(a => {
+      const st = Object.entries(a.byStore).sort((x, y) => y[1] - x[1])[0]; if (!st) return;
+      const role = Object.entries(a.byRole).sort((x, y) => y[1] - x[1])[0][0];
+      const s = fmNumOf(st[0]);
+      (out[s] || (out[s] = [])).push({ eid: a.eid, name: a.name, role, firstSeen: a.first, rate: payRate[a.eid] || null, lastSeen: a.last });
+    });
+    return out;
+  }
+
+  function benchModel(LM) {
+    const fm = findmiStores(LM && LM.findmi), lmStores = (LM && LM.stores) || {};
+    const byStore = peopleByStore(LM);
+    const nums = new Set([...Object.keys(lmStores), ...Object.keys(byStore)]);
+    if (!Object.keys(lmStores).length) Object.keys(fm).forEach(n => { if (byStore[n]) nums.add(n); });
+    const imports = (LM && LM.imports) || [];
+    const trackFrom = imports.length ? imports.reduce((m, x) => !m || x.from < m ? x.from : m, "") : (LM && LM.range && LM.range.from) || "";
+    const stores = [];
+    nums.forEach(num => {
+      if (!num || !inScope(num)) return;
+      const lmS = lmStores[num], fmS = fm[num];
+      const pool = (byStore[num] || []).slice();
+      if (!lmS && !fmS && !pool.length) return;
+      const take = name => { const i = pool.findIndex(p => samePerson(p.name, name)); return i >= 0 ? pool.splice(i, 1)[0] : null; };
+      const gm = [], agm = [], shift = [], hipo = [], tm = [];
+      const ghostId = name => "fm_" + num + "_" + normName(name).replace(/ /g, "_");
+      (fmS ? fmS.managers : []).forEach(m => {
+        const t = String(m.title || "").toUpperCase(), hit = take(m.name);
+        const rec = hit ? Object.assign({}, hit, { fmName: m.name }) : { eid: ghostId(m.name), name: titleName(m.name), role: "Mgmt Salary", ghost: true };
+        rec.title = /AGM|ASSIST/.test(t) ? "AGM" : "GM"; if (/train/i.test(m.title || "")) rec.train = true;
+        (rec.title === "AGM" ? agm : gm).push(rec);
+      });
+      pool.forEach(p => {
+        const d = BENCH.docs[p.eid] || {};
+        if (MGR_ROLES[p.role]) { p.title = "Shift Manager"; if (MGR_ROLES[p.role] === "sal") p.salaried = true; shift.push(p); }
+        else if (d.section === "hipo" || (!d.section && /^(R|R1|R2|MIT)$/.test(d.code || ""))) { p.title = "Team Member"; hipo.push(p); }
+        else { p.title = "Team Member"; tm.push(p); }
+      });
+      const all = [...gm, ...agm, ...shift, ...hipo, ...tm];
+      all.forEach(p => { p.doc = BENCH.docs[p.eid] || {}; });
+      const byName = (a, b) => a.name.localeCompare(b.name);
+      shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); hipo.sort(byName); tm.sort(byName);
+      const target = liveTarget(num) || DEFAULT_TARGETS.shift;
+      const counts = {}; CODES.forEach(c => counts[c] = 0);
+      all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
+      const candidates = [...shift, ...hipo, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
+      const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
+      const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
+      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, target, variance: shift.length - target, counts, candidates, people: all });
+    });
+    stores.sort((a, b) => a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name));
+    return { stores, trackFrom, hasPeople: Object.keys(byStore).length > 0 };
+  }
+
+  const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
+  const monthsSince = iso => { if (!iso) return null; const d = new Date(iso + "T00:00:00"), n = new Date(); return Math.max(0, (n - d) / (864e5 * 30.44)); };
+  const fmtLong = iso => { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
+  function codePill(c) { return c ? `<span class="pill ${CODE_PILL[c] || "na"}" title="${esc(CODE_LABEL[c] || c)}">${esc(c)}</span>` : `<span class="stf-muted">—</span>`; }
+  function hireCell(p, trackFrom) {
+    const h = p.doc.hired || p.firstSeen || "";
+    if (!h) return '<span class="stf-muted">—</span>';
+    if (!p.doc.hired && trackFrom && h <= trackFrom) return `<span class="stf-muted" title="On the roster since tracking started; enter the real hire date">before ${esc(fmtLong(trackFrom))}</span>`;
+    return p.doc.hired ? esc(fmtLong(h)) : `<span class="stf-muted" title="No hire date entered; this is the first punch on file">first punch ${esc(fmtLong(h))}</span>`;
+  }
+
+  function benchRollup(M) {
+    const st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
+    const q = state.bq.toLowerCase();
+    const rows = q ? st.filter(s => (s.name + " " + s.num + " " + s.dm + " " + s.people.map(p => p.name).join(" ")).toLowerCase().includes(q)) : st;
+    if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
+    const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
+    const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
+    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">Variance</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let last = null;
+    rows.forEach(s => {
+      if (s.dm !== last) {
+        last = s.dm; const g = rows.filter(x => x.dm === s.dm);
+        const v = sum(g, x => x.variance);
+        h += `<tr class="stf-dm"><td colspan="12">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} (${v > 0 ? "+" : ""}${v}) · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+      }
+      h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
+        <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
+        <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
+        <td class="n">${pips(s.shift.length, s.target)}<b>${s.shift.length}</b><span class="stf-muted">/${s.target}</span></td>
+        <td class="n"><b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></td>
+        ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
+        <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
+    });
+    return h + "</tbody></table></div>";
+  }
+
+  function benchSheet(s, M) {
+    if (!s) return "";
+    const edit = G.canEdit();
+    const mgrNames = [...s.gm, ...s.agm, ...s.shift].map(p => p.name);
+    const listId = "stf-mentors-" + s.num;
+    const row = (p, sec) => {
+      const d = p.doc, tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : ""].join(" ");
+      const mo = monthsSince(d.hired || "");
+      const hire = edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || "")}" title="Date of hire${p.firstSeen ? " (first punch on file: " + fmtLong(p.firstSeen) + ")" : ""}" style="width:132px">${!d.hired && p.firstSeen ? `<div class="stf-who" style="margin:0">${hireCell(p, M.trackFrom)}</div>` : ""}` : hireCell(p, M.trackFrom) + (mo != null ? ` <span class="stf-muted">· ${mo.toFixed(0)} mo</span>` : "");
+      const code = edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code);
+      const comments = edit ? `<input type="text" data-bf="comments" data-eid="${esc(p.eid)}" value="${esc(d.comments || "")}" placeholder="Comments" style="width:100%">` : esc(d.comments || "");
+      const mentor = edit ? `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor" style="width:100%">` : esc(d.mentor || "");
+      const hp = (sec === "hipo" || sec === "tm") ? (edit ? `<label class="chk" title="High Potential Team Member"><input type="checkbox" data-bf="section" data-eid="${esc(p.eid)}" ${sec === "hipo" ? "checked" : ""}> HiPo</label>` : "") : "";
+      return `<tr data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
+        <td><b>${esc(p.name)}</b> ${tags}${d.at ? `<div class="stf-who" style="margin:0" title="Last edit">${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}</td>
+        <td>${hire}</td><td class="n">${esc(money(p.rate)) || '<span class="stf-muted">—</span>'}</td><td>${code}</td><td style="min-width:180px">${comments}</td><td style="min-width:130px">${mentor}</td><td>${hp}</td></tr>`;
+    };
+    const section = (title, list, sec, extra) => `<tr class="stf-dm"><td colspan="7">${title} <span class="stf-muted" style="font-weight:600">· ${list.length}${extra || ""}</span></td></tr>` +
+      (list.length ? list.map(p => row(p, sec)).join("") : `<tr><td colspan="7" class="stf-muted" style="${/GM/.test(title) ? "color:var(--bad,#b91c1c);font-weight:700" : ""}">${/GM/.test(title) ? "Open seat" : "Nobody here yet"}</td></tr>`);
+    const tgt = edit ? `<label class="chk">Shift Manager Target <input type="number" min="0" max="20" data-act="target" value="${s.target}" style="width:58px"></label>` : `<span class="stf-note">Shift Manager Target <b>${s.target}</b></span>`;
+    return `<div class="stf-panel accent">
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)} · GM/AGM from FindMi · others from the punch roster</div></div>
+        ${tgt}<span class="stf-note">Variance to fill <b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
+        <button class="btn xs" data-act="bclose">Close</button></div></div>
+      <div class="stf-scroll" style="max-height:none"><table><thead><tr><th>Name</th><th>Date of hire</th><th class="n">Pay rate</th><th>Code</th><th>Comments</th><th>Mentor</th><th></th></tr></thead><tbody>
+        ${section("GM", s.gm, "gm")}${section("AGM", s.agm, "agm")}${section("Shift Managers", s.shift, "shift", ` of ${s.target} target`)}${section("High Potential Team Members", s.hipo, "hipo")}${section("Team Members", s.tm, "tm")}
+      </tbody></table></div>
+      <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+      ${edit ? "" : `<div class="stf-sec stf-note">Unlock editing to set codes, comments and mentors.</div>`}
+    </div>`;
+  }
+
+  function promosView(M) {
+    const edit = G.canEdit();
+    const scopeNums = new Set(M.stores.map(s => s.num));
+    const list = Object.entries(BENCH.docs).filter(([id, d]) => id.startsWith("promo_") && d && (!d.fmStore || scopeNums.has(d.fmStore) || !G.session() || G.session().scope !== "stores"))
+      .map(([id, d]) => Object.assign({ id }, d)).sort((a, b) => String(b.effective || "").localeCompare(String(a.effective || "")) || (b.at || 0) - (a.at || 0));
+    const storeName = n => { const s = M.stores.find(x => x.num === n); return s ? s.name + " #" + n : (n ? "#" + n : ""); };
+    const form = edit ? `<div class="stf-sec"><h4><span>Log a promotion</span></h4><div class="stf-bar" style="align-items:flex-end">
+        <label class="stf-note">Store<br><select data-pf="store"><option value="">Choose…</option>${M.stores.map(s => `<option value="${esc(s.num)}" ${state.pStore === s.num ? "selected" : ""}>${esc(s.name)} #${esc(s.num)}</option>`).join("")}</select></label>
+        <label class="stf-note">Person<br><select data-pf="person"><option value="">Choose…</option>${(M.stores.find(s => s.num === state.pStore) || { people: [] }).people.map(p => `<option value="${esc(p.eid)}">${esc(p.name)} · ${esc(p.title || "")}</option>`).join("")}</select></label>
+        <label class="stf-note">Previous title<br><input data-pf="prevTitle" style="width:140px"></label>
+        <label class="stf-note">Previous rate<br><input data-pf="prevRate" type="number" step="0.01" style="width:80px"></label>
+        <label class="stf-note">New title<br><select data-pf="newTitle"><option>Shift Manager</option><option>Assistant General Manager</option><option>General Manager</option><option>Manager in Training</option><option>Other</option></select></label>
+        <label class="stf-note">New rate<br><input data-pf="newRate" type="number" step="0.01" style="width:80px"></label>
+        <label class="stf-note">Effective<br><input data-pf="effective" type="date" value="${esc(isoDay(Date.now()))}"></label>
+        <button class="btn primary" data-act="psave">Save promotion</button></div><div class="stf-note" data-pf="msg"></div></div>` : "";
+    const rows = list.length ? list.map(p => { const mo = monthsSince(p.hired); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(storeName(p.fmStore) || p.location || "")}</td><td>${esc(fmtLong(p.hired))}</td><td class="n">${mo != null ? mo.toFixed(0) : ""}</td><td>${esc(p.prevTitle || "")}</td><td class="n">${esc(money(p.prevRate))}</td><td><b>${esc(p.newTitle || "")}</b></td><td class="n">${esc(money(p.newRate))}</td><td>${esc(fmtLong(p.effective))}</td><td class="stf-muted">${esc(p.by || "")}</td><td>${edit ? `<button class="btn xs danger" data-pdel="${esc(p.id)}">Remove</button>` : ""}</td></tr>`; }).join("")
+      : `<tr><td colspan="11" class="stf-muted" style="text-align:center;padding:18px">No promotions logged yet.</td></tr>`;
+    return `<div class="stf-panel">${form}<div class="stf-scroll"><table><thead><tr><th>Name</th><th>Location</th><th>Date of hire</th><th class="n">Tenure (mo)</th><th>Previous title</th><th class="n">Previous rate</th><th>New title</th><th class="n">New rate</th><th>Effective</th><th>By</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+
+  // One-time seed from the District Managers' Bench Planning Template files
+  async function seedFromTemplates(parsedFiles, LM) {
+    const M = benchModel(LM);
+    const byNum = {}; M.stores.forEach(s => byNum[s.num] = s);
+    let codes = 0, targets = 0, promos = 0; const unmatched = [], noStore = [];
+    for (const f of parsedFiles) {
+      for (const t of f.stores) {
+        const s = t.num && byNum[fmNumOf(t.num)];
+        if (!s) { noStore.push(t.unit); continue; }
+        if (t.shiftTarget && t.shiftTarget !== DEFAULT_TARGETS.shift && !liveTarget(s.num)) { await saveDoc("target_" + s.num, { fmStore: s.num, shift: t.shiftTarget, ...stamp() }); targets++; }
+        for (const x of [...t.gm, ...t.agm, ...t.shift, ...t.hipo, ...t.tm]) {
+          const p = s.people.find(pp => samePerson(pp.name, x.name));
+          if (!p) { unmatched.push(x.name + " (" + s.name + ")"); continue; }
+          const d = {}; if (x.code && CODES.includes(x.code) && !p.doc.code) d.code = x.code;
+          if (x.comments && !p.doc.comments) d.comments = x.comments;
+          if (x.mentor && !p.doc.mentor) d.mentor = x.mentor;
+          if (x.hired instanceof Date && !p.doc.hired) d.hired = isoDay(x.hired.getTime());
+          if (t.hipo.includes(x)) d.section = "hipo";
+          if (Object.keys(d).length) { await saveDoc(p.eid, { fmStore: s.num, name: p.name, role: p.role || "", ...d, ...stamp() }); codes++; }
+        }
+      }
+      for (const pr of (f.promos || [])) { await saveDoc("promo_" + Date.now() + "_" + promos, { ...pr, fmStore: fmNumOf(digits((pr.location.match(/\d{3,6}/) || [""])[0])), ...stamp() }); promos++; }
+    }
+    return { codes, targets, promos, unmatched, noStore: [...new Set(noStore)] };
+  }
+
+  function renderBench(el, LM) {
+    const M = benchModel(LM);
+    const dms = [...new Set(M.stores.map(s => s.dm))].sort();
+    if (state.bdm && !dms.includes(state.bdm)) state.bdm = "";
+    if (!state.bdm && dms.length === 1) state.bdm = dms[0];
+    const sel = M.stores.find(s => s.num === state.bsel);
+    const scoped = M.stores;
+    const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
+    el.innerHTML = `
+      <div class="stf-cards">
+        <div class="stat"><div class="l">Stores</div><div class="v">${scoped.length}</div><div class="s">${dms.length} District Manager${dms.length === 1 ? "" : "s"}</div></div>
+        <div class="stat ${tot.gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v">${tot.gmOpen}</div><div class="s">per FindMi</div></div>
+        <div class="stat ${tot.agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v">${tot.agmOpen}</div><div class="s">per FindMi</div></div>
+        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}<span class="stf-muted" style="font-size:1rem">/${tot.target}</span></div><div class="s">variance ${tot.shift - tot.target > 0 ? "+" : ""}${tot.shift - tot.target}</div></div>
+        <div class="stat ok"><div class="l">Ready now / ≤1 mo</div><div class="v">${tot.ready}</div><div class="s">coded R or R1</div></div>
+        <div class="stat ${tot.risk ? "bad" : ""}"><div class="l">At risk</div><div class="v">${tot.risk}</div><div class="s">coded AR</div></div>
+      </div>
+      <div class="stf-bar">
+        <select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+        <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">
+        <span class="grow"></span>
+        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>
+      </div>
+      ${sel ? benchSheet(sel, M) : ""}
+      <div class="stf-panel">${benchRollup(M)}</div>
+      ${!sel && M.stores.length ? `<div class="stf-note">Select a store to open its bench sheet${G.canEdit() ? " and set codes, comments and mentors" : ""}.</div>` : ""}`;
+    el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
+    const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
+    on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; rerenderLast(); });
+    on("bq", "input", e => { state.bq = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="bq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
+    on("bclose", "click", () => { state.bsel = ""; rerenderLast(); });
+    on("target", "change", e => { const v = Math.max(0, Math.round(+e.target.value || 0)); if (sel) saveDoc("target_" + sel.num, { fmStore: sel.num, shift: v || DEFAULT_TARGETS.shift, ...stamp() }).then(rerenderLast); });
+    el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
+      const tr = inp.closest("tr"), f = inp.dataset.bf, eid = inp.dataset.eid;
+      const val = f === "section" ? (inp.checked ? "hipo" : "tm") : inp.value.trim();
+      saveDoc(eid, { fmStore: sel.num, name: tr.dataset.name, role: tr.dataset.role, [f]: val, ...stamp() }).then(() => { if (f === "section" || f === "code") rerenderLast(); });
+    }));
+  }
+
+  function bindPromos(el, LM) {
+    const M = benchModel(LM);
+    const g = k => el.querySelector(`[data-pf="${k}"]`);
+    const st = g("store"); if (st) st.addEventListener("change", () => { state.pStore = st.value; rerenderLast(); });
+    const pe = g("person"); if (pe) pe.addEventListener("change", () => {
+      const s = M.stores.find(x => x.num === state.pStore), p = s && s.people.find(x => x.eid === pe.value);
+      if (!p) return;
+      g("prevTitle").value = p.title === "GM" ? "General Manager" : p.title === "AGM" ? "Assistant General Manager" : p.title || "";
+      g("prevRate").value = p.rate || "";
+      g("newTitle").value = p.title === "Team Member" ? "Shift Manager" : p.title === "Shift Manager" ? "Assistant General Manager" : "General Manager";
+    });
+    const sv = el.querySelector('[data-act="psave"]'); if (sv) sv.addEventListener("click", async () => {
+      const s = M.stores.find(x => x.num === state.pStore), p = s && s.people.find(x => x.eid === g("person").value);
+      if (!s || !p) { g("msg").textContent = "Pick a store and a person first."; return; }
+      await saveDoc("promo_" + Date.now(), { eid: p.eid, name: p.name, fmStore: s.num, location: s.name + " #" + s.num, hired: p.doc.hired || p.firstSeen || "", prevTitle: g("prevTitle").value.trim(), prevRate: +g("prevRate").value || null, newTitle: g("newTitle").value, newRate: +g("newRate").value || null, effective: g("effective").value, ...stamp() });
+      rerenderLast();
+    });
+    el.querySelectorAll("[data-pdel]").forEach(b => b.addEventListener("click", () => saveDoc(b.dataset.pdel, null, true).then(rerenderLast)));
+  }
+
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bsel: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
@@ -394,7 +737,7 @@
         <td><b>${esc(r.name)}</b> <span class="stf-muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="pill na">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
         <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="stf-muted">/${r.targets.shift}</span>${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
-        <td class="n">${r.bench ? (r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`) : `<span class="stf-muted" title="No bench plan imported for this store">—</span>`}</td>
+        <td class="n">${r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`}</td>
         <td class="n">${r.crew.length}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
         <td>${statusChip(r)}</td></tr>`;
@@ -412,9 +755,7 @@
     if (!r) return "";
     const person = (m, extra) => `<div class="stf-person"><span>${esc(m.name)}${m.guess ? ' <span class="pill info" title="Guessed from salaried punches; FindMi has no GM/AGM for this store">guess</span>' : ""}${m.train ? ' <span class="pill train">training</span>' : ""}</span><span class="h">${extra}</span></div>`;
     const mgrLine = (list, title, target) => `<div class="stf-sec"><h4><span>${title}</span><span>${list.length}/${target}</span></h4>${list.length ? list.map(m => person(m, m.onClock === false ? '<span style="color:var(--warn,#b45309)">no punches</span>' : (m.hours || 0).toFixed(1) + " h")).join("") : '<div class="stf-person" style="color:var(--bad,#b91c1c)">Open seat</div>'}</div>`;
-    const benchSec = r.bench ? `<div class="stf-sec"><h4><span>Bench plan · ${esc(r.bench.dm)}</span><span>${r.ready.length} ready</span></h4>${
-      [...r.bench.shift.map(x => ({ ...x, s: "Shift" })), ...r.bench.hipo.map(x => ({ ...x, s: "High potential" })), ...r.bench.tm.map(x => ({ ...x, s: "Team member" }))].filter(x => x.code).map(x => `<div class="stf-person"><span>${esc(titleName(x.name))} <span class="stf-muted">· ${x.s}</span></span><span class="pill ${/^(R|R1)$/.test(x.code) ? "ok" : x.code === "AR" ? "bad" : "watch"}">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") || '<div class="stf-note">No names filled in on this store\'s tab yet.</div>'}</div>`
-      : `<div class="stf-sec"><h4><span>Bench plan</span></h4><div class="stf-note">No Bench Planning Template covers this store. Import the District Manager's file to set targets and see who is ready.</div></div>`;
+    const benchSec = `<div class="stf-sec"><h4><span>Bench</span><span>${r.ready.length} ready now or within a month</span></h4>${r.ready.length ? r.ready.map(x => `<div class="stf-person"><span>${esc(x.name)}</span><span class="pill ok">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") : '<div class="stf-note">Nobody coded R or R1 yet.</div>'}<button class="btn xs" data-open-bench="${esc(fmNumOf(r.num))}" style="margin-top:6px">Open bench plan</button></div>`;
 
     const H = r.heat, mode = state.heatMode;
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
@@ -458,25 +799,16 @@
     </div>`;
   }
 
-  function benchBar(res) {
-    const files = res.benchFiles;
-    const txt = files.length ? `Bench plans: ${files.map(f => `<b>${esc(f.dm)}</b> (${f.stores.length} store${f.stores.length === 1 ? "" : "s"})`).join(", ")}${res.benchUnmatched.length ? ` · <span style="color:var(--warn,#b45309)">${res.benchUnmatched.length} tab${res.benchUnmatched.length === 1 ? "" : "s"} without a store number (${esc(res.benchUnmatched.map(s => s.unit).join(", "))})</span>` : ""}` : "No Bench Planning Templates imported yet. Targets default to 1 GM, 1 AGM and 6 shift managers per store.";
-    return `<div class="stf-note">${txt}</div>`;
-  }
 
-  function render(container, LM) {
-    if (!document.getElementById("stf-css")) { const s = document.createElement("style"); s.id = "stf-css"; s.textContent = CSS; document.head.appendChild(s); }
+
+  function renderCoverage(container, LM) {
     const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
     if (!state.custom) { state.from = res.from; state.to = res.to; }   // follow the latest period as new exports arrive
     const dms = [...new Set(res.rows.filter(r => r.hasPunches || r.bench).map(r => r.dm))].sort();
     if (state.dm && !dms.includes(state.dm)) state.dm = "";
     const sel = res.rows.find(r => r.num === state.sel);
 
-    container.innerHTML = `<div class="stf">
-      <div class="stf-bar"><h2 class="stf-title grow">Store staffing</h2>
-        <label class="btn" style="cursor:pointer">⬆ Import bench plans<input type="file" accept=".xlsx,.xls" multiple hidden data-act="bench"></label>
-        ${res.benchFiles.length ? `<button class="btn" data-act="clearbench" title="Forget imported bench plans">Clear bench plans</button>` : ""}
-      </div>
+    container.innerHTML = `
       ${!res.hasPunches ? `<div class="stf-panel"><div class="stf-empty">Import <b>TimePunches.csv</b> to see staffing. Bench plans can be imported now and will be matched by store number.</div></div>` : ""}
       ${res.hasPunches ? overview(res) : ""}
       <div class="stf-bar">
@@ -490,32 +822,63 @@
         <input type="date" data-act="to" value="${esc(state.to)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
         ${state.custom ? `<button class="btn" data-act="latest">Latest 2 weeks</button>` : ""}
       </div>
-      ${benchBar(res)}${state.msg ? `<div class="stf-note" style="color:var(--info,#1d4ed8)">${esc(state.msg)}</div>` : ""}
       <div class="stf-panel">${table(res)}</div>
       ${sel ? detail(sel, res) : res.hasPunches ? `<div class="stf-note">Select a store to see its managers, bench and hour-by-hour coverage.</div>` : ""}
-      <div class="stf-note">GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates. ${res.longPunches ? `${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}</div>
-    </div>`;
+      <div class="stf-note">GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates. ${res.longPunches ? `${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}</div>`;
 
-    const rerender = () => render(container, LM);
+    const rerender = rerenderLast;
+    container.querySelectorAll("[data-open-bench]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); state.view = "bench"; state.bsel = b.dataset.openBench; rerenderLast(); }));
     container.querySelectorAll("tr.stf-row").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
     container.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerender(); }));
     const on = (act, ev, fn) => { const el = container.querySelector(`[data-act="${act}"]`); if (el) el.addEventListener(ev, fn); };
     on("dm", "change", e => { state.dm = e.target.value; rerender(); });
-    on("q", "input", e => { state.q = e.target.value; const pos = e.target.selectionStart; rerender(); const q = container.querySelector('[data-act="q"]'); q.focus(); q.setSelectionRange(pos, pos); });
+    on("q", "input", e => { state.q = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="q"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
     on("probs", "change", e => { state.onlyProblems = e.target.checked; rerender(); });
     on("from", "change", e => { state.custom = true; state.from = e.target.value || res.dataFrom; rerender(); });
     on("to", "change", e => { state.custom = true; state.to = e.target.value || res.dataTo; rerender(); });
     on("latest", "click", () => { state.custom = false; rerender(); });
-    on("bench", "change", async e => {
+  }
+
+  function render(container, LM) {
+    if (!document.getElementById("stf-css")) { const st = document.createElement("style"); st.id = "stf-css"; st.textContent = CSS; document.head.appendChild(st); }
+    if (!lastMount || lastMount.container !== container) {
+      container.addEventListener("focusout", () => setTimeout(() => { if (pendingRender && !container.contains(document.activeElement)) { pendingRender = false; rerenderLast(); } }, 0));
+    }
+    lastMount = { container, LM }; pendingRender = false;
+    startBench();
+    const edit = G.canEdit();
+    const tabs = [["bench", "Bench plan"], ["coverage", "Staffing & coverage"], ["promos", "Promotions"]];
+    container.innerHTML = `<div class="stf">
+      <div class="stf-bar"><h2 class="stf-title">Bench &amp; Staffing</h2>
+        <div class="seg">${tabs.map(([k, l]) => `<button data-view="${k}" class="${state.view === k ? "on" : ""}">${l}</button>`).join("")}</div>
+        <span class="grow"></span>
+        ${edit ? `<label class="btn" style="cursor:pointer" title="One-time seed: copies codes, comments, mentors, targets and promotions from Paul's or Jennifer's Bench Planning Template">⬆ Seed from bench template<input type="file" accept=".xlsx,.xls" multiple hidden data-act="seed"></label>` : ""}
+      </div>
+      ${BENCH.err ? `<div class="stf-note" style="color:var(--bad,#b91c1c)">${esc(BENCH.err)}</div>` : ""}
+      ${BENCH.local && G.session() ? `<div class="stf-note" style="color:var(--warn,#b45309)">The shared database isn't connected, so bench edits are only saved in this browser.</div>` : ""}
+      ${state.msg ? `<div class="stf-note info">${esc(state.msg)}</div>` : ""}
+      <div data-sub style="display:flex;flex-direction:column;gap:12px"></div>
+    </div>`;
+    const sub = container.querySelector("[data-sub]");
+    if (state.view === "coverage") renderCoverage(sub, LM);
+    else if (state.view === "promos") { sub.innerHTML = promosView(benchModel(LM)); bindPromos(sub, LM); }
+    else renderBench(sub, LM);
+    container.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => { state.view = b.dataset.view; state.msg = ""; rerenderLast(); }));
+    const seed = container.querySelector('[data-act="seed"]');
+    if (seed) seed.addEventListener("change", async e => {
       const files = [...e.target.files]; if (!files.length) return;
-      try { const got = await importBenchFiles(files); state.msg = `Imported ${got.map(f => f.dm + " (" + f.stores.length + " stores)").join(", ")}.`; }
-      catch (err) { state.msg = "Couldn't read that file: " + err.message; }
-      rerender();
+      try {
+        const got = await importBenchFiles(files);
+        const r = await seedFromTemplates(got, LM);
+        state.msg = `Seeded from ${got.map(f => f.dm).join(", ")}: ${r.codes} people updated, ${r.targets} store targets, ${r.promos} promotions.` +
+          (r.noStore.length ? ` Tabs with no matching store: ${r.noStore.join(", ")}.` : "") + (r.unmatched.length ? ` Names not found at their store: ${r.unmatched.slice(0, 8).join(", ")}${r.unmatched.length > 8 ? "…" : ""}.` : "") +
+          (!r.codes && !r.promos && !r.unmatched.length ? " The templates have no names or codes filled in yet." : "");
+      } catch (err) { state.msg = "Couldn't read that file: " + err.message; }
+      rerenderLast();
     });
-    on("clearbench", "click", () => { saveBench({ files: {} }); rerender(); });
   }
 
   global.renderStaffing = render;
-  global.LeadMiStaffing = { compute, parseBenchWorkbook, importBenchFiles, findmiStores, DEFAULT_TARGETS };
+  global.LeadMiStaffing = { compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);
