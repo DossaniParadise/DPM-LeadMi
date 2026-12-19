@@ -1,0 +1,18 @@
+rules_version = '2';
+// Firestore rules for project dpm-trainmi (shared by LeadMi and the retiring TrainMi).
+// Paste into Firebase console → Firestore Database → Rules → Publish.
+// Open access for now, matching how TrainMi already runs; tighten when sign-in moves to Firebase Auth.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // TrainMi / LeadMi roster and certificates
+    match /employees/{id}      { allow read, write: if true; }
+    match /config/{doc}        { allow read, write: if true; }   // app, findmi_snapshot, auth
+    // LeadMi labor history
+    match /labor_days/{id}     { allow read, write: if true; }
+    match /labor_payroll/{id}  { allow read, write: if true; }
+    match /labor_people/{id}   { allow read, write: if true; }
+    match /labor_imports/{id}  { allow read, write: if true; }
+    // LeadMi bench plan
+    match /bench/{id}          { allow read, write: if true; }
+  }
+}

@@ -54,6 +54,10 @@ Employee IDs from the punch and payroll files are stored only as a one-way hash 
 
 Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers have no rate, so their hours are counted but not costed.
 
+## Database rules
+
+LeadMi writes collections TrainMi never used (`labor_*`, `bench`, `config/auth`). Firestore denies them until the rules allow them. Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. They keep today's open access (like TrainMi); tighten them when sign-in moves to Firebase Auth.
+
 ## Shared data contract (`window.LM`)
 
 - `LM.punches`: `{store, date, empId, first, last, timecard, role, inAt, outAt, hours, adj, group}` for every loaded month (the latest 2 months at start; earlier months load when the date filter reaches them)
