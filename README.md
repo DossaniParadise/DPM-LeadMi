@@ -1,31 +1,46 @@
 # DPM LeadMi
 
-Labor and staffing dashboard for Dossani Paradise stores, built like TrainMi: one static page (`index.html`), no build step.
+One place to see how each store is staffed, how its labor is running, who the high-potential people are, and whether everyone's certifications are current. LeadMi is built on TrainMi and shares its database, so it covers everything TrainMi does.
 
-## What it shows
+It's plain static files with no build step: `index.html`, `labor.js`, `staffing.js`. Host it with GitHub Pages (Settings → Pages → Deploy from a branch → `main` / root) or any static host.
 
-**Labor tab**
-- Per store: headcount by role (Crew, Hourly mgmt, Manager, Salaried mgmt), hours worked, overtime hours and %, estimated labor cost, average $/hr, hours per head.
-- Stores are grouped under their **District Manager**, taken live from FindMi (`alignment-api-khaki.vercel.app/api/dpm-alignment`). Stores FindMi doesn't list fall into "Not in FindMi".
-- Hours by day (stacked by role) for all stores or one store, and a per-store people list with rate, hours, OT, this week's hours (flags anyone at or past 40) and punch adjustments.
-- Date range filter. For the whole file, OT comes from the payroll export; for a partial range OT is estimated from punches (hours past 40 in a Mon–Sun week).
+## Tabs
 
-**Staffing tab** — `staffing.js` (GM / AGM / shift manager seats vs. Bench Planning targets, on-clock coverage).
+**People**: the TrainMi hierarchy (VP → Directors → District Managers → stores → people), live from FindMi. Each card shows certification compliance, labor for the selected period (hours, OT %, cost, people on the clock) and high-potential counts. Click a person for their certificates and the **Talent & notes** panel: potential (High potential / Promotable / Develop), readiness, next role, and dated notes. Talent and notes are management-only and never appear in the employee self-service view.
 
-## Data
+**Labor**: hours, overtime, estimated labor cost and headcount by role (Crew, Hourly mgmt, Manager, Salaried mgmt) per store, grouped by District Manager. It includes hours by day, a per-store people list, and **Hires & departures**.
 
-Use **Import CSVs** and drop `Payroll.csv` and `TimePunches.csv` (detected by their columns). Data is parsed in the browser and kept in that browser's IndexedDB. To share imports across devices, paste a Firebase web config into `FIREBASE_CONFIG` in `index.html`; imports are then written to Firestore (`labor_stores/{store}`, `config/labor_meta`).
+**Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
-Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. Salaried managers have no rate in the payroll file, so their hours are counted but not costed.
+## Every pay period
+
+Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `TimePunches.csv` (plus `Payroll.csv` when you have it). The preview shows:
+- the dates in the file; dates already saved are **replaced**, never doubled
+- **new hires**: people punching for the first time
+- **departures**: people who were active, have no punches since before this file starts, and aren't on this payroll
+- **rehires** and **transfers** (home store = the store with the most hours)
+
+Nothing is written until **Apply to database**. The first import is the baseline roster.
+
+## Data (Firestore, project `dpm-trainmi`)
+
+| Collection | What |
+|---|---|
+| `employees` | roster, certificates (shared with TrainMi), plus `talent` and `notes` |
+| `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
+| `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
+| `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
+| `labor_imports/{timestamp}` | import log |
+
+Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
+
+Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers have no rate, so their hours are counted but not costed.
 
 ## Shared data contract (`window.LM`)
 
-- `LM.payroll`: `{store, empId, timecard, name, role, rate, reg, ot, prem, total}`
-- `LM.punches`: `{store, date, empId, first, last, timecard, role, inAt, outAt, hours, adj, group}`
-- `LM.range`: `{from, to}` of the punch file
-- `LM.findmi`: raw FindMi payload; `LM.stores[num]`: `{num, name, fullName, dmId, dmName, doName}`
-- Event `leadmi-data` fires on `window` after an import or FindMi load.
-
-## Access
-
-The page opens behind a view code (`VIEW_CODE` in `index.html`). It is a client-side gate only, like TrainMi's.
+- `LM.punches`: `{store, date, empId, first, last, timecard, role, inAt, outAt, hours, adj, group}` for every loaded month (the latest 2 months at start; earlier months load when the date filter reaches them)
+- `LM.payroll`: newest pay period's rows `{store, empId, timecard, name, role, rate, reg, ot, prem, total}`; `LM.payrollPeriods`: `[{from, to, rows}]`
+- `LM.people`: `{eid: {name, store, role, rate, firstSeen, lastSeen, status, events}}`; `LM.imports`: import log, newest first
+- `LM.range`: loaded punch span; `LM.available`: everything saved
+- `LM.findmi`: raw FindMi payload; `LM.stores[num]`: `{num, name, fullName, dmId, dmName, doName, managers}`
+- Event `leadmi-data` fires on `window` after an import, a date change or a FindMi load.

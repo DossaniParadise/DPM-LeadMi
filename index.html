@@ -5,9 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="format-detection" content="telephone=no, address=no, email=no">
 <meta name="theme-color" content="#1b1660">
-<title>DPM LeadMi — Labor &amp; Staffing</title>
+<title>DPM LeadMi — Stores, People &amp; Labor</title>
+<link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-title" content="TrainMi" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Mulish:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://static.filestackapi.com/filestack-js/3.x.x/filestack.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
 <style>
   :root {
     --navy: #251d7f; --navy-900: #14104a; --navy-800: #1b1660; --red: #e8091b;
@@ -18,206 +24,508 @@
     --font-display: 'Cinzel', 'Times New Roman', serif; --font-sans: 'Mulish', system-ui, -apple-system, sans-serif;
     --shadow-sm: 0 1px 3px rgba(20,16,74,.08), 0 1px 2px rgba(20,16,74,.06);
     --shadow-md: 0 4px 12px rgba(20,16,74,.10), 0 2px 4px rgba(20,16,74,.06);
-    /* role series colors (validated categorical slots 1-4) */
-    --r-crew: #257de0; --r-hmgt: #f47230; --r-mgr: #00b894; --r-sal: #f2a600;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
   body { font-family: var(--font-sans); color: var(--ink); background: var(--bg); line-height: 1.4; font-size: 14px; display: flex; flex-direction: column; min-height: 100dvh; }
   button { font-family: inherit; cursor: pointer; }
-  input, select { font-family: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; }
-  input:focus, select:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(37,29,127,.12); }
+  input, select, textarea { font-family: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(37,29,127,.12); }
 
+  /* ---- header ---- */
   header { background: var(--navy); border-bottom: 3px solid var(--red); padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow-md); position: sticky; top: 0; z-index: 50; }
   .brand { display: flex; flex-direction: column; min-width: 0; }
   .brand h1 { font-family: var(--font-display); font-size: 1rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #fff; line-height: 1.1; }
   .brand span { font-size: .72rem; color: #c7c3f1; font-style: italic; }
-  .tabs { display: flex; gap: 4px; margin-left: 8px; }
-  .tab { background: transparent; color: #c7c3f1; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .tab.on { color: #fff; border-bottom-color: var(--red); }
-  .search-wrap { position: relative; flex: 1 1 240px; max-width: 420px; }
-  .search-wrap input { width: 100%; padding: 8px 14px; border-radius: 999px; }
+  .search-wrap { position: relative; flex: 1 1 320px; max-width: 560px; }
+  .search-wrap .ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: .7; }
+  .search-wrap input { width: 100%; padding: 9px 34px 9px 34px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 14px; }
+  .search-wrap .clr { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: none; background: var(--line); color: var(--muted); display: none; align-items: center; justify-content: center; font-size: 14px; }
   .hdr-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .hbtn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 6px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .hbtn:hover { background: rgba(255,255,255,.2); }
   .hbtn.on { background: var(--red); border-color: var(--red); }
+  .hbtn.unlocked { background: rgba(22,163,74,.45); border-color: rgba(134,239,172,.8); }
   .conn { font-size: .7rem; color: #c7c3f1; display: flex; align-items: center; gap: 5px; }
   .conn i { width: 7px; height: 7px; border-radius: 50%; background: #f87171; display: inline-block; }
   .conn.ok i { background: #4ade80; }
 
   main { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: 14px 16px 60px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
-  .filters .fg { display: flex; flex-direction: column; gap: 3px; }
-  .filters label { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .filters input, .filters select { padding: 6px 8px; font-size: .85rem; }
-  .src-note { font-size: .74rem; color: var(--muted); margin-left: auto; max-width: 460px; text-align: right; }
 
-  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  /* ---- summary strip ---- */
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .stat { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--navy); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow-sm); }
   .stat .l { font-size: .66rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .stat .v { font-size: 1.5rem; font-weight: 800; line-height: 1.1; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .v { font-size: 1.5rem; font-weight: 800; line-height: 1.1; margin-top: 2px; }
   .stat .s { font-size: .72rem; color: var(--muted); }
-  .stat.warn { border-top-color: #f59e0b; } .stat.bad { border-top-color: var(--red); }
+  .stat.ok { border-top-color: var(--ok); } .stat.warn { border-top-color: #f59e0b; } .stat.bad { border-top-color: var(--red); }
 
+  /* ---- layout ---- */
   .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  @media (min-width: 1100px) { .layout.has-detail { grid-template-columns: minmax(0, 1fr) 540px; } }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; margin-bottom: 14px; min-width: 0; }
-  .card h2 { font-family: var(--font-display); font-size: .82rem; letter-spacing: .05em; text-transform: uppercase; color: var(--navy); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .card h2 .r { margin-left: auto; font-family: var(--font-sans); text-transform: none; letter-spacing: 0; font-size: .74rem; color: var(--muted); font-weight: 600; }
+  @media (min-width: 1100px) { .layout.has-detail { grid-template-columns: minmax(0, 1fr) 440px; } }
 
-  /* legend + chart */
-  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .74rem; color: var(--ink-2); }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-  .chart-wrap { position: relative; }
-  .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .chart-wrap .ax { font-size: 10px; fill: var(--muted); font-family: var(--font-sans); }
-  .chart-wrap .grid { stroke: var(--line); stroke-width: 1; }
-  .chart-wrap .hit { fill: transparent; cursor: default; }
-  .chart-wrap .hit:hover { fill: rgba(37,29,127,.05); }
-  .tip { position: absolute; pointer-events: none; background: var(--navy-900); color: #fff; border-radius: 8px; padding: 7px 10px; font-size: .74rem; line-height: 1.45; box-shadow: var(--shadow-md); white-space: nowrap; display: none; z-index: 5; }
-  .tip b { font-weight: 800; }
-  .tip .row { display: flex; align-items: center; gap: 6px; }
-  .tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-  .tip .num { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+  /* ---- org chart (roots) ---- */
+  .chart { position: relative; }
+  .ancestors { display: flex; flex-direction: column; align-items: center; gap: 0; margin-bottom: 2px; }
+  .anc { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line-2); cursor: pointer; font-size: .78rem; font-weight: 700; color: var(--ink-2); box-shadow: var(--shadow-sm); max-width: 90vw; }
+  .anc:hover { border-color: var(--navy); background: var(--tint); }
+  .anc .kind { font-size: .56rem; }
+  .anc-link { width: 2px; height: 14px; background: var(--line-2); }
+  .ancestors::after { content: ""; width: 2px; height: 14px; background: var(--line-2); }
+  .focus { margin: 0 auto; max-width: 560px; background: var(--surface); border: 2px solid var(--navy); border-radius: 14px; padding: 14px 18px; box-shadow: var(--shadow-md); position: relative; }
+  .focus .fh { display: flex; align-items: flex-start; gap: 10px; }
+  .focus .ttl { font-size: 1.15rem; white-space: normal; }
+  .focus .sub { white-space: normal; }
+  .focus .fm { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .stem { width: 2px; height: 28px; background: var(--navy); margin: 0 auto; }
+  .roots-wrap { position: relative; padding-top: 2px; }
+  .roots-wrap::before { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 14px; background: var(--navy); transform: translateX(-50%); }
+  .roots { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 14px; padding: 14px 4px 10px; position: relative; animation: grow .22s ease-out; }
+  .roots::before { content: ""; position: absolute; top: 14px; left: 8%; right: 8%; height: 2px; background: var(--navy); border-radius: 2px; }
+  @keyframes grow { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .roots { animation: none; } }
+  .leaf { position: relative; width: 250px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow-sm); cursor: pointer; transition: transform .12s, box-shadow .12s, border-color .12s; margin-top: 14px; }
+  .leaf::before { content: ""; position: absolute; left: 50%; top: -14px; width: 2px; height: 14px; background: var(--navy); transform: translateX(-50%); }
+  .leaf:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--navy); }
+  .leaf.sel { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(37,29,127,.18); }
+  .leaf .lh { display: flex; align-items: center; gap: 7px; }
+  .leaf .ttl { font-size: .9rem; white-space: normal; }
+  .leaf .sub { white-space: normal; margin-top: 2px; }
+  .leaf .meter { margin-top: 8px; width: 100%; }
+  .leaf .meter .bar { flex: 1; width: auto; }
+  .leaf .meter .cnt { display: none; }
+  .leaf .foot { font-size: .7rem; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; gap: 6px; }
+  .leaf.emp { width: 230px; }
+  .leaf.emp .certs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 7px; }
+  .leaf.ghost { border-style: dashed; background: var(--surface-2); }
+  .grp { width: 100%; text-align: center; font-size: .64rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin: 6px 0 -10px; }
+  .kind { font-size: .62rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--navy); color: #fff; flex-shrink: 0; }
+  .kind.do { background: #4339c4; } .kind.dm { background: #2b64c6; } .kind.store { background: #0f766e; } .kind.un, .kind.orphans { background: var(--faint); }
+  .ttl { font-weight: 700; min-width: 0; }
+  .sub { font-size: .74rem; color: var(--muted); }
+  .grow { flex: 1; min-width: 0; }
+  .notice { background: var(--info-bg); border: 1px solid #bfdbfe; color: var(--info); border-radius: 10px; padding: 10px 14px; font-size: .82rem; margin: 10px auto 0; max-width: 760px; text-align: center; }
 
-  /* tables */
-  .tbl-wrap { overflow: auto; max-width: 100%; }
-  table.t { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
-  table.t th { position: sticky; top: 0; background: var(--surface-2); text-align: right; font-size: .64rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; cursor: pointer; user-select: none; }
-  table.t th.l, table.t td.l { text-align: left; }
-  table.t th.sorted { color: var(--navy); }
-  table.t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-  table.t tr.st { cursor: pointer; }
-  table.t tr.st:hover td { background: var(--tint); }
-  table.t tr.st.sel td { background: var(--tint-2); }
-  table.t tr.grp td { background: var(--surface-2); font-weight: 800; color: var(--navy); border-top: 2px solid var(--line-2); }
-  table.t tr.grp td .sub { font-weight: 600; color: var(--muted); font-size: .72rem; }
-  table.t tr.tot td { font-weight: 800; border-top: 2px solid var(--navy); }
-  .sname { font-weight: 700; }
-  .snum { font-size: .7rem; color: var(--muted); margin-left: 4px; }
-  .pill { display: inline-block; font-size: .66rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; }
-  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.na { background: var(--line); color: var(--muted); }
-  .roledot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: middle; }
-  .muted { color: var(--muted); }
+  /* compliance meter */
+  .meter { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .meter .pct { font-weight: 800; font-size: .95rem; min-width: 46px; text-align: right; }
+  .meter .bar { width: 110px; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .meter .bar i { display: block; height: 100%; border-radius: 999px; }
+  .meter .cnt { font-size: .7rem; color: var(--muted); white-space: nowrap; }
+  .c-ok { color: var(--ok); } .c-warn { color: var(--warn); } .c-bad { color: var(--bad); } .c-na { color: var(--faint); }
+  .b-ok { background: #16a34a; } .b-warn { background: #f59e0b; } .b-bad { background: var(--red); } .b-na { background: var(--line-2); }
 
-  /* detail panel */
-  .detail { position: sticky; top: 72px; align-self: start; max-height: calc(100dvh - 90px); overflow: auto; }
-  .detail .dh { display: flex; align-items: flex-start; gap: 8px; }
-  .detail .dh .ttl { font-size: 1.1rem; font-weight: 800; }
-  .detail .x { margin-left: auto; border: none; background: var(--line); width: 26px; height: 26px; border-radius: 50%; font-size: 16px; color: var(--muted); flex-shrink: 0; }
-  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
-  .mini div { background: var(--surface-2); border-radius: 8px; padding: 7px 9px; }
-  .mini .l { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-  .mini .v { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .detail table.t { font-size: .76rem; }
-  .detail table.t td, .detail table.t th { padding: 5px 4px; }
-  .sect { font-size: .66rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 6px; }
+  .person-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: #fff; font-size: .74rem; font-weight: 600; cursor: pointer; }
+  .person-chip:hover { border-color: var(--navy); background: var(--tint); }
+  .person-chip .dot { width: 8px; height: 8px; border-radius: 50%; }
 
-  /* buttons, modals */
-  .btn { background: #fff; border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 14px; font-size: .82rem; font-weight: 700; color: var(--ink-2); }
-  .btn:hover { border-color: var(--navy); }
-  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
-  .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
-  .btn:disabled { opacity: .5; cursor: not-allowed; }
-  .btn.xs { padding: 4px 10px; font-size: .74rem; }
-  .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; z-index: 200; padding: 16px; }
+  .pill { font-size: .64rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.na { background: var(--line); color: var(--muted); }
+  .pill.info { background: var(--info-bg); color: var(--info); }
+  .pill.train { background: #ede9fe; color: #5b21b6; }
+  .pill.fm { background: var(--tint-2); color: var(--navy); }
+  .empty { padding: 14px; color: var(--muted); font-size: .85rem; text-align: center; width: 100%; }
+  .nm { font-weight: 700; font-size: .9rem; } .pos { font-size: .72rem; color: var(--muted); }
+
+  /* ---- tabs ---- */
+  .tabs { display: flex; gap: 2px; }
+  .tab { background: transparent; color: #c7c3f1; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .tab:hover { color: #fff; } .tab.on { color: #fff; border-bottom-color: var(--red); }
+  body:not(.tab-people) .people-only { display: none !important; }
+  /* ---- talent ---- */
+  .pill.hipo { background: #fdf2f8; color: #9d174d; } .pill.promo { background: #ecfeff; color: #0e7490; } .pill.watch { background: #f1f5f9; color: #475569; }
+  .talent { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; background: var(--surface-2); }
+  .talent .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: .78rem; }
+  .talent select { padding: 4px 6px; font-size: .78rem; }
+  .note { border-left: 3px solid var(--navy); background: #fff; border-radius: 0 8px 8px 0; padding: 7px 10px; margin-top: 6px; font-size: .82rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note .by { font-size: .68rem; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+  .note .by button { border: none; background: none; color: var(--bad); font-size: .68rem; padding: 0; }
+  .note-add textarea { width: 100%; min-height: 58px; font-family: inherit; font-size: .82rem; border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 9px; resize: vertical; }
+
+  /* ---- detail panel ---- */
+  .detail { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--red); border-radius: 12px; box-shadow: var(--shadow-md); padding: 16px; position: sticky; top: 70px; max-height: calc(100dvh - 90px); overflow-y: auto; }
+  .detail h2 { font-size: 1.15rem; font-weight: 800; }
+  .detail .meta { font-size: .78rem; color: var(--muted); margin-top: 2px; }
+  .kv { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; font-size: .82rem; margin-top: 10px; }
+  .kv dt { color: var(--muted); font-weight: 600; } .kv dd { color: var(--ink); overflow-wrap: anywhere; }
+  .kv dd.cp { cursor: pointer; border-radius: 4px; padding: 0 4px; margin-left: -4px; } .kv dd.cp:hover { background: var(--tint); }
+  .cert { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: start; }
+  .cert.ok { border-color: #86efac; background: #f0fdf4; } .cert.warn { border-color: #fcd34d; background: #fffbeb; } .cert.bad { border-color: #fca5a5; background: #fef2f2; }
+  .cert .cn { font-weight: 700; font-size: .9rem; } .cert .cs { font-size: .74rem; color: var(--muted); margin-top: 2px; }
+  .cert .acts { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+  .cert .dates { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: .76rem; }
+  .cert .dates input { padding: 4px 6px; font-size: .78rem; }
+  .sect { font-size: .66rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-top: 16px; }
+
+  /* ---- buttons ---- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: .78rem; font-weight: 700; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line-2); background: #fff; color: var(--navy); white-space: nowrap; }
+  .btn:hover { background: var(--tint); border-color: #9d97e6; }
+  .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); } .btn.primary:hover { background: var(--navy-800); }
+  .btn.danger { color: var(--bad); border-color: #fca5a5; } .btn.danger:hover { background: var(--bad-bg); }
+  .btn.ok { background: var(--ok); color: #fff; border-color: var(--ok); }
+  .btn.xs { font-size: .7rem; padding: 3px 8px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .edit-only { display: none !important; } body.unlocked .edit-only { display: inline-flex !important; }
+  body.unlocked .edit-only.block { display: block !important; }
+
+  /* ---- toolbar ---- */
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar .sp { flex: 1; }
+  .crumbs { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--muted); }
+  .crumbs b { color: var(--navy); cursor: pointer; } .crumbs b:hover { text-decoration: underline; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; overflow: hidden; background: #fff; }
+  .seg button { border: none; background: none; padding: 5px 11px; font-size: .74rem; font-weight: 700; color: var(--muted); }
+  .seg button.on { background: var(--navy); color: #fff; }
+
+  /* ---- search results ---- */
+  .results { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md); padding: 10px; margin-bottom: 14px; }
+  .results .rh { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 8px 8px 4px; }
+  .res { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+  .res:hover { background: var(--tint); }
+  .res .t { font-weight: 700; } .res .d { font-size: .74rem; color: var(--muted); }
+
+  /* ---- modal ---- */
+  .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; align-items: center; justify-content: center; z-index: 500; padding: 12px; }
   .backdrop.active { display: flex; }
-  .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 560px; max-height: 90dvh; display: flex; flex-direction: column; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
-  .modal .mh { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .modal { background: var(--surface); border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.3); width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); display: flex; flex-direction: column; overflow: hidden; }
+  .modal.wide { max-width: 1000px; }
+  .modal .mh { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; background: var(--surface-2); }
   .modal .mh h3 { font-family: var(--font-display); font-size: .82rem; letter-spacing: .04em; text-transform: uppercase; color: var(--navy); }
-  .modal .mh .x { margin-left: auto; border: none; background: none; font-size: 20px; color: var(--muted); }
-  .modal .mb { padding: 14px 16px; overflow: auto; }
-  .modal .mf { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); }
-  .drop { border: 2px dashed var(--line-2); border-radius: 10px; padding: 22px; text-align: center; color: var(--muted); cursor: pointer; background: var(--surface-2); }
-  .drop.over { border-color: var(--navy); background: var(--tint); }
-  .imp-file { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
-  .imp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
-  .err { color: var(--bad); font-size: .78rem; margin-top: 6px; }
+  .modal .mb { padding: 14px; overflow-y: auto; }
+  .modal .mf { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); }
+  .x { background: none; border: none; font-size: 1.2rem; color: var(--muted); }
+  .fg { margin-bottom: 10px; } .fg label { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+  .fg input, .fg select { width: 100%; }
+  .err { color: var(--bad); font-size: .76rem; margin-top: 6px; min-height: 1em; }
 
-  .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
-  .empty h3 { font-family: var(--font-display); color: var(--navy); letter-spacing: .05em; text-transform: uppercase; font-size: .95rem; margin-bottom: 6px; }
-  .notice { background: var(--info-bg); border: 1px solid #bfdbfe; color: var(--info); border-radius: 10px; padding: 9px 14px; font-size: .8rem; margin-bottom: 12px; }
-
+  /* gate */
   .gate { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--navy), #0f172a); padding: 20px; }
   .gate.hidden { display: none; }
   .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .gate .logo { font-family: var(--font-display); font-weight: 700; color: var(--navy); letter-spacing: .06em; font-size: 1.1rem; }
-  .gate p { font-size: .8rem; color: var(--muted); margin-top: 4px; }
-  .gate input { width: 100%; font-size: 1rem; margin-top: 14px; text-align: center; letter-spacing: .28em; }
-  .gate .btn { width: 100%; margin-top: 12px; }
+  .gate input, .gate select { width: 100%; font-size: 1rem; margin: 10px 0 0; }
+  .gate #gateInput { text-align: center; letter-spacing: .28em; }
+  .gate .btn { margin-top: 12px; }
+  .gate .gate-seg { margin-top: 14px; }
+  .gate .gate-seg button { padding: 7px 16px; }
+  /* self-service */
+  .self { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: var(--bg); padding: 0 0 40px; }
+  .self .top { background: var(--navy); border-bottom: 3px solid var(--red); color: #fff; padding: 14px 16px; }
+  .self .top h1 { font-family: var(--font-display); font-size: 1rem; letter-spacing: .06em; text-transform: uppercase; }
+  .self .top .who { font-size: 1.3rem; font-weight: 800; margin-top: 8px; }
+  .self .top .meta { font-size: .8rem; color: #c7c3f1; }
+  .self .body { max-width: 560px; margin: 0 auto; padding: 14px 16px; }
+  .self .big { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; text-align: center; box-shadow: var(--shadow-sm); }
+  .self .big .n { font-size: 2.4rem; font-weight: 800; line-height: 1; }
+  .self .big .t { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+  .self .cert { background: #fff; }
+  .self .out { display: block; width: 100%; margin-top: 18px; }
+  .gate .btn { width: 100%; }
 
-  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--navy-900); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .8rem; font-weight: 600; display: none; z-index: 500; }
-  @media (max-width: 700px) { .tabs { order: 3; width: 100%; margin-left: 0; } .src-note { text-align: left; margin-left: 0; } }
+  /* import table */
+  .imp-table { width: 100%; border-collapse: collapse; font-size: .76rem; }
+  .imp-table th, .imp-table td { padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .imp-table th { background: var(--surface-2); position: sticky; top: 0; font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  tr.new { background: #f0fdf4; } tr.upd { background: #fffbeb; } tr.rem { background: #fef2f2; } tr.same { color: var(--faint); }
+  .was { color: var(--bad); text-decoration: line-through; font-size: .68rem; }
+  .drop { border: 2px dashed var(--line-2); border-radius: 10px; padding: 26px 14px; text-align: center; color: var(--muted); background: var(--surface-2); cursor: pointer; }
+  .drop:hover { border-color: var(--navy); background: var(--tint); }
+
+  /* sync */
+  .sync-sect { margin-top: 12px; } .sync-sect h4 { font-size: .68rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  .sync-sect h4 .n { background: var(--tint-2); color: var(--navy); border-radius: 999px; padding: 1px 8px; font-size: .66rem; }
+  .sy { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: .8rem; }
+  .sy input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--navy); }
+  .sy .t { font-weight: 700; } .sy .d { font-size: .72rem; color: var(--muted); }
+  .sy.info { grid-template-columns: 1fr; }
+  .sy .tag { font-size: .62rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; margin-right: 6px; }
+  .tag.move { background: var(--info-bg); color: var(--info); } .tag.promote { background: var(--ok-bg); color: var(--ok); } .tag.demote { background: var(--warn-bg); color: var(--warn); }
+  .tag.missing { background: var(--bad-bg); color: var(--bad); } .tag.migrate { background: #ede9fe; color: #5b21b6; } .tag.gone { background: var(--line); color: var(--muted); }
+  .tag.add { background: var(--ok-bg); color: var(--ok); } .tag.rem { background: var(--bad-bg); color: var(--bad); } .tag.chg { background: var(--warn-bg); color: var(--warn); }
+  .sync-ok { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: 10px 14px; font-weight: 700; text-align: center; }
+  /* settings */
+  .req-grid { display: grid; grid-template-columns: 180px repeat(var(--n, 7), minmax(70px, 1fr)); gap: 2px; font-size: .74rem; align-items: center; }
+  .req-grid .h { font-weight: 800; text-align: center; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 2px; }
+  .req-grid .c { text-align: center; padding: 4px 0; background: var(--surface-2); border-radius: 4px; }
+  .req-grid .c input { width: 16px; height: 16px; accent-color: var(--navy); }
+  .req-grid .n { font-weight: 600; padding: 4px 6px; }
+  .cert-row { display: grid; grid-template-columns: 1fr 110px 36px; gap: 6px; margin-bottom: 6px; align-items: center; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px); background: #111827; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 600; z-index: 4000; opacity: 0; pointer-events: none; transition: all .18s; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  footer { font-size: .7rem; color: var(--muted); text-align: center; padding: 12px; }
+  .sub a { color: inherit; text-decoration: none; } .sub a:hover { text-decoration: underline; }
+  .sub .cp { cursor: pointer; }
+  @media (max-width: 1099px) {
+    .detail { position: fixed; inset: auto 0 0 0; max-height: 85dvh; border-radius: 14px 14px 0 0; z-index: 400; box-shadow: 0 -10px 40px rgba(0,0,0,.3); }
+  }
+  /* ---- phones (portrait + landscape) ---- */
+  @media (max-width: 760px) {
+    body { font-size: 13px; }
+    header { padding: 8px 12px; gap: 8px; }
+    .brand span { display: none; }
+    .search-wrap { order: 3; flex: 1 1 100%; max-width: none; }
+    .hdr-actions { margin-left: auto; gap: 6px; }
+    .hbtn { padding: 5px 9px; font-size: .72rem; }
+    .conn span { display: none; }
+    main { padding: 10px 12px 60px; }
+    .strip { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .stat { padding: 7px 8px; border-radius: 8px; } .stat .v { font-size: 1.15rem; } .stat .s { display: none; } .stat .l { font-size: .58rem; }
+    .toolbar { gap: 6px; } .crumbs { flex: 1 1 100%; font-size: .74rem; }
+    .focus { padding: 12px 14px; } .focus .ttl { font-size: 1rem; }
+    .focus .fm { flex-direction: column; align-items: stretch; }
+    .focus .meter, .leaf .meter { width: 100%; } .focus .meter .bar { flex: 1; width: auto; }
+    .roots { gap: 16px 8px; padding: 12px 0 8px; }
+    .roots::before { left: 4%; right: 4%; }
+    .leaf, .leaf.emp { width: calc(50% - 4px); min-width: 150px; padding: 8px 10px; }
+    .leaf .foot { flex-direction: column; gap: 1px; }
+    .meter .pct { font-size: .85rem; min-width: 40px; }
+    .anc { font-size: .72rem; padding: 4px 10px; }
+    .modal .mb { padding: 10px; }
+    .req-grid { font-size: .66rem; grid-template-columns: 120px repeat(var(--n, 7), minmax(50px, 1fr)); overflow-x: auto; }
+    .kv { grid-template-columns: 76px 1fr; }
+    .detail { max-height: 80dvh; padding: 14px; }
+  }
+  @media (max-width: 420px) {
+    .leaf, .leaf.emp { width: 100%; min-width: 0; }
+    .strip { grid-template-columns: repeat(3, 1fr); }
+    .hdr-actions .hbtn { padding: 5px 7px; }
+  }
+  /* landscape phones: short viewport — keep header compact, let strip go to one row */
+  @media (max-height: 480px) and (orientation: landscape) {
+    header { position: static; flex-wrap: nowrap; padding: 6px 12px; }
+    .brand span { display: none; }
+    .search-wrap { flex: 1 1 200px; } .search-wrap input { padding-top: 7px; padding-bottom: 7px; }
+    .hbtn { padding: 5px 9px; font-size: .72rem; } .conn span { display: none; }
+    main { padding-top: 8px; }
+    .strip { margin-bottom: 8px; gap: 6px; } .stat { padding: 6px 10px; } .stat .v { font-size: 1.1rem; }
+    .toolbar { margin-bottom: 6px; }
+    .ancestors { flex-direction: row; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .anc-link { width: 10px; height: 2px; align-self: center; }
+    .ancestors::after { display: none; }
+    .focus { padding: 10px 14px; max-width: 640px; } .focus .ttl { font-size: 1rem; }
+    .stem { height: 16px; } .roots { padding-top: 10px; }
+    .strip { grid-template-columns: repeat(6, 1fr); }
+    .stat .s { display: none; }
+    .detail { max-height: 92dvh; top: auto; }
+    .gate .box { padding: 14px 18px; }
+    .gate .logo { font-size: .9rem; } .gate .box > p { display: none; }
+  }
 </style>
 </head>
 <body>
 
 <div id="gate" class="gate">
   <div class="box">
-    <div class="logo">DPM LEADMI</div>
-    <p>Labor &amp; staffing by store. Enter the access code.</p>
-    <input type="password" id="gateInput" inputmode="numeric" placeholder="Access code" autocomplete="off">
-    <div class="err" id="gateErr"></div>
-    <button class="btn primary" id="gateBtn">Enter</button>
+    <div class="logo">DPM LeadMi</div>
+    <p style="font-size:.8rem;color:var(--muted);margin-top:6px;">Stores, people, certifications &amp; labor</p>
+    <div class="seg gate-seg"><button class="on" id="gtEmp" onclick="gateMode('emp')">My status</button><button id="gtMgr" onclick="gateMode('mgr')">Management</button></div>
+    <div id="gateEmp">
+      <input type="text" id="gLast" placeholder="Last name" autocomplete="family-name" autocapitalize="words" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelf();}">
+      <input type="text" id="gCode" placeholder="Paycom employee code (e.g. A8G3)" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelf();}">
+      <select id="gStore"><option value="">Loading stores…</option></select>
+      <div class="err" id="gateErrEmp"></div>
+      <button class="btn primary" onclick="submitSelf()">See my certifications</button>
+    </div>
+    <div id="gateMgr" style="display:none;">
+      <p style="font-size:.76rem;color:var(--muted);margin-top:10px;">Contact IT Support for access.</p>
+      <input type="password" id="gateInput" inputmode="numeric" placeholder="Access code" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGate();}">
+      <div class="err" id="gateErr"></div>
+      <button class="btn primary" onclick="submitGate()">Open LeadMi</button>
+    </div>
   </div>
 </div>
 
+<!-- Employee self-service view -->
+<div id="selfView" class="self" style="display:none;"></div>
+
 <header>
-  <div class="brand"><h1>DPM LeadMi</h1><span>Labor &amp; staffing by store</span></div>
-  <nav class="tabs">
-    <button class="tab on" data-tab="labor">Labor</button>
-    <button class="tab" data-tab="staffing">Staffing</button>
-  </nav>
-  <div class="search-wrap"><input id="q" type="search" placeholder="Search store # or name, District Manager…" autocomplete="off"></div>
+  <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="people" onclick="setTab('people')">People</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')">Staffing</button></nav>
+  <div class="search-wrap">
+    <span class="ico">🔍</span>
+    <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
+    <button class="clr" id="qClr" onclick="clearSearch()" aria-label="Clear">×</button>
+  </div>
   <div class="hdr-actions">
-    <span class="conn" id="conn"><i></i><span>Loading FindMi…</span></span>
-    <button class="hbtn" id="btnImport">Import CSVs</button>
+    <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
+    <button class="hbtn" id="lockBtn" onclick="toggleLock()">🔒 Locked</button>
+    <button class="hbtn edit-only" onclick="openImport()">⬆ Import roster</button>
+    <button class="hbtn" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
+    <button class="hbtn" onclick="exportReport()">⬇ Report</button>
+    <button class="hbtn edit-only" onclick="openSettings()">⚙ Settings</button>
+    <button class="hbtn" onclick="signOut()" title="Sign out">⏻</button>
   </div>
 </header>
 
 <main>
-  <section id="laborView">
-    <div class="filters" id="filters">
-      <div class="fg"><label for="fFrom">From</label><input type="date" id="fFrom"></div>
-      <div class="fg"><label for="fTo">To</label><input type="date" id="fTo"></div>
-      <div class="fg"><label>&nbsp;</label><button class="btn xs" id="fAll">Whole file</button></div>
-      <div class="fg"><label for="fDm">District Manager</label><select id="fDm"><option value="">All District Managers</option></select></div>
-      <div class="src-note" id="srcNote"></div>
+  <section id="peopleView">
+  <div class="strip" id="strip"></div>
+  <div class="toolbar">
+    <div class="crumbs" id="crumbs"></div>
+    <div class="sp"></div>
+    <div class="seg" id="viewSeg">
+      <button class="on" data-v="all" onclick="setView('all')">Everyone</button>
+      <button data-v="gaps" onclick="setView('gaps')">Gaps only</button>
+      <button data-v="expiring" onclick="setView('expiring')">Expiring</button>
+      <button data-v="hipo" onclick="setView('hipo')">★ High potential</button>
     </div>
-    <div id="laborBody"></div>
+    <button class="btn edit-only" onclick="openEmpEditor(null)">+ Add person</button>
+  </div>
+  <div id="results" class="results" style="display:none;"></div>
+  <div class="layout" id="layout">
+    <div id="tree"></div>
+    <div id="detail" class="detail" style="display:none;"></div>
+  </div>
+  </section>
+  <section id="laborView" class="lab" style="display:none;">
+    <div class="filters">
+      <div class="fg"><label for="labFrom">From</label><input type="date" id="labFrom"></div>
+      <div class="fg"><label for="labTo">To</label><input type="date" id="labTo"></div>
+      <div class="fg"><label for="labPeriod">Period</label><select id="labPeriod"><option value="">Custom dates</option></select></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs" id="labAll">Latest import</button></div>
+      <div class="fg"><label for="labDm">District Manager</label><select id="labDm"><option value="">All District Managers</option></select></div>
+      <div class="fg"><label for="labQ">Store</label><input type="search" id="labQ" placeholder="Store # or name" style="width:150px;"></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs primary edit-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
+      <div class="src-note" id="labNote"></div>
+    </div>
+    <div id="labBody"></div>
   </section>
   <section id="staffingView" style="display:none;"></section>
 </main>
 
-<!-- Import modal -->
-<div class="backdrop" id="impModal">
+<!-- Labor import modal -->
+<div class="backdrop" id="labImpModal">
   <div class="modal">
-    <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" data-close="impModal">×</button></div>
+    <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" onclick="closeModal('labImpModal')">×</button></div>
     <div class="mb">
       <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. You can import one or both. <b>Nothing is saved until you press Apply.</b>
+        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. <b>Nothing is saved until you press Apply.</b>
       </p>
-      <div class="drop" id="dropZone"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files here, or click to choose</div><input type="file" id="impInput" accept=".csv,text/csv" multiple style="display:none;"></div>
-      <div id="impList" style="margin-top:10px;"></div>
-      <div class="err" id="impErr"></div>
+      <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,text/csv" multiple style="display:none;"></div>
+      <div id="labImpList" style="margin-top:10px;"></div>
+      <div class="err" id="labImpErr"></div>
     </div>
-    <div class="mf"><button class="btn" data-close="impModal">Cancel</button><button class="btn ok" id="impApply" disabled>Apply</button></div>
+    <div class="mf"><button class="btn" onclick="closeModal('labImpModal')">Cancel</button><button class="btn ok" id="labImpApply" disabled>Apply to database</button></div>
+  </div>
+</div>
+<footer>DPM LeadMi · v2.0 · District Managers, stores and GM/AGM alignments come live from DPM FindMi · Roster, certificates, talent notes and labor history live in Firestore (shared with TrainMi)</footer>
+
+<!-- Sync modal -->
+<div class="backdrop" id="syncModal">
+  <div class="modal wide">
+    <div class="mh"><h3>Sync from FindMi</h3><button class="x" onclick="closeModal('syncModal')">×</button></div>
+    <div class="mb" id="syncBody"></div>
+    <div class="mf"><span id="syncMeta" style="margin-right:auto;font-size:.72rem;color:var(--muted);align-self:center;"></span><button class="btn" onclick="closeModal('syncModal')">Close</button><button class="btn ok" id="syncApply" onclick="applySync()" disabled>Apply selected</button></div>
+  </div>
+</div>
+
+<!-- Password modal -->
+<div class="backdrop" id="pwModal">
+  <div class="modal">
+    <div class="mh"><h3>Unlock editing</h3><button class="x" onclick="closeModal('pwModal')">×</button></div>
+    <div class="mb">
+      <p style="font-size:.82rem;color:var(--muted);">Editing is locked. Enter the editing password to upload certificates, change positions, or import the roster.</p>
+      <input type="password" id="pwInput" placeholder="Password" style="width:100%;margin-top:10px;" onkeydown="if(event.key==='Enter')confirmUnlock()">
+      <div class="err" id="pwErr"></div>
+    </div>
+    <div class="mf"><button class="btn" onclick="closeModal('pwModal')">Cancel</button><button class="btn primary" onclick="confirmUnlock()">Unlock</button></div>
+  </div>
+</div>
+
+<!-- Employee editor -->
+<div class="backdrop" id="empModal">
+  <div class="modal">
+    <div class="mh"><h3 id="empModalTitle">Add person</h3><button class="x" onclick="closeModal('empModal')">×</button></div>
+    <div class="mb">
+      <input type="hidden" id="eId">
+      <div class="fg"><label>EE Code <span style="font-weight:400">(HR employee code — the import matches on this)</span></label><input id="eCode" placeholder="e.g. A8G3"></div>
+      <div class="fg"><label>Full name</label><input id="eName" placeholder="First Last"></div>
+      <div class="fg"><label>Position</label><select id="ePos"></select></div>
+      <div class="fg"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="eTrain" style="width:auto;"> In training</label></div>
+      <div class="fg"><label>Store</label><select id="eStore"></select></div>
+      <div class="fg"><label>Phone</label><input id="ePhone"></div>
+      <div class="fg"><label>Work email</label><input id="eEmail"></div>
+      <div class="fg"><label>Personal email</label><input id="ePers"></div>
+      <div class="fg"><label>Status</label><select id="eStatus"><option value="A">Active</option><option value="T">Terminated</option></select></div>
+      <div class="err" id="empErr"></div>
+    </div>
+    <div class="mf">
+      <button class="btn danger" id="empDel" onclick="deleteEmployee()" style="margin-right:auto;">Delete</button>
+      <button class="btn" onclick="closeModal('empModal')">Cancel</button><button class="btn primary" onclick="saveEmployee()">Save</button></div>
+  </div>
+</div>
+
+<!-- Import modal -->
+<div class="backdrop" id="impModal">
+  <div class="modal wide">
+    <div class="mh"><h3>Import roster from Excel</h3><button class="x" onclick="closeModal('impModal')">×</button></div>
+    <div class="mb">
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
+        Drop the HR Employee Directory export (.xlsx). It reads <b>EECode, EE Name, Nickname, Status, Department Desc, Store, Store Desc, Work Email, Pers. Email, Phone #</b>, matches on EECode, and previews every change. Certificates already uploaded are never touched. <b>Nothing is written until you press Apply.</b>
+      </p>
+      <div class="drop" id="dropZone"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .xlsx here, or click to choose</div><div style="font-size:.72rem;" id="impFile">No file selected</div><input type="file" id="impInput" accept=".xlsx,.xls,.csv" style="display:none;"></div>
+      <div id="impSummary" style="margin:10px 0 6px;font-size:.82rem;font-weight:700;"></div>
+      <label id="impRemoveWrap" style="display:none;font-size:.76rem;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="impRemove" onchange="renderImportPreview()" style="width:auto;"> Mark people <b>not in this sheet</b> as terminated (treat the sheet as the current roster). They stay in the database with their certificates, hidden from store lists.</label>
+      <div style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px;" id="impPreview"></div>
+    </div>
+    <div class="mf"><button class="btn" onclick="closeModal('impModal')">Cancel</button><button class="btn ok" id="impApply" onclick="applyImport()" disabled>Apply to database</button></div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div class="backdrop" id="setModal">
+  <div class="modal wide">
+    <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
+    <div class="mb">
+      <div class="sect" style="margin-top:0;">Certificate catalog</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Each certificate has a name and how long it stays valid (months; blank = never expires). Deleting one removes the requirement — already-uploaded files stay attached under "Other certificates".</p>
+      <div id="certRows"></div>
+      <button class="btn xs" onclick="addCertRow()">+ Add certificate</button>
+
+      <div class="sect">Required by position</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Tick what each position must hold. "In training" people follow their position's row unless a <i>trainee</i> row is ticked differently.</p>
+      <div id="reqGrid"></div>
+
+      <div class="sect">Compliance thresholds</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:.78rem;align-items:center;">
+        <label>Expiring soon = within <input id="sWarnDays" type="number" style="width:70px;padding:4px 6px;"> days</label>
+        <label>Green at ≥ <input id="sGreen" type="number" style="width:60px;padding:4px 6px;">%</label>
+        <label>Amber at ≥ <input id="sAmber" type="number" style="width:60px;padding:4px 6px;">%</label>
+      </div>
+
+      <div class="sect">Store number aliases</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">When payroll's store number differs from FindMi's, map it here. Name matches are applied automatically and listed below so you can confirm them; unmatched roster stores are pre-filled for you to pick a FindMi store.</p>
+      <div id="aliasRows"></div>
+      <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
+
+      <div class="sect">Access</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
+        <div class="fg"><label>View access code</label><input id="sView"></div>
+        <div class="fg"><label>Editing password</label><input id="sEdit"></div>
+      </div>
+      <div class="err" id="setErr"></div>
+    </div>
+    <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
   </div>
 </div>
 
 <div id="toast"></div>
 
-<!-- Optional Firestore sync. Paste the LeadMi Firebase web config here to share imports across devices.
-     Left as null, LeadMi keeps imported data in this browser only (IndexedDB). -->
 <script type="module">
-  const FIREBASE_CONFIG = null;
-  if (FIREBASE_CONFIG) {
-    const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
-    const fs = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
-    const app = initializeApp(FIREBASE_CONFIG);
-    window.FS = { db: fs.getFirestore(app), collection: fs.collection, doc: fs.doc, getDocs: fs.getDocs, getDoc: fs.getDoc, writeBatch: fs.writeBatch };
-  }
-  window.FS_READY = true;
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  const app = initializeApp({
+    apiKey: "AIzaSyCLu-z6rpGkmtvsvvsqL8AyVU2uyp0fkfo",
+    authDomain: "dpm-trainmi.firebaseapp.com",
+    projectId: "dpm-trainmi",
+    storageBucket: "dpm-trainmi.firebasestorage.app",
+    messagingSenderId: "319716827805",
+    appId: "1:319716827805:web:d1889b51a3c17d2e0dea74"
+  });
+  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where };
   window.dispatchEvent(new Event("firebase-ready"));
 </script>
 
@@ -226,496 +534,1217 @@
    CONFIG
    ============================================================ */
 const FINDMI_URL = "https://alignment-api-khaki.vercel.app/api/dpm-alignment";
-const VIEW_CODE = "76051";            // same view code as TrainMi; change before sharing
-const OT_WEEK_START = 1;              // 0 = Sunday, 1 = Monday. Used only to estimate OT for partial date ranges.
-const OT_THRESHOLD = 40;
-const OT_MULT = 1.5;
-const OT_WARN_PCT = 3, OT_BAD_PCT = 6; // OT hours as % of hourly hours
+const FILESTACK_KEY = "Afe1LdETdKFIBOgrA4TgLz";
+const VP_EMAIL = "sam@dossaniparadise.com";     // Sam is the VP over every Director
+const VP_NAME_FALLBACK = "Sam Merchant";
 
-const ROLES = [
-  { key: "Crew",        label: "Crew",           color: "var(--r-crew)" },
-  { key: "Mgmt Hrly",   label: "Hourly mgmt",    color: "var(--r-hmgt)" },
-  { key: "Manager",     label: "Manager",        color: "var(--r-mgr)" },
-  { key: "Mgmt Salary", label: "Salaried mgmt",  color: "var(--r-sal)" }
+// Fallbacks until Settings are saved to Firestore (config/app).
+const DEFAULT_CONFIG = {
+  viewCode: "76051",
+  editPassword: "Train@76051",
+  warnDays: 30, greenPct: 90, amberPct: 70,
+  certs: {
+    food_handler: { label: "Food Handler", months: 24 },
+    servsafe_mgr: { label: "ServSafe Manager", months: 60 }
+  },
+  requirements: {
+    VP: ["servsafe_mgr"], DO: ["servsafe_mgr"], DM: ["servsafe_mgr"],
+    GM: ["food_handler", "servsafe_mgr"], AGM: ["food_handler", "servsafe_mgr"],
+    SL: ["food_handler"], TM: ["food_handler"]
+  },
+  trainingRequirements: {}   // optional per-position overrides for trainees, e.g. { GM_T: [...] }
+};
+
+const POSITIONS = [
+  { key: "VP",  label: "VP of Operations",        rank: 0 },
+  { key: "DO",  label: "Director of Operations",  rank: 1 },
+  { key: "DM",  label: "District Manager",        rank: 2 },
+  { key: "GM",  label: "General Manager",         rank: 3 },
+  { key: "AGM", label: "Assistant General Manager", rank: 4 },
+  { key: "SL",  label: "Shift Lead",              rank: 5 },
+  { key: "TM",  label: "Team Member",             rank: 6 }
 ];
-const ROLE = {}; ROLES.forEach(r => ROLE[r.key] = r);
-function roleKey(v) { v = String(v || "").trim(); if (ROLE[v]) return v; if (/salar/i.test(v)) return "Mgmt Salary"; if (/hr|hourly/i.test(v) && /mg|man/i.test(v)) return "Mgmt Hrly"; if (/manager/i.test(v)) return "Manager"; return "Crew"; }
+const POS = {}; POSITIONS.forEach(p => POS[p.key] = p);
+function posLabel(k) { return POS[k] ? POS[k].label : (k || "—"); }
+
+// HR "Department Desc" -> position key (+ in-training flag).
+function mapPosition(desc) {
+  const d = String(desc || "").toLowerCase();
+  const train = /train/.test(d);
+  if (/vice president|vp of/.test(d)) return { pos: "VP", train };
+  if (/director/.test(d)) return { pos: "DO", train };
+  if (/assistant area coach|assistant district/.test(d)) return { pos: "DM", train: true };
+  if (/area coach|district manager|above store/.test(d)) return { pos: "DM", train };
+  if (/assistant general manager|\bagm\b/.test(d)) return { pos: "AGM", train };
+  if (/general manager|\bgm\b|store manager/.test(d)) return { pos: "GM", train };
+  if (/shift/.test(d)) return { pos: "SL", train };
+  if (/team member|crew/.test(d)) return { pos: "TM", train };
+  return { pos: "TM", train };
+}
 
 /* ============================================================
-   STATE  (window.LM is the shared data contract for other views)
+   STATE
    ============================================================ */
-window.LM = { payroll: [], punches: [], range: null, findmi: null, stores: {}, importedAt: null, files: {} };
-const LM = window.LM;
-let ui = { from: "", to: "", dm: "", q: "", sort: "dm", dir: 1, sel: null, tab: "labor" };
+let config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+let employees = {};         // id -> record (Firestore)
+let findmi = null;          // raw alignment payload
+let tree = null;            // hierarchy built from FindMi
+let storeIndex = {};        // storeNum digits -> store node
+let unlocked = false;
+let view = "all";
+let selectedId = null;
+let searchQ = "";
+let fsClient = null;
+let _toastT = null;
 
 /* ============================================================
-   UTIL
+   HELPERS
    ============================================================ */
 const $ = id => document.getElementById(id);
 function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(_toastT); _toastT = setTimeout(() => t.classList.remove("show"), 2200); }
 function digits(v) { return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
-const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const usd0 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
-function h1(v) { return nf1.format(v || 0); }
-function pct(a, b) { return b ? (a / b) * 100 : 0; }
-function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = "none", 2600); }
-function isoDate(mdy) { const m = String(mdy || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (!m) return ""; return m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0"); }
-function hhmm(t) { const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i); if (!m) return ""; let h = +m[1]; const ap = (m[3] || "").toUpperCase(); if (ap === "PM" && h < 12) h += 12; if (ap === "AM" && h === 12) h = 0; return String(h).padStart(2, "0") + ":" + m[2]; }
-function dayLabel(iso, long) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "numeric", day: "numeric" }); }
-function weekStart(iso) { const d = new Date(iso + "T12:00:00"); const back = (d.getDay() - OT_WEEK_START + 7) % 7; d.setDate(d.getDate() - back); return d.toISOString().slice(0, 10); }
-function niceName(last, first) { const t = w => w ? w.toLowerCase().replace(/(^|[\s'-])\w/g, c => c.toUpperCase()) : ""; return (t(first) + " " + t(last)).trim(); }
-function payName(n) { const p = String(n || "").split(","); return p.length > 1 ? niceName(p[0].trim(), p.slice(1).join(",").trim()) : niceName(n, ""); }
-
-/* CSV parser (quotes, commas, CRLF) */
-function parseCSV(text) {
-  const rows = []; let row = [], f = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-    else if (c === '"') q = true;
-    else if (c === ",") { row.push(f); f = ""; }
-    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; }
-    else f += c;
+function fmtPhone(raw) {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "1") d = d.slice(1);
+  return d.length === 10 ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : String(raw || "").trim();
+}
+function titleCase(w) { return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w; }
+function personName(raw) {   // "HORRELL, JACOB E" -> "Jacob E Horrell"
+  let s = String(raw || "").trim();
+  const fix = t => t.split("-").map(titleCase).join("-");
+  if (s.includes(",")) {
+    const [last, ...rest] = s.split(",");
+    return (rest.join(",").trim().split(/\s+/).map(fix).join(" ") + " " + last.trim().split(/\s+/).map(fix).join(" ")).trim();
   }
-  if (f !== "" || row.length) { row.push(f); rows.push(row); }
-  if (!rows.length) return [];
-  const head = rows[0].map(h => h.replace(/^\uFEFF/, "").trim());
-  return rows.slice(1).map(r => { const o = {}; head.forEach((h, i) => o[h] = (r[i] == null ? "" : r[i]).trim()); return o; });
+  return s.split(/\s+/).map(fix).join(" ");
 }
-function detectKind(rows) {
-  const k = rows.length ? Object.keys(rows[0]) : [];
-  if (k.includes("Punch In Time") && k.includes("Business Date")) return "punches";
-  if (k.includes("PayRate") && k.includes("RegularHours")) return "payroll";
-  return null;
+function normName(n) { return String(n || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
+function samePerson(a, b) {
+  const A = normName(personName(a)).split(" ").filter(Boolean), B = normName(personName(b)).split(" ").filter(Boolean);
+  if (!A.length || !B.length) return false;
+  if (A.join(" ") === B.join(" ")) return true;
+  const [s, l] = A.length <= B.length ? [A, B] : [B, A];
+  if (s[s.length - 1] !== l[l.length - 1]) return false;      // last name must match
+  return s.every(t => t.length === 1 ? l.some(u => u[0] === t) : l.includes(t));
 }
-function normPayroll(rows) {
-  return rows.filter(r => r.Store).map(r => ({
-    store: digits(r.Store), empId: String(r.EmployeeExtRef || r.EmployeeID || "").trim(), timecard: r.TimeCard,
-    name: r.EmployeeName, role: roleKey(r.Description), rate: +r.PayRate || 0, rateType: r.RateType || "Hourly",
-    reg: +r.RegularHours || 0, ot: +r.OvertimeHours || 0, prem: +r.PremiumHours || 0, total: +r.TotalHours || 0
-  }));
-}
-function normPunches(rows) {
-  return rows.filter(r => r["Store Number"]).map(r => {
-    const inD = isoDate(r["Punch In Date"]), outD = isoDate(r["Punch Out Date"]);
-    return {
-      store: digits(r["Store Number"]), date: isoDate(r["Business Date"]), empId: String(r["Employee External Reference"] || "").trim(),
-      first: r["Employee First Name"], last: r["Employee Last Name"], timecard: r.TimeCard, role: roleKey(r.Department),
-      inAt: inD ? inD + "T" + hhmm(r["Punch In Time"]) : "", outAt: outD ? outD + "T" + hhmm(r["Punch Out Time"]) : "",
-      hours: +r.Hours || 0, adj: [r["Punch In Adjustment"], r["Punch Out Adjustment"]].filter(Boolean).join(" / "),
-      acct: r["Accounting Group Code"] || "", group: r["Accounting Group Code"] || ""
-    };
-  }).filter(p => p.date);
-}
+function today() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function addMonths(iso, m) { const d = new Date(iso + "T00:00:00"); d.setMonth(d.getMonth() + Number(m)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function daysUntil(iso) { if (!iso) return null; return Math.round((new Date(iso + "T00:00:00") - new Date(today() + "T00:00:00")) / 86400000); }
+function fmtDate(iso) { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); }
 
 /* ============================================================
-   DERIVED DATA
+   FINDMI -> HIERARCHY
    ============================================================ */
-let payIdx = {}, empIdx = {};
-function rebuildIndexes() {
-  payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
-  // OT estimate per punch: hours past OT_THRESHOLD in each employee's work week, in punch order.
-  const byEmp = {};
-  LM.punches.forEach(p => (byEmp[p.empId] = byEmp[p.empId] || []).push(p));
-  Object.values(byEmp).forEach(list => {
-    list.sort((a, b) => (a.inAt || a.date).localeCompare(b.inAt || b.date));
-    let wk = "", cum = 0;
-    list.forEach(p => { const w = weekStart(p.date); if (w !== wk) { wk = w; cum = 0; } const before = cum; cum += p.hours; p.otEst = Math.max(0, Math.min(p.hours, cum - OT_THRESHOLD)) * (before + p.hours > OT_THRESHOLD ? 1 : 0); });
-  });
-  const ds = LM.punches.map(p => p.date).sort();
-  LM.range = ds.length ? { from: ds[0], to: ds[ds.length - 1] } : null;
-  // fallback store labels from the accounting group code, e.g. BKNASH10358 -> Nash
-  empIdx = {};
-  LM.punches.forEach(p => { if (!empIdx[p.store] && p.acct) empIdx[p.store] = p.acct; });
+// Restaurants only: Burger King and Subway. C-Store / Car Wash are excluded.
+// Mirrors FindMi's storeDivision(): saved division wins, name is the fallback.
+function isRestaurant(r) {
+  const d = String(r.division || "").trim();
+  if (d) return d === "bk" || d === "subway";
+  return /burger\s*king|\bbk\b|subway/i.test(r.storeName || "");
 }
-function storeInfo(num) {
-  const s = LM.stores[num];
-  if (s) return s;
-  const a = String(empIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
-  return { num, name: a ? a.charAt(0).toUpperCase() + a.slice(1).toLowerCase() + " · #" + num : "#" + num, dmName: LM.findmi ? "Not in FindMi" : "District Manager unknown", dmId: "", doName: "" };
-}
-function fullRange() { return LM.range && ui.from === LM.range.from && ui.to === LM.range.to; }
-function usePayrollOT() { return fullRange() && LM.payroll.length > 0; }
-
-/* Aggregate everything for the current filters */
-function compute() {
-  const from = ui.from, to = ui.to, payOT = usePayrollOT();
-  const stores = {};
-  const days = {};
-  const S = num => stores[num] || (stores[num] = { num, info: storeInfo(num), hours: 0, hourlyHours: 0, otHours: 0, cost: 0, uncostedHours: 0, roleHours: {}, emps: {}, days: {}, adj: 0 });
-  LM.punches.forEach(p => {
-    if (p.date < from || p.date > to) return;
-    const st = S(p.store); const info = st.info;
-    if (ui.dm && (info.dmId || info.dmName) !== ui.dm) return;
-    const pay = payIdx[p.empId];
-    const role = pay ? pay.role : p.role;
-    const rate = pay ? pay.rate : 0;
-    const salaried = role === "Mgmt Salary" || !pay;
-    st.hours += p.hours;
-    st.roleHours[role] = (st.roleHours[role] || 0) + p.hours;
-    if (p.adj) st.adj++;
-    const e = st.emps[p.empId] || (st.emps[p.empId] = { empId: p.empId, name: pay ? payName(pay.name) : niceName(p.last, p.first), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
-    e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
-    const wk = weekStart(p.date); e.weeks[wk] = (e.weeks[wk] || 0) + p.hours;
-    const d = st.days[p.date] || (st.days[p.date] = {}); d[role] = (d[role] || 0) + p.hours;
-    const D = days[p.date] || (days[p.date] = {}); D[role] = (D[role] || 0) + p.hours;
-    if (salaried) st.uncostedHours += p.hours; else st.hourlyHours += p.hours;
-  });
-  Object.values(stores).forEach(st => {
-    st.headcount = {}; st.hc = 0;
-    Object.values(st.emps).forEach(e => {
-      // OT: payroll's own figure for the whole pay period, weekly estimate otherwise
-      if (!e.salaried) {
-        if (payOT) { const p = payIdx[e.empId]; e.ot = p && p.store === st.num ? p.ot : (p ? Math.min(p.ot, e.otEst) : e.otEst); }
-        else e.ot = e.otEst;
-        e.ot = Math.min(e.ot, e.hours);
-        e.cost = (e.hours - e.ot) * e.rate + e.ot * e.rate * OT_MULT;
-        st.otHours += e.ot; st.cost += e.cost;
-      } else { e.ot = 0; e.cost = 0; }
-      st.headcount[e.role] = (st.headcount[e.role] || 0) + 1; st.hc++;
-    });
-    st.otPct = pct(st.otHours, st.hourlyHours);
-    st.avgRate = st.hourlyHours ? st.cost / st.hourlyHours : 0;
-  });
-  const list = Object.values(stores).filter(st => st.hc > 0);
-  return { list, days };
-}
-
-/* ============================================================
-   FINDMI (live District Manager -> store alignment)
-   ============================================================ */
-function isRestaurant(r) { const d = String(r.division || "").trim(); if (d) return d === "bk" || d === "subway"; return /burger\s*king|\bbk\b|subway/i.test(r.storeName || ""); }
 function brandOf(r) { const d = String(r.division || "").trim(); if (d) return d; return /subway/i.test(r.storeName || "") ? "subway" : "bk"; }
+
+/* ---- Store resolution: roster store number -> FindMi store node ----
+   HR payroll numbers don't always match FindMi's (e.g. payroll 35270 = FindMi #28683 Sunnyvale).
+   Order: exact number -> saved alias (Settings) -> auto name match on the store description. */
+let autoAlias = {};   // payroll num -> FindMi num, learned from names (not persisted)
+function storeWords(name) {
+  return String(name || "").toLowerCase().replace(/burger\s*king|subway|\bbk\b|#|\d+/g, " ").replace(/[^a-z ]+/g, " ").split(/\s+/).filter(w => w.length > 2 && !["the", "and"].includes(w));
+}
+function resolveStore(emp) {
+  const num = digits(emp.storeNum);
+  if (num && storeIndex[num]) return storeIndex[num];
+  const al = (config.storeAliases || {})[num]; if (al && storeIndex[digits(al)]) return storeIndex[digits(al)];
+  if (num && autoAlias[num] !== undefined) return autoAlias[num] ? storeIndex[autoAlias[num]] : null;
+  // name fallback: every distinctive word of the HR store desc must appear in exactly one FindMi store name
+  const words = storeWords(emp.storeDesc);
+  let hit = null;
+  if (words.length) {
+    const wantSubway = /subway/i.test(emp.storeDesc || "");
+    const cands = Object.values(storeIndex).filter(n => (n.brand === "subway") === wantSubway && words.every(w => (n.fullName || "").toLowerCase().includes(w)));
+    if (cands.length === 1) hit = cands[0];
+  }
+  if (num) autoAlias[num] = hit ? hit.num : "";
+  return hit;
+}
+function storeNumOf(emp) { const n = resolveStore(emp); return n ? n.num : ""; }
 function storeShort(r) {
   const n = digits(r.storeNumber);
   let s = String(r.storeName || "").replace(/burger\s*king|subway/i, "").replace(/#?\s*\d{3,6}/g, "").replace(/[-\s•.,/#]+$/, "").replace(/^[-\s•.,/#]+/, "").replace(/\s+/g, " ").trim();
   const brand = brandOf(r) === "subway" ? "Subway" : "";
-  if (!s) return (brand || r.storeName || "Store") + (n ? " · #" + n : "");
+  if (!s) return (brand || r.storeName || "Store") + (n && !brand ? " · #" + n : n ? " #" + n : "");
   return (brand ? brand + " " : "") + s + (n ? " · #" + n : "");
 }
-function dmIdsOf(r) {   // FindMi still stores District Managers under the old "area coach" field names
+function coachIds(r) {
   let ids = [];
   if (Array.isArray(r.assignedAreaCoachIds)) ids = r.assignedAreaCoachIds.slice();
   else if (r.assignedAreaCoachIds && typeof r.assignedAreaCoachIds === "object") ids = Object.values(r.assignedAreaCoachIds);
   else if (r.assignedAreaCoachId) ids = [r.assignedAreaCoachId];
   return ids.filter(Boolean);
 }
-function buildStores() {
-  const d = LM.findmi || {}; const dms = d.areaCoaches || {}, dirs = d.directors || {}, rests = d.restaurants || {};
-  LM.stores = {};
-  Object.values(rests).filter(isRestaurant).forEach(r => {
-    const num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
-    if (!num) return;
-    const dmId = dmIdsOf(r).find(id => dms[id]) || "";
-    const dm = dms[dmId];
-    const dir = dirs[(dm && dm.assignedDirectorId) || r.assignedDirectorId];
-    LM.stores[num] = { num, name: storeShort(r), fullName: r.storeName || "", dmId: dmId || "", dmName: dm ? dm.name : "No District Manager", doName: dir ? dir.name : "", address: r.address || "" };
-  });
+function managersOf(r) {
+  if (Array.isArray(r.managers) && r.managers.length) return r.managers;
+  const out = [];
+  if ((r.storeManager || "").trim()) out.push({ name: r.storeManager, title: "GM", phone: r.managerCell });
+  if ((r.assistantManager || "").trim()) out.push({ name: r.assistantManager, title: "AGM", phone: r.assistantManagerCell });
+  return out;
 }
+
+function buildTree() { _buildTree(); window.findmi = findmi; setTimeout(() => window.dispatchEvent(new Event("leadmi-tree"))); }
+function _buildTree() {
+  const d = findmi || {};
+  const directors = d.directors || {}, coaches = d.areaCoaches || {}, rests = d.restaurants || {}, staff = d.vps || {};
+  storeIndex = {}; autoAlias = {};
+
+  // VP: Sam, resolved from Support Staff by email (name fallback).
+  let vpRec = Object.values(staff).find(s => (s.email || "").trim().toLowerCase() === VP_EMAIL)
+           || Object.values(staff).find(s => samePerson(s.name, VP_NAME_FALLBACK));
+  const vp = { kind: "vp", id: vpRec ? "fm_" + vpRec.id : "fm_vp", name: vpRec ? vpRec.name : VP_NAME_FALLBACK,
+               email: vpRec ? vpRec.email : VP_EMAIL, phone: vpRec ? vpRec.phone : "", pos: "VP", children: [] };
+
+  const storeNode = r => {
+    const num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+    const node = { kind: "store", id: "store_" + (num || r.id), num, name: storeShort(r), fullName: r.storeName || "",
+                   address: r.address || "", phone: r.phone || "", email: r.email || "", managers: managersOf(r), brand: brandOf(r),
+                   dmIds: coachIds(r).filter(id => coaches[id]), doId: directors[r.assignedDirectorId] ? r.assignedDirectorId : "" };
+    if (num) storeIndex[num] = node;
+    return node;
+  };
+  const bkStores = Object.values(rests).filter(isRestaurant).map(storeNode);
+
+  const dmNode = c => ({ kind: "dm", id: "fm_" + c.id, fmId: c.id, name: c.name, email: c.email || "", phone: c.phone || "", pos: "DM", stores: [] });
+  const dmNodes = {}; Object.values(coaches).forEach(c => dmNodes[c.id] = dmNode(c));
+  bkStores.forEach(s => s.dmIds.forEach(id => dmNodes[id].stores.push(s)));
+
+  const doNodes = {};
+  Object.values(directors).forEach(dr => {
+    doNodes[dr.id] = { kind: "do", id: "fm_" + dr.id, fmId: dr.id, name: dr.name, email: dr.email || "", phone: dr.phone || "", pos: "DO", children: [], directStores: [] };
+  });
+  Object.values(coaches).forEach(c => {
+    const dm = dmNodes[c.id];
+    if (!dm.stores.length) return;   // DMs with no BK stores don't appear in the BK hierarchy
+    const dn = doNodes[c.assignedDirectorId];
+    if (dn) dn.children.push(dm); else (vp.looseDMs = vp.looseDMs || []).push(dm);
+  });
+  bkStores.forEach(s => { if (!s.dmIds.length) { const dn = doNodes[s.doId]; if (dn) dn.directStores.push(s); } });
+  const unassigned = { kind: "un", id: "unassigned", name: "Unassigned stores", stores: bkStores.filter(s => !s.dmIds.length && !s.doId), children: [] };
+
+  Object.values(doNodes).forEach(dn => {
+    if (!dn.children.length && !dn.directStores.length) return;    // DOs with no BK stores don't appear
+    dn.children.sort((a, b) => a.name.localeCompare(b.name));
+    dn.directStores.sort((a, b) => a.name.localeCompare(b.name));
+    vp.children.push(dn);
+  });
+  vp.children.sort((a, b) => a.name.localeCompare(b.name));
+  (vp.looseDMs || []).forEach(dm => unassigned.children.push(dm));
+  Object.values(dmNodes).forEach(dm => dm.stores.sort((a, b) => a.name.localeCompare(b.name)));
+  tree = { vp, unassigned };
+}
+
+/* ============================================================
+   EMPLOYEES + COMPLIANCE
+   ============================================================ */
+// Everyone at a store: active employees whose storeNum matches (FindMi managers get merged in as badges).
+function storeEmployees(node) {
+  const num = node.num;
+  const list = Object.values(employees).filter(e => e.status !== "T" && storeNumOf(e) === num);
+  list.sort((a, b) => ((POS[a.pos] || {}).rank ?? 9) - ((POS[b.pos] || {}).rank ?? 9) || a.name.localeCompare(b.name));
+  // FindMi says who the GM/AGM are. Attach a badge to the matching roster row;
+  // a FindMi manager missing from the roster shows as a ghost card.
+  const ghosts = [];
+  (node.managers || []).forEach(m => {
+    if (!(m.name || "").trim()) return;
+    const hit = list.find(e => samePerson(e.name, m.name));
+    const title = String(m.title || "").toUpperCase();
+    if (hit) hit._fm = title; else ghosts.push({ id: "ghost_" + node.num + "_" + normName(m.name).replace(/ /g, "_"), name: personName(m.name), pos: title === "AGM" ? "AGM" : "GM", train: /train/i.test(m.title || ""), phone: m.phone || "", storeNum: num, _ghost: true, certs: {} });
+  });
+  return list.concat(ghosts);
+}
+// FindMi people (VP/DO/DM) get their own cert record keyed fm_<id>; merged with any roster row by email/name.
+function personRecord(node) {
+  const byId = employees[node.id];
+  if (byId) return Object.assign({}, byId, { pos: node.pos, name: byId.name || node.name });
+  const match = Object.values(employees).find(e => (node.email && (e.email || "").toLowerCase() === node.email.toLowerCase()) || samePerson(e.name, node.name));
+  if (match) return match;
+  return { id: node.id, name: node.name, pos: node.pos, train: false, email: node.email || "", phone: node.phone || "", storeNum: "", certs: {}, _virtual: true };
+}
+function requiredCerts(emp) {
+  const r = config.requirements || {}, t = config.trainingRequirements || {};
+  if (emp.train && t[emp.pos] && t[emp.pos].length) return t[emp.pos];
+  return r[emp.pos] || [];
+}
+function certStatus(c) {
+  if (!c || !c.fileUrl) return "missing";
+  if (c.expiresAt) {
+    const n = daysUntil(c.expiresAt);
+    if (n < 0) return "expired";
+    if (n <= (config.warnDays || 30)) return "expiring";
+  }
+  return "ok";
+}
+function evalEmp(emp) {
+  const req = requiredCerts(emp);
+  const items = req.map(k => ({ key: k, label: (config.certs[k] || {}).label || k, status: certStatus((emp.certs || {})[k]), cert: (emp.certs || {})[k] }));
+  const counts = { ok: 0, expiring: 0, expired: 0, missing: 0 };
+  items.forEach(i => counts[i.status]++);
+  const compliant = req.length ? (counts.missing === 0 && counts.expired === 0) : null;
+  return { items, counts, required: req.length, compliant };
+}
+function aggregate(list) {
+  const a = { total: 0, compliant: 0, tracked: 0, missing: 0, expired: 0, expiring: 0 };
+  list.forEach(e => {
+    const ev = evalEmp(e); a.total++;
+    if (ev.required) { a.tracked++; if (ev.compliant) a.compliant++; }
+    a.missing += ev.counts.missing; a.expired += ev.counts.expired; a.expiring += ev.counts.expiring;
+  });
+  a.pct = a.tracked ? Math.round(a.compliant / a.tracked * 100) : null;
+  return a;
+}
+function tone(pct) { if (pct == null) return "na"; if (pct >= (config.greenPct || 90)) return "ok"; if (pct >= (config.amberPct || 70)) return "warn"; return "bad"; }
+function meterHtml(a) {
+  const t = tone(a.pct);
+  return `<div class="meter"><span class="pct c-${t}">${a.pct == null ? "—" : a.pct + "%"}</span><span class="bar"><i class="b-${t}" style="width:${a.pct || 0}%"></i></span><span class="cnt">${a.compliant}/${a.tracked} ok${a.expired ? " · " + a.expired + " expired" : ""}${a.expiring ? " · " + a.expiring + " expiring" : ""}${a.missing ? " · " + a.missing + " missing" : ""}</span></div>`;
+}
+function subtreeEmployees(node) {
+  if (node.kind === "store") return storeEmployees(node);
+  let out = [];
+  if (node.kind === "dm") { out.push(personRecord(node)); node.stores.forEach(s => out = out.concat(storeEmployees(s))); }
+  else if (node.kind === "do") { out.push(personRecord(node)); node.children.forEach(dm => out = out.concat(subtreeEmployees(dm))); node.directStores.forEach(s => out = out.concat(storeEmployees(s))); }
+  else if (node.kind === "vp") { out.push(personRecord(node)); node.children.forEach(dn => out = out.concat(subtreeEmployees(dn))); }
+  else if (node.kind === "un") { node.children.forEach(dm => out = out.concat(subtreeEmployees(dm))); node.stores.forEach(s => out = out.concat(storeEmployees(s))); }
+  return out;
+}
+function matchesView(e) {
+  if (view === "all") return true;
+  const ev = evalEmp(e);
+  if (view === "gaps") return ev.counts.missing + ev.counts.expired > 0;
+  if (view === "expiring") return ev.counts.expiring > 0;
+  if (view === "hipo") return !!(e.talent && e.talent.level);
+  return true;
+}
+
+/* ============================================================
+   RENDER — strip, tree, employees
+   ============================================================ */
+function render() {
+  if (!tree) return;
+  renderStrip();
+  renderCrumbs();
+  renderTree();
+  renderDetail();
+  $("layout").classList.toggle("has-detail", !!selectedId);
+}
+function renderStrip() {
+  const all = subtreeEmployees(tree.vp).concat(subtreeEmployees(tree.unassigned));
+  const a = aggregate(all);
+  const orphans = Object.values(employees).filter(e => e.status !== "T" && e.storeNum && !resolveStore(e)).length;
+  const t = tone(a.pct);
+  $("strip").innerHTML = `
+    <div class="stat ${t}"><div class="l">Compliance</div><div class="v c-${t}">${a.pct == null ? "—" : a.pct + "%"}</div><div class="s">${a.compliant} of ${a.tracked} fully certified</div></div>
+    <div class="stat"><div class="l">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants · ${Object.values(employees).filter(e => e.status !== "T").length} on roster</div></div>
+    <div class="stat bad"><div class="l">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">required certs not on file</div></div>
+    <div class="stat bad"><div class="l">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">past their expiry date</div></div>
+    <div class="stat warn"><div class="l">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">within ${config.warnDays || 30} days</div></div>
+    <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => e.talent && e.talent.level === "high").length}</div><div class="s">${all.filter(e => e.talent && e.talent.level).length} flagged for growth · <a href="#" onclick="setView('hipo');return false;">show</a></div></div>
+    ${orphans ? `<div class="stat warn"><div class="l">Unmatched</div><div class="v c-warn">${orphans}</div><div class="s">roster rows at stores not in FindMi</div></div>` : ""}`;
+}
+function findNode(id) {
+  if (id === "orphans") return orphanNode();
+  let hit = null;
+  const walk = n => { if (hit) return; if (n.id === id) { hit = n; return; }
+    (n.children || []).forEach(walk); (n.stores || []).forEach(walk); (n.directStores || []).forEach(walk); };
+  walk(tree.vp); walk(tree.unassigned);
+  return hit;
+}
+function orphanNode() {
+  return { kind: "orphans", id: "orphans", name: "Not matched to a FindMi restaurant", address: "Roster rows whose store couldn't be matched to a Burger King or Subway in FindMi (C-Store/Car Wash, office, or a payroll number that differs — add an alias in Settings)" };
+}
+function orphanEmployees() { return Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)); }
+// Ancestor chain for a node id: [vp, do?, dm?, store?]
+function pathTo(id) {
+  if (id === "orphans") return [tree.vp, orphanNode()];
+  let found = null;
+  const walk = (n, trail) => { if (found) return; const t = trail.concat([n]); if (n.id === id) { found = t; return; }
+    (n.children || []).forEach(c => walk(c, t)); (n.stores || []).forEach(c => walk(c, t)); (n.directStores || []).forEach(c => walk(c, t)); };
+  walk(tree.vp, []); if (!found) walk(tree.unassigned, [tree.vp]);
+  return found || [tree.vp];
+}
+function childrenOf(node) {
+  if (node.kind === "vp") { const out = node.children.slice(); const un = tree.unassigned; if (un.children.length || un.stores.length) out.push(un); if (orphanEmployees().length) out.push(orphanNode()); return out; }
+  if (node.kind === "do") return node.children.concat(node.directStores);
+  if (node.kind === "un") return node.children.concat(node.stores);
+  if (node.kind === "dm") return node.stores;
+  return [];
+}
+let focusId = null;
+function focusNode() { return (focusId && findNode(focusId)) || tree.vp; }
+window.setFocus = function (id) { focusId = id; selectedId = null; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+window.navigate = function (o) { setFocus(o.store || o.dm || o.do || tree.vp.id); };
+
+function renderCrumbs() {
+  const path = pathTo(focusNode().id);
+  $("crumbs").innerHTML = path.map((n, i) => (i ? " › " : "") + (i === path.length - 1 ? `<b style="cursor:default;text-decoration:none">${esc(n.name)}</b>` : `<b onclick="setFocus('${n.id}')">${esc(n.name)}</b>`)).join("");
+}
+function personChip(node) {
+  const rec = personRecord(node), ev = evalEmp(rec);
+  const t = ev.required ? (ev.compliant ? (ev.counts.expiring ? "warn" : "ok") : "bad") : "na";
+  const col = { ok: "#16a34a", warn: "#f59e0b", bad: "#e8091b", na: "#cbd5e1" }[t];
+  return `<span class="person-chip" onclick="event.stopPropagation(); selectPerson('${esc(rec.id)}', '${esc(node.id)}')"><span class="dot" style="background:${col}"></span>${esc(posLabel(node.pos))}'s own certs: ${ev.required ? ev.counts.ok + "/" + ev.required : "none required"}</span>`;
+}
+// Returns HTML (already escaped). Contact lines stack: email on one line, phone on the next.
+function nodeSub(node) {
+  if (node.kind === "store") return [node.fullName !== node.name ? node.fullName : "", node.address].filter(Boolean).map(esc).join("<br>");
+  if (node.kind === "un") return "Stores or DMs with no Director in FindMi";
+  if (node.kind === "orphans") return esc(node.address);
+  const ph = fmtPhone(node.phone);
+  return [node.email ? `<span class="cp" onclick="event.stopPropagation();copyText('${esc(node.email)}')">${esc(node.email)}</span>` : "", ph ? `<a href="tel:${esc(ph.replace(/\D/g, ""))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : ""].filter(Boolean).join("<br>");
+}
+function nodeEmployees(node) {
+  if (node.kind === "store") return storeEmployees(node);
+  if (node.kind === "orphans") return orphanEmployees();
+  return subtreeEmployees(node);
+}
+function kindLabel(k) { return { vp: "VP", do: "DO", dm: "DM", store: "Store", un: "?", orphans: "?" }[k] || k; }
+function countLabel(node) {
+  const kids = childrenOf(node);
+  if (node.kind === "store" || node.kind === "orphans") { const n = nodeEmployees(node).length; return n + (n === 1 ? " person" : " people"); }
+  if (node.kind === "dm") return kids.length + (kids.length === 1 ? " store" : " stores");
+  const dms = kids.filter(k => k.kind === "dm").length, st = kids.filter(k => k.kind === "store").length;
+  return [dms ? dms + " DM" + (dms === 1 ? "" : "s") : "", st ? st + " direct store" + (st === 1 ? "" : "s") : ""].filter(Boolean).join(" · ") || kids.length + " groups";
+}
+
+function renderTree() {
+  const f = focusNode();
+  const path = pathTo(f.id);
+  let h = `<div class="chart">`;
+  // ancestors stacked above, each a small pill
+  if (path.length > 1) {
+    h += `<div class="ancestors">`;
+    path.slice(0, -1).forEach((n, i, arr) => { h += `<div class="anc" onclick="setFocus('${n.id}')"><span class="kind ${n.kind}">${kindLabel(n.kind)}</span>${esc(n.name)}</div>${i < arr.length - 1 ? '<div class="anc-link"></div>' : ""}`; });
+    h += `</div>`;
+  }
+  // focus card
+  const agg = aggregate(nodeEmployees(f));
+  h += `<div class="focus"><div class="fh"><span class="kind ${f.kind}">${kindLabel(f.kind)}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${nodeSub(f)}</div></div></div>
+        <div class="fm">${f.pos ? personChip(f) : `<span class="sub">${esc(countLabel(f))}</span>`}${meterHtml(agg)}</div>${laborFocus(f)}${talentFocus(f)}`;
+  if (f.kind === "store" && f.managers && f.managers.length) h += `<div class="sub" style="margin-top:6px;">FindMi: ${f.managers.map(m => esc((m.title || "Mgr") + " " + personName(m.name))).join(" · ")}</div>`;
+  h += `</div>`;
+
+  // roots: children fan out beneath
+  if (f.kind === "store" || f.kind === "orphans") {
+    const all = nodeEmployees(f);
+    const list = all.filter(matchesView);
+    const onRoster = all.some(e => !e._ghost);
+    if (!onRoster) h += `<div class="notice">Only FindMi's GM/AGM are known here — no roster rows are matched to this store (import the HR sheet, or add a store alias in Settings if payroll uses a different number). ${unlocked ? `<button class="btn xs primary" onclick="openImport()" style="margin-left:6px;">⬆ Import roster</button>` : "Unlock editing, then use ⬆ Import roster."}</div>`;
+    h += `<div class="stem"></div><div class="roots-wrap"><div class="roots">`;
+    if (!list.length) h += `<div class="empty">${view === "all" ? "Nobody on the roster for this store." : "Nobody matches this filter here."}</div>`;
+    let lastPos = null;
+    list.forEach(e => {
+      if (e.pos !== lastPos) { h += `<div class="grp">${esc(posLabel(e.pos))}${e.pos ? "s" : ""}</div>`; lastPos = e.pos; }
+      h += empLeaf(e, f.kind === "orphans");
+    });
+    h += `</div></div>`;
+  } else {
+    const kids = childrenOf(f);
+    h += `<div class="stem"></div><div class="roots-wrap"><div class="roots">`;
+    if (!kids.length) h += `<div class="empty">Nothing under ${esc(f.name)}.</div>`;
+    let lastKind = null;
+    kids.forEach(k => {
+      if (f.kind === "do" && k.kind !== lastKind) { h += `<div class="grp">${k.kind === "dm" ? "District Managers" : "Direct-report stores (no DM)"}</div>`; lastKind = k.kind; }
+      h += nodeLeaf(k);
+    });
+    h += `</div></div>`;
+  }
+  h += `</div>`;
+  $("tree").innerHTML = h;
+}
+function nodeLeaf(n) {
+  const a = aggregate(nodeEmployees(n));
+  const gm = n.kind === "store" ? (n.managers || []).find(m => /^gm$/i.test(m.title || "")) : null;
+  return `<div class="leaf" onclick="setFocus('${n.id}')">
+    <div class="lh"><span class="kind ${n.kind}">${kindLabel(n.kind)}</span><div class="grow"><div class="ttl">${esc(n.name)}</div></div></div>
+    <div class="sub">${gm ? esc("GM " + personName(gm.name)) : n.kind === "store" ? esc(n.address) : nodeSub(n)}</div>
+    ${meterHtml(a)}
+    <div class="foot"><span>${esc(countLabel(n))}</span><span>${a.tracked ? a.compliant + "/" + a.tracked + " certified" : ""}${a.missing + a.expired ? ` · <span class="c-bad">${a.missing + a.expired} gaps</span>` : ""}${a.expiring ? ` · <span class="c-warn">${a.expiring} expiring</span>` : ""}</span></div>
+    ${window.laborLine ? laborLine(n) : ""}${talentCount(n)}
+  </div>`;
+}
+function empLeaf(e, showStore) {
+  const ev = evalEmp(e);
+  const pills = ev.items.map(i => `<span class="pill ${i.status === "ok" ? "ok" : i.status === "expiring" ? "warn" : "bad"}" title="${esc(i.label)}: ${i.status}${i.cert && i.cert.expiresAt ? " · exp " + fmtDate(i.cert.expiresAt) : ""}">${esc(i.label)}${i.status === "ok" ? " ✓" : i.status === "expiring" ? " ⏳" : i.status === "expired" ? " ✗ exp" : " ✗"}</span>`).join("");
+  return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp('${esc(e.id)}')">
+    <div class="nm">${esc(e.name)}</div>
+    <div class="pos">${esc(e.eeCode || "")}${e.eeCode ? " · " : ""}${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
+    <div class="certs">${talentPill(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager but there is no roster row">Not on roster</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
+  </div>`;
+}
+window.setView = function (v) { view = v; document.querySelectorAll("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); render(); };
+
+/* ============================================================
+   DETAIL PANEL
+   ============================================================ */
+let selectedVirtualNode = null;
+window.selectEmp = function (id) { selectedId = selectedId === id ? null : id; selectedVirtualNode = null; render(); };
+window.selectPerson = function (id, nodeId) { selectedId = id; selectedVirtualNode = nodeId; render(); };
+window.closeDetail = function () { selectedId = null; render(); };
+function currentEmp() {
+  if (!selectedId) return null;
+  if (employees[selectedId]) return employees[selectedId];
+  if (selectedVirtualNode) { const n = findNode(selectedVirtualNode); if (n) return personRecord(n); }
+  // ghost manager card
+  const fn = focusNode(); if (fn.kind === 'store') { const g = storeEmployees(fn).find(e => e.id === selectedId); if (g) return g; }
+  return null;
+}
+function renderDetail() {
+  const box = $("detail");
+  const e = currentEmp();
+  if (!e) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  const ev = evalEmp(e);
+  const st = resolveStore(e);
+  const otherCerts = Object.keys(e.certs || {}).filter(k => !ev.items.some(i => i.key === k) && (e.certs[k] || {}).fileUrl);
+  const kv = (k, v, copy) => v ? `<dt>${k}</dt><dd class="${copy ? "cp" : ""}" ${copy ? `onclick="copyText('${esc(v)}')"` : ""}>${esc(v)}</dd>` : "";
+  const persisted = !e._virtual && !e._ghost;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+      <div><h2>${esc(e.name)}</h2><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""}${st ? " · " + esc(st.name) : e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div></div>
+      <div style="display:flex;gap:6px;">${persisted ? `<button class="btn xs edit-only" onclick="openEmpEditor('${esc(e.id)}')">✎ Edit</button>` : e._ghost ? `<button class="btn xs edit-only" onclick="adoptGhost('${esc(e.id)}')">+ Add to roster</button>` : ""}<button class="x" onclick="closeDetail()">×</button></div>
+    </div>
+    <div style="margin-top:10px;">${ev.required ? meterHtml({ pct: Math.round(ev.counts.ok / ev.required * 100), compliant: ev.counts.ok, tracked: ev.required, expired: ev.counts.expired, expiring: ev.counts.expiring, missing: ev.counts.missing }) : '<span class="pill na">No certificates required for this position</span>'}</div>
+    <dl class="kv">${kv("EE Code", e.eeCode, true)}${kv("Phone", fmtPhone(e.phone), true)}${kv("Work email", e.email, true)}${kv("Personal", e.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}</dl>
+    ${talentSection(e)}
+    <div class="sect">Required certificates</div>
+    ${ev.items.length ? ev.items.map(i => certCard(e, i.key, i.cert, i.status, true)).join("") : `<div class="empty">Nothing required for ${esc(posLabel(e.pos))}s. Set requirements in Settings.</div>`}
+    <div class="sect">Other certificates</div>
+    ${otherCerts.map(k => certCard(e, k, e.certs[k], certStatus(e.certs[k]), false)).join("") || `<div class="empty" style="padding:6px;">None</div>`}
+    <div class="edit-only block" style="margin-top:8px;"><select id="otherCertSel" style="width:auto;max-width:60%;">${Object.keys(config.certs).filter(k => !ev.items.some(i => i.key === k) && !otherCerts.includes(k)).map(k => `<option value="${k}">${esc(config.certs[k].label)}</option>`).join("")}</select> <button class="btn xs" onclick="uploadCert('${esc(e.id)}', document.getElementById('otherCertSel').value)">⬆ Upload another cert</button></div>
+    ${e._ghost ? `<p style="font-size:.74rem;color:var(--warn);margin-top:12px;">FindMi lists this person as ${esc(e.pos)} here, but there's no HR roster row. Add them to the roster (or import the sheet) before uploading certificates.</p>` : ""}`;
+}
+function certCard(e, key, c, status, required) {
+  const label = (config.certs[key] || {}).label || key;
+  const months = (config.certs[key] || {}).months;
+  const cls = status === "ok" ? "ok" : status === "expiring" ? "warn" : status === "missing" && !required ? "" : "bad";
+  const stxt = status === "ok" ? "Current" + (c && c.expiresAt ? " · expires " + fmtDate(c.expiresAt) : "")
+             : status === "expiring" ? "Expiring " + fmtDate(c.expiresAt) + " (" + daysUntil(c.expiresAt) + " days)"
+             : status === "expired" ? "EXPIRED " + fmtDate(c.expiresAt) : "Not on file";
+  const canUpload = !e._ghost;
+  return `<div class="cert ${cls}">
+    <div><div class="cn">${esc(label)}${required ? "" : ' <span class="pill na">optional</span>'}</div><div class="cs">${esc(stxt)}${c && c.uploadedAt ? " · uploaded " + new Date(c.uploadedAt).toLocaleDateString() + (c.uploadedBy ? " by " + esc(c.uploadedBy) : "") : ""}</div></div>
+    <div class="acts">${c && c.fileUrl ? `<a class="btn xs" href="${esc(c.fileUrl)}" target="_blank" rel="noopener">View</a>` : ""}${canUpload ? `<button class="btn xs edit-only" onclick="uploadCert('${esc(e.id)}','${key}')">${c && c.fileUrl ? "Replace" : "⬆ Upload"}</button>` : ""}${c && c.fileUrl ? `<button class="btn xs danger edit-only" onclick="removeCert('${esc(e.id)}','${key}')">Remove</button>` : ""}</div>
+    ${c && c.fileUrl ? `<div class="dates edit-only block"><label>Issued <input type="date" value="${esc(c.issuedAt || "")}" onchange="setCertDate('${esc(e.id)}','${key}','issuedAt',this.value)"></label><label>Expires <input type="date" value="${esc(c.expiresAt || "")}" onchange="setCertDate('${esc(e.id)}','${key}','expiresAt',this.value)"></label>${months ? `<span style="color:var(--muted)">valid ${months} mo</span>` : ""}</div>` : ""}
+  </div>`;
+}
+window.copyText = function (t) { navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("Copied")); };
+
+/* ============================================================
+   FIRESTORE WRITES
+   ============================================================ */
+async function saveEmp(id, data) {
+  await FS.setDoc(FS.doc(FS.db, "employees", id), Object.assign({}, data, { updatedAt: Date.now() }), { merge: true });
+}
+window.setCertDate = async function (id, key, field, val) {
+  if (!employees[id]) return;
+  const c = Object.assign({}, (employees[id].certs || {})[key] || {});
+  c[field] = val || "";
+  if (field === "issuedAt" && val && (config.certs[key] || {}).months && !c._manualExpiry) c.expiresAt = addMonths(val, config.certs[key].months);
+  if (field === "expiresAt") c._manualExpiry = !!val;
+  await FS.updateDoc(FS.doc(FS.db, "employees", id), { ["certs." + key]: c, updatedAt: Date.now() });
+  toast("Saved");
+};
+window.removeCert = async function (id, key) {
+  if (!confirm("Remove this certificate from " + employees[id].name + "? The file link is discarded.")) return;
+  await FS.updateDoc(FS.doc(FS.db, "employees", id), { ["certs." + key]: FS.deleteField(), updatedAt: Date.now() });
+  toast("Certificate removed");
+};
+window.uploadCert = function (id, key) {
+  if (!unlocked) { openPw(); return; }
+  if (!key) return;
+  const emp = employees[id] || currentEmp();
+  if (!emp) return;
+  if (!fsClient) { if (!window.filestack) { alert("Upload isn't available — the Filestack script didn't load."); return; } fsClient = filestack.init(FILESTACK_KEY); }
+  const sub = emp.storeNum ? digits(emp.storeNum) : "corporate";
+  fsClient.picker({
+    accept: ["application/pdf", "image/*"], maxFiles: 1,
+    fromSources: ["local_file_system", "googledrive", "dropbox", "onedrive"],
+    storeTo: { path: "/trainmi/" + sub + "/" + (emp.eeCode || id) + "/" + key + "/" },
+    onUploadDone: async r => {
+      const f = r.filesUploaded && r.filesUploaded[0];
+      if (!f) return;
+      const prev = (emp.certs || {})[key] || {};
+      const cert = { fileUrl: f.url, fileName: f.filename, handle: f.handle, size: f.size || 0,
+                     uploadedAt: Date.now(), uploadedBy: sessionName(), issuedAt: today(),
+                     expiresAt: (config.certs[key] || {}).months ? addMonths(today(), config.certs[key].months) : (prev.expiresAt || "") };
+      // Virtual FindMi person (VP/DO/DM) gets a record on first upload.
+      const base = employees[id] ? {} : { name: emp.name, pos: emp.pos, train: !!emp.train, email: emp.email || "", phone: emp.phone || "", storeNum: emp.storeNum || "", status: "A", source: "findmi", createdAt: Date.now() };
+      await saveEmp(id, Object.assign(base, { ["certs"]: Object.assign({}, emp.certs || {}, { [key]: cert }) }));
+      toast("Certificate uploaded — check the issue date");
+    },
+    onFileUploadFailed: (f, e) => alert("Upload failed: " + ((e && e.message) || "unknown error"))
+  }).open();
+};
+function sessionName() { try { return localStorage.getItem("leadmi_editor") || "editor"; } catch (e) { return "editor"; } }
+
+/* ---- employee editor ---- */
+window.openEmpEditor = function (id) {
+  if (!unlocked) { openPw(); return; }
+  const e = id ? employees[id] : null;
+  $("empModalTitle").textContent = e ? "Edit person" : "Add person";
+  $("eId").value = e ? e.id : "";
+  $("eCode").value = e ? (e.eeCode || "") : ""; $("eCode").disabled = !!(e && e.eeCode);
+  $("eName").value = e ? e.name : "";
+  $("ePos").innerHTML = POSITIONS.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
+  $("ePos").value = e ? e.pos : "TM";
+  $("eTrain").checked = !!(e && e.train);
+  const stores = Object.values(storeIndex).sort((a, b) => a.name.localeCompare(b.name));
+  $("eStore").innerHTML = `<option value="">— none (above store) —</option>` + stores.map(s => `<option value="${s.num}">${esc(s.name)}</option>`).join("");
+  $("eStore").value = e ? storeNumOf(e) : (focusNode().kind === "store" ? focusNode().num : "");
+  $("ePhone").value = e ? (e.phone || "") : ""; $("eEmail").value = e ? (e.email || "") : ""; $("ePers").value = e ? (e.persEmail || "") : "";
+  $("eStatus").value = e ? (e.status || "A") : "A";
+  $("empDel").style.display = e ? "" : "none";
+  $("empErr").textContent = "";
+  $("empModal").classList.add("active");
+};
+window.adoptGhost = function (ghostId) {
+  const g = currentEmp(); if (!g) return;
+  openEmpEditor(null);
+  $("eName").value = g.name; $("ePos").value = g.pos; $("eTrain").checked = !!g.train; $("eStore").value = g.storeNum; $("ePhone").value = g.phone || "";
+};
+window.saveEmployee = async function () {
+  const id0 = $("eId").value, code = $("eCode").value.trim().toUpperCase(), name = $("eName").value.trim();
+  if (!name) { $("empErr").textContent = "Name is required."; return; }
+  const id = id0 || (code ? "ee_" + code : "m_" + Date.now().toString(36));
+  if (!id0 && employees[id]) { $("empErr").textContent = "EE code " + code + " already exists (" + employees[id].name + ")."; return; }
+  const st = storeIndex[$("eStore").value];
+  const data = { name, eeCode: code, pos: $("ePos").value, train: $("eTrain").checked, storeNum: $("eStore").value,
+                 storeDesc: st ? st.fullName : (employees[id0] || {}).storeDesc || "", phone: fmtPhone($("ePhone").value), email: $("eEmail").value.trim(),
+                 persEmail: $("ePers").value.trim(), status: $("eStatus").value, source: id0 ? (employees[id0].source || "manual") : "manual" };
+  if (!id0) data.createdAt = Date.now();
+  await saveEmp(id, data);
+  closeModal("empModal"); selectedId = id; toast("Saved");
+};
+window.deleteEmployee = async function () {
+  const id = $("eId").value; if (!id || !employees[id]) return;
+  const e = employees[id];
+  const ans = prompt("Delete " + e.name + " and ALL their certificate records?\n\nThis cannot be undone. Type DELETE to confirm. (To keep their certs but hide them, set Status to Terminated instead.)");
+  if (ans !== "DELETE") return;
+  await FS.deleteDoc(FS.doc(FS.db, "employees", id));
+  closeModal("empModal"); if (selectedId === id) selectedId = null; toast("Deleted");
+};
+
+/* ============================================================
+   IMPORT
+   ============================================================ */
+let impRows = null;
+window.openImport = function () {
+  if (!unlocked) { openPw(); return; }
+  impRows = null; $("impFile").textContent = "No file selected"; $("impPreview").innerHTML = ""; $("impSummary").textContent = ""; $("impApply").disabled = true; $("impRemoveWrap").style.display = "none"; $("impRemove").checked = false;
+  $("impModal").classList.add("active");
+};
+(function wireDrop() {
+  const z = $("dropZone"), i = $("impInput");
+  z.addEventListener("click", () => i.click());
+  z.addEventListener("dragover", e => { e.preventDefault(); z.style.borderColor = "#251d7f"; });
+  z.addEventListener("dragleave", () => z.style.borderColor = "");
+  z.addEventListener("drop", e => { e.preventDefault(); z.style.borderColor = ""; if (e.dataTransfer.files[0]) handleImportFile(e.dataTransfer.files[0]); });
+  i.addEventListener("change", () => { if (i.files[0]) handleImportFile(i.files[0]); i.value = ""; });
+})();
+function handleImportFile(file) {
+  $("impFile").textContent = file.name;
+  const rd = new FileReader();
+  rd.onload = ev => {
+    try {
+      const wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+      parseImport(rows);
+    } catch (err) { $("impPreview").innerHTML = `<div class="err" style="padding:10px;">Couldn't read that file: ${esc(err.message)}</div>`; }
+  };
+  rd.readAsArrayBuffer(file);
+}
+function parseImport(rows) {
+  const get = (row, names) => { for (const n of names) for (const k of Object.keys(row)) if (k.toLowerCase().replace(/[^a-z]/g, "") === n) return String(row[k] ?? "").trim(); return ""; };
+  const seen = new Set();
+  const incoming = [];
+  rows.forEach(row => {
+    const code = get(row, ["eecode", "employeecode", "eeid", "employeeid", "code"]).toUpperCase();
+    const rawName = get(row, ["eename", "employeename", "name", "employee"]);
+    if (!code || !rawName) return;
+    if (seen.has(code)) return; seen.add(code);
+    const dept = get(row, ["departmentdesc", "department", "position", "title", "jobtitle"]);
+    const mp = mapPosition(dept);
+    const status = (get(row, ["status"]) || "A").toUpperCase().charAt(0);
+    incoming.push({
+      id: "ee_" + code, eeCode: code, name: personName(rawName), nickname: get(row, ["nickname"]),
+      pos: mp.pos, train: mp.train, deptDesc: dept,
+      storeNum: digits(get(row, ["store", "storenumber", "storeno", "location"])), storeDesc: get(row, ["storedesc", "storename", "locationdesc"]),
+      email: get(row, ["workemail", "email"]).toLowerCase(), persEmail: get(row, ["persemail", "personalemail"]).toLowerCase(),
+      phone: fmtPhone(get(row, ["phone", "phonenumber", "primaryphone", "cell", "mobile"])),
+      entity: get(row, ["payrollprofiledesc", "entity", "company"]),
+      hireDate: get(row, ["hiredate", "dateofhire", "startdate"]),
+      status: status === "T" || status === "I" ? "T" : "A"
+    });
+  });
+  const FIELDS = ["name", "pos", "train", "storeNum", "storeDesc", "email", "persEmail", "phone", "entity", "status", "nickname", "deptDesc"];
+  impRows = incoming.map(r => {
+    const ex = employees[r.id];
+    if (!ex) {
+      // A record without an EE code (added by FindMi sync or by hand) with the same name → link it, keep its certs
+      const orphan = Object.values(employees).find(e => !e.id.startsWith("ee_") && !e.id.startsWith("fm_") && e.status !== "T" && samePerson(e.name, r.name));
+      if (orphan) return { r, kind: "link", changes: [], linkFrom: orphan };
+      return { r, kind: "new", changes: [] };
+    }
+    const changes = FIELDS.filter(f => String(ex[f] ?? "") !== String(r[f] ?? "") && !(f === "train" && !!ex[f] === !!r[f]) && !(r[f] === "" && f !== "status"));   // never blank a field
+    return { r, kind: changes.length ? "upd" : "same", changes, ex };
+  });
+  const sheetIds = new Set(incoming.map(r => r.id));
+  impAbsent = Object.values(employees).filter(e => e.id.startsWith("ee_") && e.status !== "T" && !sheetIds.has(e.id));
+  $("impRemoveWrap").style.display = "flex";
+  renderImportPreview();
+}
+let impAbsent = [];
+window.renderImportPreview = function () {
+  if (!impRows) return;
+  const n = impRows.filter(x => x.kind === "new" || x.kind === "link").length, u = impRows.filter(x => x.kind === "upd").length, s = impRows.filter(x => x.kind === "same").length, lk = impRows.filter(x => x.kind === "link").length;
+  const rem = $("impRemove").checked ? impAbsent.length : 0;
+  const unknownStores = new Set(impRows.filter(x => x.r.storeNum && !resolveStore(x.r)).map(x => x.r.storeDesc || x.r.storeNum));
+  $("impSummary").innerHTML = `<span class="c-ok">+ ${n} new${lk ? " (" + lk + " linked to existing records, certs kept)" : ""}</span> · <span class="c-warn">↻ ${u} updated</span> · <span class="c-na">✓ ${s} unchanged</span>${rem ? ` · <span class="c-bad">− ${rem} to be marked terminated</span>` : ""}${unknownStores.size ? `<div style="font-weight:500;font-size:.74rem;color:var(--warn);margin-top:4px;">⚠ ${unknownStores.size} store${unknownStores.size === 1 ? "" : "s"} in the sheet couldn't be matched to a FindMi restaurant (${esc([...unknownStores].slice(0, 6).join(", "))}${unknownStores.size > 6 ? "…" : ""}). Those people import anyway and show under "Not matched". If one is a real BK/Subway with a different payroll number, add a store alias in Settings.</div>` : ""}`;
+  $("impApply").disabled = !(n + u + rem);
+  const show = impRows.filter(x => x.kind !== "same");
+  const fl = { name: "Name", pos: "Position", train: "Training", storeNum: "Store", storeDesc: "Store desc", email: "Email", persEmail: "Personal", phone: "Phone", entity: "Entity", status: "Status", nickname: "Nickname", deptDesc: "Dept" };
+  let h = `<table class="imp-table"><thead><tr><th></th><th>EE</th><th>Name</th><th>Position</th><th>Store</th><th>Contact</th><th>Changes</th></tr></thead><tbody>`;
+  show.forEach(x => {
+    const r = x.r;
+    h += `<tr class="${x.kind === "link" ? "new" : x.kind}"><td>${x.kind === "new" ? "+ new" : x.kind === "link" ? "🔗 link" : "↻"}</td><td>${esc(r.eeCode)}</td><td>${esc(r.name)}</td><td>${esc(posLabel(r.pos))}${r.train ? " (T)" : ""}<div class="sub">${esc(r.deptDesc)}</div></td><td>${esc(r.storeDesc || r.storeNum)}${r.storeNum && !resolveStore(r) ? ' <span class="pill warn">not matched</span>' : (r.storeNum && !storeIndex[r.storeNum] ? ` <span class="pill info" title="matched by name/alias">→ #${esc(storeNumOf(r))}</span>` : "")}</td><td class="sub">${esc([r.phone, r.email || r.persEmail].filter(Boolean).join(" · "))}</td><td>${x.kind === "link" ? `<div>Links to existing record <b>${esc(x.linkFrom.name)}</b> (${Object.keys(x.linkFrom.certs || {}).length} certs carried over)</div>` : ""}${x.changes.map(f => `<div><b>${fl[f] || f}:</b> <span class="was">${esc(String(x.ex[f] ?? ""))}</span> → ${esc(String(r[f]))}</div>`).join("")}</td></tr>`;
+  });
+  if ($("impRemove").checked) impAbsent.forEach(e => { h += `<tr class="rem"><td>− term</td><td>${esc(e.eeCode)}</td><td>${esc(e.name)}</td><td>${esc(posLabel(e.pos))}</td><td>${esc(e.storeDesc || e.storeNum)}</td><td></td><td>Not in sheet → marked terminated (certs kept)</td></tr>`; });
+  if (!show.length && !rem) h += `<tr><td colspan="7" class="empty">Everything already matches the database.</td></tr>`;
+  h += `</tbody></table>`;
+  $("impPreview").innerHTML = h;
+};
+window.applyImport = async function () {
+  if (!impRows) return;
+  const todo = impRows.filter(x => x.kind !== "same");
+  const rem = $("impRemove").checked ? impAbsent : [];
+  if (!confirm(`Apply ${todo.filter(x => x.kind === "new" || x.kind === "link").length} new, ${todo.filter(x => x.kind === "upd").length} updated${rem.length ? ", " + rem.length + " terminated" : ""}?`)) return;
+  $("impApply").disabled = true; $("impApply").textContent = "Writing…";
+  try {
+    const ops = [], dels = [];
+    todo.forEach(x => {
+      const d = Object.assign({}, x.r, { source: "import", updatedAt: Date.now(), importedAt: Date.now() });
+      Object.keys(d).forEach(k => { if (d[k] === "" && x.kind === "upd") delete d[k]; });   // keep manual values when the sheet is blank
+      if (x.kind === "new") d.createdAt = Date.now();
+      if (x.kind === "link") { const o = Object.assign({}, employees[x.linkFrom.id] || x.linkFrom); delete o.id; Object.assign(d, { certs: o.certs || {}, createdAt: o.createdAt || Date.now(), linkedFrom: x.linkFrom.id }); if (!d.phone && o.phone) d.phone = o.phone; dels.push(x.linkFrom.id); }
+      ops.push([x.r.id, d]);
+    });
+    rem.forEach(e => ops.push([e.id, { status: "T", terminatedAt: Date.now(), updatedAt: Date.now() }]));
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = FS.writeBatch(FS.db);
+      ops.slice(i, i + 400).forEach(([id, d]) => b.set(FS.doc(FS.db, "employees", id), d, { merge: true }));
+      await b.commit();
+    }
+    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); }
+    toast("Imported " + ops.length + " records");
+    closeModal("impModal");
+  } catch (e) { alert("Import failed: " + e.message); }
+  finally { $("impApply").textContent = "Apply to database"; }
+};
+
+/* ============================================================
+   EXPORT REPORT
+   ============================================================ */
+window.exportReport = function () {
+  if (!window.XLSX) { alert("Excel library didn't load."); return; }
+  const certKeys = Object.keys(config.certs);
+  const rowsOf = [];
+  const walk = (node, ctx) => {
+    if (node.kind === "store") storeEmployees(node).forEach(e => rowsOf.push([e, Object.assign({}, ctx, { store: node.name })]));
+    else {
+      if (node.kind !== "un") rowsOf.push([personRecord(node), Object.assign({}, ctx, { store: "" })]);
+      const c2 = Object.assign({}, ctx); if (node.kind === "do") c2.do = node.name; if (node.kind === "dm") c2.dm = node.name;
+      (node.children || []).forEach(n => walk(n, c2)); (node.stores || node.directStores || []).forEach(n => walk(n, c2));
+    }
+  };
+  walk(tree.vp, { do: "", dm: "" }); walk(tree.unassigned, { do: "(unassigned)", dm: "" });
+  Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)).forEach(e => rowsOf.push([e, { do: "", dm: "", store: "(not in FindMi) " + (e.storeDesc || e.storeNum || "") }]));
+  const data = rowsOf.map(([e, c]) => {
+    const ev = evalEmp(e); const o = { "EE Code": e.eeCode || "", "Name": e.name, "Position": posLabel(e.pos), "In Training": e.train ? "Yes" : "", "Store": c.store, "DM": c.dm, "Director": c.do, "Compliant": ev.required ? (ev.compliant ? "Yes" : "No") : "n/a", "Missing": ev.counts.missing, "Expired": ev.counts.expired, "Expiring": ev.counts.expiring };
+    certKeys.forEach(k => { const c = (e.certs || {})[k]; const req = ev.items.some(i => i.key === k); o[config.certs[k].label] = c && c.fileUrl ? (certStatus(c) + (c.expiresAt ? " " + c.expiresAt : "")) : (req ? "MISSING" : ""); });
+    const tl = e.talent || {}; o["Potential"] = TALENT[tl.level] ? TALENT[tl.level].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (e.notes || []).length;
+    o["Phone"] = fmtPhone(e.phone); o["Email"] = e.email || e.persEmail || "";
+    return o;
+  });
+  const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Certifications");
+  ws["!cols"] = Object.keys(data[0] || {}).map(k => ({ wch: Math.min(34, Math.max(k.length, ...data.map(r => String(r[k] ?? "").length)) + 2) }));
+  XLSX.writeFile(wb, "LeadMi_People_" + today() + ".xlsx");
+};
+
+/* ============================================================
+   TALENT — high-potential flags and notes (management only, never in the employee self view)
+   Stored on the person's employees/{id} doc: talent {level, ready, next, by, at}, notes [{at, by, text}]
+   ============================================================ */
+const TALENT = { high: { label: "★ High potential", cls: "hipo" }, promo: { label: "Promotable", cls: "promo" }, watch: { label: "Develop / watch", cls: "watch" } };
+const READY = { now: "Ready now", m6: "Ready in ≤ 6 months", m12: "Ready in 6–12 months", later: "1 year +" };
+function talentPill(e) { const t = TALENT[(e.talent || {}).level]; return t ? `<span class="pill ${t.cls}" title="${esc(READY[e.talent.ready] || "")}${e.talent.next ? " · next: " + esc(posLabel(e.talent.next)) : ""}">${t.label}</span>` : ""; }
+function talentCount(n) {
+  const list = nodeEmployees(n).filter(e => e.talent && e.talent.level === "high");
+  return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(e => esc(e.name)).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
+}
+function talentFocus(f) {
+  const list = nodeEmployees(f).filter(e => e.talent && e.talent.level);
+  if (!list.length) return "";
+  const c = k => list.filter(e => e.talent.level === k).length;
+  return `<div class="sub" style="margin-top:6px;">Talent: ${Object.keys(TALENT).filter(c).map(k => `<span class="pill ${TALENT[k].cls}">${TALENT[k].label} ${c(k)}</span>`).join(" ")} <a href="#" onclick="setView('hipo');return false;">show them</a></div>`;
+}
+function laborFocus(f) {
+  if (!window.laborLine) return "";
+  const l = laborLine(f); if (!l) return "";
+  return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore('${esc(f.num)}');return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
+}
+function talentSection(e) {
+  if (e._ghost) return `<div class="sect">Talent &amp; notes</div><div class="empty" style="padding:6px;">Add this person to the roster to track potential and notes.</div>`;
+  const t = e.talent || {}, notes = (e.notes || []).slice().sort((a, b) => b.at - a.at);
+  const opt = (obj, cur, blank) => `<option value="">${blank}</option>` + Object.entries(obj).map(([k, v]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
+  const id = esc(e.id);
+  let h = `<div class="sect">Talent &amp; notes</div><div class="talent">`;
+  h += `<div class="row">${talentPill(e) || '<span class="pill na">Not assessed</span>'}${t.ready ? `<span>${esc(READY[t.ready])}</span>` : ""}${t.next ? `<span>· next role <b>${esc(posLabel(t.next))}</b></span>` : ""}${t.by ? `<span class="sub">· set by ${esc(t.by)}${t.at ? " " + new Date(t.at).toLocaleDateString() : ""}</span>` : ""}</div>`;
+  h += `<div class="row edit-only block" style="margin-top:8px;">
+      <select onchange="setTalent('${id}','level',this.value)">${opt(TALENT, t.level, "Potential…")}</select>
+      <select onchange="setTalent('${id}','ready',this.value)">${opt(READY, t.ready, "Readiness…")}</select>
+      <select onchange="setTalent('${id}','next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
+  h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote('${id}',${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
+  h += `<div class="note-add edit-only block" style="margin-top:8px;"><textarea id="noteText" placeholder="Add a note: strengths, coaching, a conversation, next steps…"></textarea><div style="text-align:right;margin-top:4px;"><button class="btn xs primary" onclick="addNote('${id}')">Add note</button></div></div>`;
+  if (!unlocked) h += `<div class="sub" style="margin-top:6px;">Unlock editing to set potential or add notes.</div>`;
+  return h + `</div>`;
+}
+function talentTarget(id) {
+  const e = currentEmp(); if (!e || e.id !== id) return null;
+  return e;
+}
+async function saveTalentDoc(e, data) {
+  const base = employees[e.id] ? {} : { name: e.name, pos: e.pos || "", email: e.email || "", phone: e.phone || "", status: "A", certs: {}, source: "findmi", createdAt: Date.now() };
+  await saveEmp(e.id, Object.assign(base, data));
+}
+window.setTalent = async function (id, field, val) {
+  if (!unlocked) { openPw(); return; }
+  const e = talentTarget(id); if (!e) return;
+  const t = Object.assign({}, e.talent || {}, { [field]: val, by: sessionName(), at: Date.now() });
+  if (field === "level" && !val) { t.ready = ""; t.next = ""; }
+  try { await saveTalentDoc(e, { talent: t }); toast("Saved"); } catch (x) { alert("Couldn't save: " + x.message); }
+};
+window.addNote = async function (id) {
+  if (!unlocked) { openPw(); return; }
+  const e = talentTarget(id); const txt = ($("noteText").value || "").trim();
+  if (!e || !txt) return;
+  const notes = (employees[id] ? employees[id].notes || [] : []).concat([{ at: Date.now(), by: sessionName(), text: txt.slice(0, 4000) }]);
+  try { await saveTalentDoc(e, { notes }); toast("Note added"); } catch (x) { alert("Couldn't save: " + x.message); }
+};
+window.deleteNote = async function (id, at) {
+  if (!unlocked) { openPw(); return; }
+  const e = employees[id]; if (!e) return;
+  if (!confirm("Delete this note?")) return;
+  try { await saveEmp(id, { notes: (e.notes || []).filter(n => n.at !== at) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
+};
+
+/* ============================================================
+   TABS
+   ============================================================ */
+let currentTab = "people";
+window.setTab = function (t) {
+  currentTab = t;
+  document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.body.classList.toggle("tab-people", t === "people");
+  $("peopleView").style.display = t === "people" ? "" : "none";
+  $("laborView").style.display = t === "labor" ? "" : "none";
+  $("staffingView").style.display = t === "staffing" ? "" : "none";
+  $("q").closest(".search-wrap").style.visibility = t === "people" ? "" : "hidden";
+  if (t === "labor" && window.renderLabor) renderLabor();
+  if (t === "staffing") renderStaffingTab();
+  window.scrollTo({ top: 0 });
+};
+function renderStaffingTab() {
+  const el = $("staffingView");
+  if (typeof window.renderStaffing === "function") { try { window.renderStaffing(el, window.LM); } catch (e) { el.innerHTML = `<div class="empty">Staffing view failed: ${esc(e.message)}</div>`; } }
+  else el.innerHTML = `<div class="empty">Staffing view didn't load.</div>`;
+}
+window.addEventListener("leadmi-data", () => { if (currentTab === "staffing") renderStaffingTab(); });
+
+/* ============================================================
+   SEARCH
+   ============================================================ */
+window.onSearch = function (v) {
+  searchQ = (v || "").trim().toLowerCase();
+  $("qClr").style.display = searchQ ? "flex" : "none";
+  renderSearch();
+};
+window.clearSearch = function () { $("q").value = ""; searchQ = ""; $("qClr").style.display = "none"; renderSearch(); };
+function renderSearch() {
+  const box = $("results");
+  if (!searchQ || !tree) { box.style.display = "none"; $("tree").style.display = ""; return; }
+  const q = searchQ, hit = s => String(s || "").toLowerCase().includes(q);
+  const people = Object.values(employees).filter(e => e.status !== "T" && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
+  const nodes = [];
+  const walk = (n, path) => {
+    if (n.kind !== "vp" && (hit(n.name) || hit(n.fullName) || hit(n.email) || hit(n.address) || (n.managers || []).some(m => hit(m.name)))) nodes.push({ n, path });
+    const p2 = Object.assign({}, path); if (n.kind === "do" || n.kind === "un") p2.do = n.id; if (n.kind === "dm") p2.dm = n.id;
+    (n.children || []).forEach(c => walk(c, p2)); (n.stores || []).forEach(c => walk(c, p2)); (n.directStores || []).forEach(c => walk(c, p2));
+  };
+  walk(tree.vp, {}); walk(tree.unassigned, {});
+  let h = "";
+  if (nodes.length) { h += `<div class="rh">Hierarchy</div>`; nodes.slice(0, 20).forEach(({ n, path }) => {
+    const a = aggregate(subtreeEmployees(n));
+    h += `<div class="res" onclick="jumpTo(${JSON.stringify(Object.assign({}, path, n.kind === "store" ? { store: n.id } : n.kind === "dm" ? { dm: n.id } : { do: n.id })).replace(/"/g, "&quot;")})"><span class="kind ${n.kind}">${n.kind === "un" ? "?" : n.kind}</span><div class="grow"><div class="t">${esc(n.name)}</div><div class="d">${esc(n.kind === "store" ? n.address : n.email || "")}</div></div>${meterHtml(a)}</div>`; }); }
+  if (people.length) { h += `<div class="rh">People (${people.length}${people.length === 40 ? "+" : ""})</div>`; people.forEach(e => {
+    const ev = evalEmp(e); const st = resolveStore(e);
+    h += `<div class="res" onclick="jumpToEmp('${esc(e.id)}')"><div class="grow"><div class="t">${esc(e.name)} <span class="sub">${esc(e.eeCode || "")}</span></div><div class="d">${esc(posLabel(e.pos))}${e.train ? " (training)" : ""} · ${esc(st ? st.name : e.storeDesc || "no store")}</div></div><div class="certs">${ev.required ? `<span class="pill ${ev.compliant ? "ok" : "bad"}">${ev.counts.ok}/${ev.required} certs</span>` : '<span class="pill na">none required</span>'}</div></div>`; }); }
+  if (!h) h = `<div class="empty">No matches for "${esc($("q").value)}".</div>`;
+  box.innerHTML = h; box.style.display = "block"; $("tree").style.display = "none";
+}
+window.jumpTo = function (path) { clearSearch(); setFocus(path.store || path.dm || path.do || tree.vp.id); };
+window.jumpToEmp = function (id) {
+  const e = employees[id]; clearSearch();
+  const st = e && resolveStore(e);
+  focusId = st ? st.id : "orphans";
+  selectedId = id; selectedVirtualNode = null; render();
+  setTimeout(() => { const el = document.querySelector(".leaf.sel"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60);
+};
+
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+window.openSettings = function () {
+  if (!unlocked) { openPw(); return; }
+  $("certRows").innerHTML = "";
+  Object.keys(config.certs).forEach(k => addCertRow(k, config.certs[k]));
+  renderReqGrid();
+  $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
+  $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || "";
+  renderAliasRows();
+  $("setErr").textContent = "";
+  $("setModal").classList.add("active");
+};
+function renderAliasRows() {
+  const box = $("aliasRows"); box.innerHTML = "";
+  const saved = config.storeAliases || {};
+  const seen = new Set();
+  Object.keys(saved).forEach(k => { addAliasRow(k, saved[k], "saved"); seen.add(k); });
+  // auto name matches (confirmable) and unmatched payroll stores (need a pick)
+  const byNum = {};
+  Object.values(employees).filter(e => e.status !== "T" && e.storeNum).forEach(e => { const n = digits(e.storeNum); if (!storeIndex[n] && !seen.has(n)) byNum[n] = byNum[n] || { desc: e.storeDesc || "", n: 0, hit: resolveStore(e) }; if (byNum[n]) byNum[n].n++; });
+  Object.keys(byNum).sort().forEach(n => addAliasRow(n, byNum[n].hit ? byNum[n].hit.num : "", byNum[n].hit ? "auto" : "none", byNum[n].desc + " · " + byNum[n].n + " people"));
+}
+window.addAliasRow = function (payroll, fm, kind, hint) {
+  const d = document.createElement("div"); d.className = "cert-row"; d.style.gridTemplateColumns = "150px 1fr 36px";
+  const opts = `<option value="">— not a restaurant / skip —</option>` + Object.values(storeIndex).sort((a, b) => a.name.localeCompare(b.name)).map(st => `<option value="${st.num}" ${st.num === digits(fm || "") ? "selected" : ""}>${esc(st.name)}</option>`).join("");
+  d.innerHTML = `<div><input class="al-pay" placeholder="Payroll #" value="${esc(payroll || "")}" style="width:100%"><div class="sub" style="font-size:.66rem;">${esc(hint || "")}${kind === "auto" ? ' <span class="pill info">auto-matched by name — save to confirm</span>' : kind === "none" ? ' <span class="pill warn">unmatched</span>' : ""}</div></div><select class="al-fm">${opts}</select><button class="x" title="Remove" onclick="this.parentNode.remove()">×</button>`;
+  $("aliasRows").appendChild(d);
+};
+function readAliasRows() { const o = {}; document.querySelectorAll("#aliasRows .cert-row").forEach(r => { const p = digits(r.querySelector(".al-pay").value), f = r.querySelector(".al-fm").value; if (p && f) o[p] = f; }); return o; }
+window.addCertRow = function (key, c) {
+  const k = key || ("cert_" + Date.now().toString(36));
+  const d = document.createElement("div"); d.className = "cert-row"; d.dataset.key = k;
+  d.innerHTML = `<input class="ck-label" placeholder="Certificate name" value="${esc(c ? c.label : "")}" oninput="renderReqGrid()"><input class="ck-months" type="number" min="0" placeholder="valid (mo)" value="${c && c.months ? c.months : ""}"><button class="x" title="Remove" onclick="this.parentNode.remove(); renderReqGrid()">×</button>`;
+  $("certRows").appendChild(d);
+  if (!key) { d.querySelector(".ck-label").focus(); renderReqGrid(); }
+};
+function readCertRows() { const o = {}; document.querySelectorAll("#certRows .cert-row").forEach(r => { const l = r.querySelector(".ck-label").value.trim(); if (!l) return; const m = Number(r.querySelector(".ck-months").value) || 0; o[r.dataset.key] = { label: l, months: m }; }); return o; }
+let reqDraft = null;
+window.renderReqGrid = function () {
+  if (!reqDraft) reqDraft = JSON.parse(JSON.stringify({ r: config.requirements || {}, t: config.trainingRequirements || {} }));
+  // capture current ticks before re-render
+  document.querySelectorAll("#reqGrid input[type=checkbox]").forEach(cb => { const { pos, cert, kind } = cb.dataset; const bag = kind === "t" ? reqDraft.t : reqDraft.r; const arr = (bag[pos] = bag[pos] || []).filter(x => x !== cert); if (cb.checked) arr.push(cert); bag[pos] = arr; });
+  const certs = readCertRows(); const keys = Object.keys(certs);
+  let h = `<div class="req-grid" style="--n:${keys.length}"><div class="h"></div>${keys.map(k => `<div class="h">${esc(certs[k].label)}</div>`).join("")}`;
+  POSITIONS.forEach(p => {
+    h += `<div class="n">${esc(p.label)}</div>${keys.map(k => `<div class="c"><input type="checkbox" data-pos="${p.key}" data-cert="${k}" data-kind="r" ${(reqDraft.r[p.key] || []).includes(k) ? "checked" : ""}></div>`).join("")}`;
+    h += `<div class="n" style="color:var(--muted);font-weight:500;padding-left:18px;">↳ ${esc(p.label)} trainee</div>${keys.map(k => `<div class="c"><input type="checkbox" data-pos="${p.key}" data-cert="${k}" data-kind="t" ${(reqDraft.t[p.key] || []).includes(k) ? "checked" : ""}></div>`).join("")}`;
+  });
+  $("reqGrid").innerHTML = h + `</div><p style="font-size:.7rem;color:var(--muted);margin-top:6px;">A trainee row with nothing ticked means trainees follow the main row.</p>`;
+};
+window.saveSettings = async function () {
+  renderReqGrid();   // flush ticks into reqDraft
+  const certs = readCertRows();
+  const clean = bag => { const o = {}; Object.keys(bag).forEach(p => { const a = (bag[p] || []).filter(k => certs[k]); if (a.length) o[p] = a; }); return o; };
+  const next = { certs, requirements: clean(reqDraft.r), trainingRequirements: clean(reqDraft.t),
+                 warnDays: Number($("sWarnDays").value) || 30, greenPct: Number($("sGreen").value) || 90, amberPct: Number($("sAmber").value) || 70,
+                 storeAliases: readAliasRows(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
+  try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
+  catch (e) { $("setErr").textContent = "Couldn't save: " + e.message; }
+};
+
+/* ============================================================
+   ACCESS
+   ============================================================ */
+window.closeModal = id => { $(id).classList.remove("active"); if (id === "setModal") reqDraft = null; };
+function openPw() { $("pwInput").value = ""; $("pwErr").textContent = ""; $("pwModal").classList.add("active"); setTimeout(() => $("pwInput").focus(), 80); }
+window.toggleLock = function () { if (unlocked) setLock(true); else openPw(); };
+window.confirmUnlock = function () {
+  if ($("pwInput").value.trim() !== config.editPassword) { $("pwErr").textContent = "Incorrect password."; return; }
+  const who = prompt("Your name (recorded on uploads):", sessionName() === "editor" ? "" : sessionName());
+  if (who) try { localStorage.setItem("leadmi_editor", who.trim()); } catch (e) {}
+  setLock(false); closeModal("pwModal");
+};
+function setLock(locked) {
+  unlocked = !locked; document.body.classList.toggle("unlocked", unlocked);
+  const b = $("lockBtn"); b.textContent = unlocked ? "🔓 Editing" : "🔒 Locked"; b.classList.toggle("unlocked", unlocked);
+  render();
+}
+/* ---- Employee self-service ---- */
+let gMode = "emp";
+window.gateMode = function (m) {
+  gMode = m;
+  $("gateEmp").style.display = m === "emp" ? "" : "none"; $("gateMgr").style.display = m === "mgr" ? "" : "none";
+  $("gtEmp").classList.toggle("on", m === "emp"); $("gtMgr").classList.toggle("on", m === "mgr");
+  setTimeout(() => (m === "emp" ? $("gLast") : $("gateInput")).focus(), 60);
+};
+function fillGateStores() {
+  const sel = $("gStore"); if (!sel || !tree) return;
+  const cur = sel.value;
+  const stores = Object.values(storeIndex).sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML = `<option value="">Choose your store…</option>` + stores.map(st => `<option value="${st.num}">${esc(st.name)}</option>`).join("");
+  if (cur) sel.value = cur;
+}
+let selfId = null;
+window.submitSelf = function () {
+  const last = normName($("gLast").value), code = $("gCode").value.trim().toUpperCase(), storeNum = $("gStore").value;
+  const err = $("gateErrEmp"); err.textContent = "";
+  if (!last || !code || !storeNum) { err.textContent = "Enter your last name, your Paycom code, and pick your store."; return; }
+  if (!Object.keys(employees).length) { err.textContent = "Still loading the roster — try again in a moment."; return; }
+  const e = employees["ee_" + code] || Object.values(employees).find(x => (x.eeCode || "").toUpperCase() === code);
+  if (!e || e.status === "T") { err.textContent = "No active employee with that code. Check the code on your Paycom profile."; return; }
+  const empLast = normName(e.name).split(" ").pop();
+  const rawLast = String(e.name).includes(",") ? normName(String(e.name).split(",")[0]) : empLast;
+  if (last !== empLast && last !== rawLast && !normName(e.name).includes(last)) { err.textContent = "That last name doesn't match this code."; return; }
+  const st = resolveStore(e);
+  if (!st || st.num !== storeNum) { err.textContent = "That's not the store we have you at. Pick the store on your Paycom profile, or ask your GM."; return; }
+  selfId = e.id;
+  try { sessionStorage.setItem("leadmiSelf", e.id); } catch (x) {}
+  $("gate").classList.add("hidden"); renderSelf();
+};
+window.exitSelf = function () { selfId = null; try { sessionStorage.removeItem("leadmiSelf"); } catch (x) {} $("selfView").style.display = "none"; $("gate").classList.remove("hidden"); gateMode("emp"); };
+function renderSelf() {
+  const box = $("selfView");
+  if (!selfId) { box.style.display = "none"; return; }
+  const e = employees[selfId]; if (!e) { box.style.display = "none"; return; }
+  const ev = evalEmp(e), st = resolveStore(e);
+  const pct = ev.required ? Math.round(ev.counts.ok / ev.required * 100) : null;
+  const t = ev.required ? (ev.compliant ? (ev.counts.expiring ? "warn" : "ok") : "bad") : "na";
+  const headline = !ev.required ? "No certificates are required for your position." : ev.compliant && !ev.counts.expiring ? "You're all set." : ev.compliant ? "Current, but something expires soon." : "Action needed — see below.";
+  const card = (label, status, c) => {
+    const cls = status === "ok" ? "ok" : status === "expiring" ? "warn" : "bad";
+    const txt = status === "ok" ? "Current" + (c && c.expiresAt ? " · expires " + fmtDate(c.expiresAt) : "")
+              : status === "expiring" ? "Expires " + fmtDate(c.expiresAt) + " (" + daysUntil(c.expiresAt) + " days) — renew soon"
+              : status === "expired" ? "Expired " + fmtDate(c.expiresAt) + " — renew and give the certificate to your GM"
+              : "Not on file — give your certificate to your GM";
+    return `<div class="cert ${cls}"><div><div class="cn">${esc(label)}</div><div class="cs">${esc(txt)}</div></div><div class="acts">${c && c.fileUrl ? `<a class="btn xs" href="${esc(c.fileUrl)}" target="_blank" rel="noopener">View</a>` : ""}</div></div>`;
+  };
+  const other = Object.keys(e.certs || {}).filter(k => !ev.items.some(i => i.key === k) && (e.certs[k] || {}).fileUrl);
+  box.innerHTML = `<div class="top"><h1>DPM LeadMi</h1><div class="who">${esc(e.name)}</div><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""} · ${esc(st ? st.name : e.storeDesc || "")}</div></div>
+    <div class="body">
+      <div class="big"><div class="n c-${t}">${pct == null ? "—" : pct + "%"}</div><div class="t">${esc(headline)}</div>${ev.required ? `<div class="t">${ev.counts.ok} of ${ev.required} required certificates current</div>` : ""}</div>
+      <div class="sect">Required for ${esc(posLabel(e.pos))}s</div>
+      ${ev.items.map(i => card(i.label, i.status, i.cert)).join("") || `<div class="empty">Nothing required.</div>`}
+      ${other.length ? `<div class="sect">Other certificates on file</div>` + other.map(k => card((config.certs[k] || {}).label || k, certStatus(e.certs[k]), e.certs[k])).join("") : ""}
+      <p style="font-size:.74rem;color:var(--muted);margin-top:14px;">Something wrong? Ask your General Manager — they can update your certificates in LeadMi.</p>
+      <button class="btn out" onclick="exitSelf()">Sign out</button>
+    </div>`;
+  box.style.display = "block";
+}
+
+window.signOut = function () {
+  try { sessionStorage.removeItem("leadmiViewOk"); sessionStorage.removeItem("leadmiSelf"); } catch (e) {}
+  if (unlocked) setLock(true);
+  selectedId = null; selfId = null; focusId = null; clearSearch();
+  $("selfView").style.display = "none";
+  document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active"));
+  $("gateInput").value = ""; $("gateErr").textContent = "";
+  $("gate").classList.remove("hidden"); gateMode("mgr");
+  render();
+};
+window.submitGate = function () {
+  const v = $("gateInput").value.trim();
+  if (v !== config.viewCode) { $("gateErr").textContent = "Incorrect access code. Contact IT Support for access."; $("gateInput").value = ""; return; }
+  try { sessionStorage.setItem("leadmiViewOk", "1"); } catch (e) {}
+  $("gate").classList.add("hidden");
+};
+
+/* ============================================================
+   STARTUP
+   ============================================================ */
+/* ============================================================
+   SYNC FROM FINDMI
+   A snapshot of the hierarchy is kept in config/findmi_snapshot. Syncing re-reads FindMi,
+   shows hierarchy changes vs. the snapshot, and proposes roster updates. Certificates are
+   never touched: they live on the person's record, so a move only changes storeNum and a
+   promotion only changes pos (the new position's requirements apply automatically).
+   ============================================================ */
+let fmSnapshot = null;          // last saved snapshot
+let syncPlan = null;
+function snapshotFromFindMi() {
+  const d = findmi || {}, dirs = d.directors || {}, coaches = d.areaCoaches || {};
+  const snap = { at: Date.now(), stores: {}, dms: {}, dos: {}, vp: tree ? tree.vp.name : "" };
+  Object.values(storeIndex).forEach(n => {
+    const gm = (n.managers || []).find(m => /^gm$/i.test(m.title || "")), agm = (n.managers || []).find(m => /^agm$/i.test(m.title || ""));
+    snap.stores[n.num] = { name: n.name, dm: n.dmIds.map(id => coaches[id] ? coaches[id].name : id).sort(), do: dirs[n.doId] ? dirs[n.doId].name : (n.dmIds.length && coaches[n.dmIds[0]] && dirs[coaches[n.dmIds[0]].assignedDirectorId] ? dirs[coaches[n.dmIds[0]].assignedDirectorId].name : ""), gm: gm ? personName(gm.name) : "", agm: agm ? personName(agm.name) : "" };
+  });
+  Object.values(coaches).forEach(c => snap.dms[c.id] = { name: c.name, do: dirs[c.assignedDirectorId] ? dirs[c.assignedDirectorId].name : "" });
+  Object.values(dirs).forEach(x => snap.dos[x.id] = { name: x.name });
+  return snap;
+}
+function diffSnapshots(prev, cur) {
+  const out = [];
+  if (!prev) return out;
+  const P = prev.stores || {}, C = cur.stores || {};
+  Object.keys(C).forEach(num => {
+    const a = P[num], b = C[num];
+    if (!a) { out.push({ tag: "add", text: `New store: ${b.name}` + (b.dm.length ? ` under ${b.dm.join(", ")}` : "") }); return; }
+    if (a.dm.join("|") !== b.dm.join("|")) out.push({ tag: "chg", text: `${b.name}: DM ${a.dm.join(", ") || "—"} → ${b.dm.join(", ") || "—"}` });
+    if (a.do !== b.do) out.push({ tag: "chg", text: `${b.name}: Director ${a.do || "—"} → ${b.do || "—"}` });
+    if (a.gm !== b.gm) out.push({ tag: "chg", text: `${b.name}: GM ${a.gm || "—"} → ${b.gm || "—"}` });
+    if (a.agm !== b.agm) out.push({ tag: "chg", text: `${b.name}: AGM ${a.agm || "—"} → ${b.agm || "—"}` });
+    if (a.name !== b.name) out.push({ tag: "chg", text: `Store renamed: ${a.name} → ${b.name}` });
+  });
+  Object.keys(P).forEach(num => { if (!C[num]) out.push({ tag: "rem", text: `Store removed from FindMi: ${P[num].name}` }); });
+  const PD = prev.dms || {}, CD = cur.dms || {};
+  Object.keys(CD).forEach(id => { if (!PD[id]) out.push({ tag: "add", text: `New DM: ${CD[id].name}` + (CD[id].do ? ` (under ${CD[id].do})` : "") }); else if (PD[id].do !== CD[id].do) out.push({ tag: "chg", text: `DM ${CD[id].name}: Director ${PD[id].do || "—"} → ${CD[id].do || "—"}` }); else if (PD[id].name !== CD[id].name) out.push({ tag: "chg", text: `DM renamed: ${PD[id].name} → ${CD[id].name}` }); });
+  Object.keys(PD).forEach(id => { if (!CD[id]) out.push({ tag: "rem", text: `DM removed: ${PD[id].name}` }); });
+  const PO = prev.dos || {}, CO = cur.dos || {};
+  Object.keys(CO).forEach(id => { if (!PO[id]) out.push({ tag: "add", text: `New Director: ${CO[id].name}` }); });
+  Object.keys(PO).forEach(id => { if (!CO[id]) out.push({ tag: "rem", text: `Director removed: ${PO[id].name}` }); });
+  if (prev.vp && cur.vp && prev.vp !== cur.vp) out.push({ tag: "chg", text: `VP: ${prev.vp} → ${cur.vp}` });
+  return out;
+}
+function rankOf(p) { return POS[p] ? POS[p].rank : 9; }
+function planRosterSync() {
+  const acts = [], claimed = new Set();
+  const active = Object.values(employees).filter(e => e.status !== "T");
+  const findByName = (name, posHint) => { const hits = active.filter(e => samePerson(e.name, name)); if (hits.length <= 1) return hits[0]; return hits.find(e => e.pos === posHint) || hits.find(e => /^(GM|AGM)$/.test(e.pos)) || hits[0]; };
+  // 1) GM / AGM per store, per FindMi
+  Object.values(storeIndex).sort((a, b) => a.name.localeCompare(b.name)).forEach(node => {
+    (node.managers || []).forEach(m => {
+      const title = String(m.title || "").toUpperCase(); if (!/^(GM|AGM)$/.test(title) || !(m.name || "").trim()) return;
+      const rec = findByName(m.name, title);
+      if (!rec) { acts.push({ type: "missing", name: personName(m.name), pos: title, store: node, phone: m.phone || "" }); return; }
+      if (claimed.has(rec.id)) { acts.push({ type: "info", text: `${rec.name} is also listed as ${title} at ${node.name} — kept at the first store found.` }); return; }
+      claimed.add(rec.id);
+      const cur = resolveStore(rec);
+      const data = {};
+      if (!cur || cur.num !== node.num) { data.storeNum = node.num; data.storeDesc = node.fullName; acts.push({ type: "move", id: rec.id, name: rec.name, pos: title, from: cur ? cur.name : (rec.storeDesc || "no store"), to: node.name, data: { storeNum: node.num, storeDesc: node.fullName }, certs: Object.keys(rec.certs || {}).filter(k => (rec.certs[k] || {}).fileUrl).length }); }
+      if (rec.pos !== title) { const up = rankOf(title) < rankOf(rec.pos); acts.push({ type: up ? "promote" : "demote", id: rec.id, name: rec.name, from: rec.pos, to: title, store: node.name, data: { pos: title, train: false }, certs: Object.keys(rec.certs || {}).filter(k => (rec.certs[k] || {}).fileUrl).length, newReq: requiredCerts({ pos: title }).filter(k => !((rec.certs || {})[k] || {}).fileUrl).map(k => (config.certs[k] || {}).label || k) }); }
+    });
+  });
+  // 2) VP / DO / DM cert records (fm_<id>) whose FindMi node vanished: migrate to the same person's new node, else flag
+  // every person FindMi knows above store level, whether or not they currently have BK stores
+  const d = findmi || {}, personNodes = [];
+  Object.values(d.vps || {}).forEach(x => personNodes.push({ id: "fm_" + x.id, name: x.name, pos: (tree && tree.vp.id === "fm_" + x.id) ? "VP" : "", email: x.email, phone: x.phone }));
+  Object.values(d.directors || {}).forEach(x => personNodes.push({ id: "fm_" + x.id, name: x.name, pos: "DO", email: x.email, phone: x.phone }));
+  Object.values(d.areaCoaches || {}).forEach(x => personNodes.push({ id: "fm_" + x.id, name: x.name, pos: "DM", email: x.email, phone: x.phone }));
+  const byId = {}; personNodes.forEach(n => byId[n.id] = n);
+  Object.values(employees).filter(e => e.id.startsWith("fm_")).forEach(e => {
+    if (byId[e.id]) { const n = byId[e.id]; if (n.pos && n.pos !== e.pos) acts.push({ type: rankOf(n.pos) < rankOf(e.pos) ? "promote" : "demote", id: e.id, name: e.name, from: e.pos, to: n.pos, data: { pos: n.pos }, certs: Object.keys(e.certs || {}).filter(k => (e.certs[k] || {}).fileUrl).length, newReq: requiredCerts({ pos: n.pos }).filter(k => !((e.certs || {})[k] || {}).fileUrl).map(k => (config.certs[k] || {}).label || k) }); return; }
+    const certs = Object.keys(e.certs || {}).filter(k => (e.certs[k] || {}).fileUrl).length;
+    const dest = personNodes.find(n => n.pos && samePerson(n.name, e.name) && !employees[n.id]);
+    if (dest) acts.push({ type: "migrate", id: e.id, toId: dest.id, name: e.name, from: e.pos, to: dest.pos, certs, data: { pos: dest.pos, name: dest.name, email: dest.email || e.email || "", phone: dest.phone || e.phone || "" } });
+    else acts.push({ type: "gone", id: e.id, name: e.name, pos: e.pos, certs });
+  });
+  return acts;
+}
+window.syncFindMi = async function () {
+  $("syncBody").innerHTML = `<div class="empty">Reading FindMi…</div>`; $("syncApply").disabled = true; $("syncMeta").textContent = ""; $("syncModal").classList.add("active");
+  try {
+    const r = await fetch(FINDMI_URL + "?_=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status);
+    findmi = await r.json(); buildTree(); autoAlias = {}; fillGateStores(); render();
+  } catch (e) { $("syncBody").innerHTML = `<div class="err" style="padding:10px;">Couldn't reach FindMi: ${esc(e.message)}</div>`; return; }
+  if (fmSnapshot === null) { try { const snap = await new Promise((res, rej) => { const un = FS.onSnapshot(FS.doc(FS.db, "config", "findmi_snapshot"), s => { un(); res(s); }, rej); }); fmSnapshot = snap.exists() ? snap.data() : false; } catch (e) { fmSnapshot = false; } }
+  const cur = snapshotFromFindMi();
+  const hier = diffSnapshots(fmSnapshot || null, cur);
+  const acts = planRosterSync();
+  syncPlan = { cur, hier, acts };
+  renderSyncPlan();
+};
+function renderSyncPlan() {
+  const { cur, hier, acts } = syncPlan;
+  const tagTxt = { move: "Moved", promote: "Promoted", demote: "Position change", missing: "Not on roster", migrate: "New FindMi record", gone: "No longer in FindMi", add: "New", rem: "Removed", chg: "Changed" };
+  let h = "";
+  h += `<div class="sync-sect"><h4>Hierarchy changes since last sync <span class="n">${hier.length}</span></h4>`;
+  if (!fmSnapshot) h += `<div class="sy info"><div class="d">First sync — no previous snapshot to compare against. The current FindMi hierarchy will be saved as the baseline; next time you'll see what changed.</div></div>`;
+  else if (!hier.length) h += `<div class="sy info"><div class="d">No hierarchy changes (stores, DMs, Directors, GMs/AGMs all match the last sync on ${new Date(fmSnapshot.at).toLocaleString()}).</div></div>`;
+  hier.forEach(x => h += `<div class="sy info"><div><span class="tag ${x.tag}">${tagTxt[x.tag]}</span>${esc(x.text)}</div></div>`);
+  h += `</div>`;
+  const actionable = acts.filter(a => a.type !== "info" && a.type !== "gone");
+  h += `<div class="sync-sect"><h4>Roster updates to apply <span class="n">${actionable.length}</span></h4>`;
+  if (!actionable.length) h += `<div class="sync-ok">✓ Every GM/AGM in FindMi is already on the roster at the right store with the right position.</div>`;
+  acts.forEach((a, i) => {
+    const cb = (a.type === "info" || a.type === "gone") ? "" : `<input type="checkbox" data-i="${i}" ${a.type === "missing" ? "" : "checked"} onchange="syncCount()">`;
+    let t = "", d = "";
+    if (a.type === "move") { t = `${esc(a.name)} — ${esc(a.from)} → <b>${esc(a.to)}</b>`; d = `${a.certs} certificate${a.certs === 1 ? "" : "s"} on file move with them (certs belong to the person, not the store).`; }
+    else if (a.type === "promote" || a.type === "demote") { t = `${esc(a.name)} — ${esc(posLabel(a.from))} → <b>${esc(posLabel(a.to))}</b>${a.store ? " at " + esc(a.store) : ""}`; d = `Keeps all ${a.certs} existing certificate${a.certs === 1 ? "" : "s"}.` + (a.newReq && a.newReq.length ? ` Now also needs: <b>${esc(a.newReq.join(", "))}</b>.` : " All requirements for the new position are already on file."); }
+    else if (a.type === "missing") { t = `${esc(a.name)} — ${esc(a.pos)} at ${esc(a.store.name)} per FindMi, but not on the roster`; d = `Tick to create a roster record now (certs can be uploaded right away). When the HR sheet is imported later, the EE code row with the same name is linked to this record so nothing is duplicated or lost.`; }
+    else if (a.type === "migrate") { t = `${esc(a.name)} — ${esc(posLabel(a.from))} → <b>${esc(posLabel(a.to))}</b> (new FindMi record)`; d = `Their ${a.certs} certificate${a.certs === 1 ? "" : "s"} move to the new record.`; }
+    else if (a.type === "gone") { t = `${esc(a.name)} (${esc(posLabel(a.pos))}) is no longer in FindMi`; d = `Record and ${a.certs} certificate${a.certs === 1 ? "" : "s"} are kept; nothing changes. Delete or terminate them manually if they left.`; }
+    else { t = esc(a.text); }
+    h += `<div class="sy ${cb ? "" : "info"}">${cb}<div><div class="t"><span class="tag ${a.type}">${tagTxt[a.type] || "Note"}</span>${t}</div>${d ? `<div class="d">${d}</div>` : ""}</div></div>`;
+  });
+  h += `</div>`;
+  if (!unlocked) h += `<p class="err" style="margin-top:10px;">Editing is locked — unlock to apply roster updates. (The snapshot still saves.)</p>`;
+  $("syncBody").innerHTML = h;
+  $("syncMeta").textContent = `${Object.keys(cur.stores).length} restaurants · ${Object.keys(cur.dms).length} DMs · ${Object.keys(cur.dos).length} Directors in FindMi`;
+  syncCount();
+}
+window.syncCount = function () { const n = document.querySelectorAll("#syncBody input:checked").length; $("syncApply").textContent = n ? `Apply ${n} update${n === 1 ? "" : "s"} & save snapshot` : "Save snapshot"; $("syncApply").disabled = false; };
+window.applySync = async function () {
+  if (!syncPlan) return;
+  const picked = [...document.querySelectorAll("#syncBody input:checked")].map(cb => syncPlan.acts[Number(cb.dataset.i)]);
+  if (picked.length && !unlocked) { openPw(); return; }
+  $("syncApply").disabled = true; $("syncApply").textContent = "Writing…";
+  try {
+    const b = FS.writeBatch(FS.db); const now = Date.now(); const who = sessionName(); const log = [];
+    picked.forEach(a => {
+      if (a.type === "move" || a.type === "promote" || a.type === "demote") { b.set(FS.doc(FS.db, "employees", a.id), Object.assign({}, a.data, { updatedAt: now, syncedAt: now, syncedBy: who }), { merge: true }); log.push((a.type === "move" ? "Moved " : a.type === "promote" ? "Promoted " : "Changed ") + a.name + ": " + (a.from === undefined ? "" : (a.type === "move" ? a.from : posLabel(a.from)) + " → ") + (a.type === "move" ? a.to : posLabel(a.to))); }
+      else if (a.type === "missing") { const id = "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); b.set(FS.doc(FS.db, "employees", id), { name: a.name, pos: a.pos, train: false, storeNum: a.store.num, storeDesc: a.store.fullName, phone: fmtPhone(a.phone), status: "A", source: "findmi", createdAt: now, updatedAt: now, syncedBy: who, certs: {} }); log.push("Added " + a.name + " (" + a.pos + " at " + a.store.name + ")"); }
+      else if (a.type === "migrate") { const old = employees[a.id]; const d = Object.assign({}, old, a.data, { updatedAt: now, syncedAt: now, migratedFrom: a.id }); delete d.id; b.set(FS.doc(FS.db, "employees", a.toId), d); b.delete(FS.doc(FS.db, "employees", a.id)); log.push("Migrated " + a.name + " → " + posLabel(a.to)); }
+    });
+    const snap = Object.assign({}, syncPlan.cur, { syncedBy: who, applied: log, hierarchyChanges: syncPlan.hier.map(x => x.text) });
+    b.set(FS.doc(FS.db, "config", "findmi_snapshot"), snap);
+    await b.commit();
+    fmSnapshot = snap;
+    toast(picked.length ? picked.length + " roster update" + (picked.length === 1 ? "" : "s") + " applied" : "Snapshot saved");
+    closeModal("syncModal");
+  } catch (e) { alert("Sync failed: " + e.message); $("syncApply").disabled = false; syncCount(); }
+};
+
 async function loadFindMi() {
   const conn = $("conn");
   try {
     const r = await fetch(FINDMI_URL + "?_=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    LM.findmi = await r.json(); buildStores();
-    conn.classList.add("ok"); conn.lastChild.textContent = "FindMi live";
+    findmi = await r.json();
+    buildTree(); conn.classList.add("ok"); conn.lastChild.textContent = "FindMi + Firestore";
+    fillGateStores(); render(); renderSelf();
   } catch (e) {
-    conn.classList.remove("ok"); conn.lastChild.textContent = "FindMi unreachable";
-    console.warn("FindMi", e);
-  }
-  fillDmFilter(); render(); fire();
-}
-function fillDmFilter() {
-  const seen = {};
-  Object.values(LM.stores).forEach(s => { const k = s.dmId || s.dmName; if (!seen[k]) seen[k] = s.dmName; });
-  const opts = Object.entries(seen).sort((a, b) => a[1].localeCompare(b[1]));
-  $("fDm").innerHTML = `<option value="">All District Managers</option>` + opts.map(([k, n]) => `<option value="${esc(k)}"${ui.dm === k ? " selected" : ""}>${esc(n)}</option>`).join("");
-}
-
-/* ============================================================
-   STORAGE: IndexedDB (always) + Firestore (when configured)
-   ============================================================ */
-function idb() { return new Promise((res, rej) => { const o = indexedDB.open("leadmi", 1); o.onupgradeneeded = () => o.result.createObjectStore("kv"); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); }); }
-async function idbGet(k) { const db = await idb(); return new Promise((res, rej) => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function idbSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); }
-
-async function saveData() {
-  const blob = { payroll: LM.payroll, punches: LM.punches.map(({ otEst, ...p }) => p), importedAt: LM.importedAt, files: LM.files };
-  await idbSet("data", blob);
-  if (window.FS) {   // one doc per store keeps each well under Firestore's 1 MB limit
-    const nums = new Set([...LM.payroll.map(p => p.store), ...LM.punches.map(p => p.store)]);
-    let b = FS.writeBatch(FS.db), n = 0;
-    for (const num of nums) {
-      b.set(FS.doc(FS.db, "labor_stores", num), { payroll: LM.payroll.filter(p => p.store === num), punches: LM.punches.filter(p => p.store === num).map(({ otEst, acct, group, ...p }) => p), acct: empIdx[num] || "", importedAt: LM.importedAt });
-      if (++n % 20 === 0) { await b.commit(); b = FS.writeBatch(FS.db); }
-    }
-    b.set(FS.doc(FS.db, "config", "labor_meta"), { importedAt: LM.importedAt, files: LM.files, stores: [...nums] });
-    await b.commit();
+    conn.lastChild.textContent = "FindMi unreachable";
+    $("tree").innerHTML = `<div class="node"><div class="empty">Couldn't load the FindMi directory (${esc(e.message)}). <a href="#" onclick="location.reload();return false;">Reload</a></div></div>`;
   }
 }
-async function loadData() {
-  try {
-    if (window.FS) {
-      const meta = await FS.getDoc(FS.doc(FS.db, "config", "labor_meta"));
-      if (meta.exists()) {
-        const snap = await FS.getDocs(FS.collection(FS.db, "labor_stores"));
-        const pay = [], pun = [];
-        snap.forEach(d => { const x = d.data(); (x.payroll || []).forEach(p => pay.push(p)); (x.punches || []).forEach(p => pun.push(Object.assign({ acct: x.acct || "", group: x.acct || "" }, p))); });
-        Object.assign(LM, { payroll: pay, punches: pun, importedAt: meta.data().importedAt, files: meta.data().files || {} });
-        return afterData();
-      }
-    }
-    const blob = await idbGet("data");
-    if (blob) { Object.assign(LM, blob); }
-  } catch (e) { console.warn("load", e); }
-  afterData();
+function startFirestore() {
+  FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
+    if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
+    autoAlias = {}; render(); renderSelf();
+  }, e => console.warn("config", e));
+  FS.onSnapshot(FS.collection(FS.db, "employees"), snap => {
+    const next = {}; snap.forEach(d => next[d.id] = Object.assign({ id: d.id }, d.data()));
+    employees = next; autoAlias = {}; render(); renderSelf(); if (searchQ) renderSearch();
+  }, e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; });
 }
-function afterData() {
-  rebuildIndexes();
-  if (LM.range && (!ui.from || ui.from < LM.range.from || ui.to > LM.range.to)) { ui.from = LM.range.from; ui.to = LM.range.to; }
-  syncFilterInputs(); render(); fire();
-}
-function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); if (ui.tab === "staffing") renderStaffingTab(); }
-
-/* ============================================================
-   IMPORT
-   ============================================================ */
-let pending = {};
-function openImport() { pending = {}; $("impList").innerHTML = ""; $("impErr").textContent = ""; $("impApply").disabled = true; $("impInput").value = ""; $("impModal").classList.add("active"); }
-async function takeFiles(files) {
-  $("impErr").textContent = "";
-  for (const f of files) {
-    try {
-      const rows = parseCSV(await f.text());
-      const kind = detectKind(rows);
-      if (!kind) { $("impErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; continue; }
-      pending[kind] = { name: f.name, rows: kind === "payroll" ? normPayroll(rows) : normPunches(rows) };
-    } catch (e) { $("impErr").textContent += `${f.name}: ${e.message}. `; }
-  }
-  renderPending();
-}
-function renderPending() {
-  let h = "";
-  if (pending.payroll) { const r = pending.payroll.rows; h += `<div class="imp-file"><span class="k">Payroll</span><span>${esc(pending.payroll.name)} · ${nf0.format(r.length)} employees · ${new Set(r.map(x => x.store)).size} stores · ${h1(r.reduce((a, x) => a + x.total, 0))} hrs</span></div>`; }
-  if (pending.punches) { const r = pending.punches.rows; const ds = r.map(x => x.date).sort(); h += `<div class="imp-file"><span class="k">Time punches</span><span>${esc(pending.punches.name)} · ${nf0.format(r.length)} punches · ${new Set(r.map(x => x.store)).size} stores · ${ds.length ? dayLabel(ds[0], true) + " – " + dayLabel(ds[ds.length - 1], true) : ""}</span></div>`; }
-  if (h && !pending.punches && !LM.punches.length) h += `<div class="err">Hours by day come from the punch file, so add TimePunches.csv too.</div>`;
-  $("impList").innerHTML = h;
-  $("impApply").disabled = !(pending.payroll || pending.punches);
-}
-async function applyImport() {
-  $("impApply").disabled = true; $("impApply").textContent = "Saving…";
-  if (pending.payroll) { LM.payroll = pending.payroll.rows; LM.files.payroll = pending.payroll.name; }
-  if (pending.punches) { LM.punches = pending.punches.rows; LM.files.punches = pending.punches.name; ui.from = ""; ui.to = ""; }
-  LM.importedAt = Date.now();
-  rebuildIndexes();
-  try { await saveData(); toast("Imported and saved"); } catch (e) { toast("Imported, but saving failed: " + e.message); }
-  $("impApply").textContent = "Apply";
-  $("impModal").classList.remove("active");
-  afterData();
-}
-
-/* ============================================================
-   RENDER
-   ============================================================ */
-function syncFilterInputs() {
-  const r = LM.range; ["fFrom", "fTo"].forEach(id => { $(id).min = r ? r.from : ""; $(id).max = r ? r.to : ""; });
-  $("fFrom").value = ui.from; $("fTo").value = ui.to;
-}
-function otClass(p) { return p >= OT_BAD_PCT ? "bad" : p >= OT_WARN_PCT ? "warn" : "ok"; }
-
-function render() {
-  const body = $("laborBody");
-  if (!LM.punches.length) {
-    $("srcNote").textContent = "";
-    body.innerHTML = `<div class="card empty"><h3>No labor data yet</h3><p>Import <b>Payroll.csv</b> and <b>TimePunches.csv</b> to see hours, overtime, labor cost and headcount for every store.</p><p style="margin-top:12px;"><button class="btn primary" onclick="openImport()">Import CSVs</button></p></div>`;
-    return;
-  }
-  const { list, days } = compute();
-  const q = ui.q.toLowerCase();
-  const shown = list.filter(s => !q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q));
-  $("srcNote").innerHTML = usePayrollOT()
-    ? `Hours from time punches. Overtime from the payroll file. Cost = pay rate × regular hours + 1.5× on overtime. Salaried hours aren't costed.`
-    : `Partial date range: overtime is <b>estimated</b> from punches (hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week). Salaried hours aren't costed.`;
-
-  // totals
-  const T = { hours: 0, hourly: 0, ot: 0, cost: 0, unc: 0, hc: 0, roles: {} };
-  shown.forEach(s => { T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.unc += s.uncostedHours; T.hc += s.hc; ROLES.forEach(r => T.roles[r.key] = (T.roles[r.key] || 0) + (s.headcount[r.key] || 0)); });
-  const otp = pct(T.ot, T.hourly);
-  const nDays = Math.max(1, Math.round((new Date(ui.to) - new Date(ui.from)) / 864e5) + 1);
-  let h = `<div class="strip">
-    <div class="stat"><div class="l">Stores</div><div class="v">${shown.length}</div><div class="s">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)} · ${nDays} day${nDays === 1 ? "" : "s"}</div></div>
-    <div class="stat"><div class="l">Hours worked</div><div class="v">${nf0.format(T.hours)}</div><div class="s">${nf0.format(T.hours / nDays)} / day · ${nf0.format(T.unc)} salaried</div></div>
-    <div class="stat ${otp >= OT_BAD_PCT ? "bad" : otp >= OT_WARN_PCT ? "warn" : ""}"><div class="l">Overtime${usePayrollOT() ? "" : " (est.)"}</div><div class="v">${nf0.format(T.ot)} <span style="font-size:.9rem;">hrs</span></div><div class="s">${nf1.format(otp)}% of hourly hours</div></div>
-    <div class="stat"><div class="l">Est. labor cost</div><div class="v">${usd0.format(T.cost)}</div><div class="s">hourly staff · ${usd2.format(T.hourly ? T.cost / T.hourly : 0)} / hr avg</div></div>
-    <div class="stat"><div class="l">Headcount</div><div class="v">${nf0.format(T.hc)}</div><div class="s">${ROLES.map(r => `${T.roles[r.key] || 0} ${r.label.toLowerCase()}`).join(" · ")}</div></div>
-  </div>`;
-
-  h += `<div class="layout ${ui.sel ? "has-detail" : ""}"><div style="min-width:0;">`;
-  h += `<div class="card"><h2>Hours by day <span class="r">${legendHTML()}</span></h2>${dayChart(days, "chartAll")}</div>`;
-  h += `<div class="card"><h2>Stores by District Manager <span class="r">Click a store for its people and days</span></h2>${storeTable(shown, T)}</div>`;
-  h += `</div>`;
-  if (ui.sel) { const s = list.find(x => x.num === ui.sel); h += s ? detailHTML(s) : ""; }
-  h += `</div>`;
-  body.innerHTML = h;
-  wireChart("chartAll", days);
-  if (ui.sel) { const s = list.find(x => x.num === ui.sel); if (s) wireChart("chartStore", s.days); }
-}
-
-function legendHTML() { return `<span class="legend">${ROLES.map(r => `<span><i style="background:${r.color}"></i>${r.label}</span>`).join("")}</span>`; }
-
-/* stacked daily bars (SVG) with hover tooltip */
-function dayChart(days, id, W = 900) {
-  const keys = []; for (let d = new Date(ui.from + "T12:00:00"); d <= new Date(ui.to + "T12:00:00"); d.setDate(d.getDate() + 1)) keys.push(d.toISOString().slice(0, 10));
-  const tot = k => ROLES.reduce((a, r) => a + ((days[k] || {})[r.key] || 0), 0);
-  const max = Math.max(1, ...keys.map(tot));
-  const step = Math.pow(10, Math.floor(Math.log10(max))); const nice = [1, 2, 2.5, 5, 10].map(m => m * step).find(m => max / m <= 5) || step * 10;
-  const top = Math.ceil(max / nice) * nice;
-  const H = W < 600 ? 170 : 200, L = 44, B = 22, Tm = 8, pw = W - L - 6, ph = H - B - Tm;
-  const bw = pw / keys.length, barW = Math.max(3, Math.min(34, bw - 4));
-  let s = `<div class="chart-wrap" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours worked per day, stacked by role">`;
-  for (let v = 0; v <= top; v += nice) { const y = Tm + ph - (v / top) * ph; s += `<line class="grid" x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}"/><text class="ax" x="${L - 6}" y="${y + 3}" text-anchor="end">${nf0.format(v)}</text>`; }
-  const every = Math.ceil(keys.length / (W < 600 ? 7 : 16));
-  keys.forEach((k, i) => {
-    const x = L + i * bw + (bw - barW) / 2; let y = Tm + ph;
-    const segs = ROLES.map(r => ({ r, v: (days[k] || {})[r.key] || 0 })).filter(z => z.v > 0);
-    segs.forEach((z, j) => {
-      const hgt = (z.v / top) * ph; const gap = j < segs.length - 1 ? 0 : 0; y -= hgt;
-      const isTop = j === segs.length - 1; const g = segs.length > 1 && !isTop ? 2 : 0;
-      if (isTop) s += `<path d="${roundTop(x, y, barW, hgt, Math.min(4, barW / 2, hgt))}" fill="${z.r.color}"/>`;
-      else s += `<rect x="${x}" y="${y + g}" width="${barW}" height="${Math.max(0, hgt - g)}" fill="${z.r.color}"/>`;
-    });
-    if (i % every === 0) s += `<text class="ax" x="${x + barW / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(k)}</text>`;
-    s += `<rect class="hit" data-k="${k}" x="${L + i * bw}" y="${Tm}" width="${bw}" height="${ph}"/>`;
-  });
-  s += `</svg><div class="tip"></div></div>`;
-  return s;
-}
-function roundTop(x, y, w, h, r) { if (h <= 0) return ""; r = Math.max(0, r); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
-function wireChart(id, days) {
-  const wrap = $(id); if (!wrap) return; const tip = wrap.querySelector(".tip");
-  wrap.querySelectorAll(".hit").forEach(el => {
-    el.addEventListener("mousemove", ev => {
-      const k = el.dataset.k, d = days[k] || {}; const tot = ROLES.reduce((a, r) => a + (d[r.key] || 0), 0);
-      tip.innerHTML = `<b>${dayLabel(k, true)}</b> · ${h1(tot)} hrs` + ROLES.slice().reverse().filter(r => d[r.key]).map(r => `<div class="row"><i style="background:${r.color}"></i>${r.label}<span class="num">${h1(d[r.key])}</span></div>`).join("");
-      tip.style.display = "block";
-      const b = wrap.getBoundingClientRect(); let x = ev.clientX - b.left + 14; if (x + tip.offsetWidth > b.width) x = ev.clientX - b.left - tip.offsetWidth - 14;
-      tip.style.left = x + "px"; tip.style.top = Math.max(0, ev.clientY - b.top - 20) + "px";
-    });
-    el.addEventListener("mouseleave", () => tip.style.display = "none");
-  });
-}
-
-const COLS = [
-  { k: "name", l: "Store", cls: "l", v: s => s.info.name },
-  ...ROLES.map(r => ({ k: "hc_" + r.key, l: r.label, v: s => s.headcount[r.key] || 0, f: v => v || `<span class="muted">0</span>` })),
-  { k: "hc", l: "Headcount", v: s => s.hc, f: v => `<b>${v}</b>` },
-  { k: "hours", l: "Hours", v: s => s.hours, f: v => nf0.format(v) },
-  { k: "otHours", l: "OT hrs", v: s => s.otHours, f: v => h1(v) },
-  { k: "otPct", l: "OT %", v: s => s.otPct, f: v => `<span class="pill ${otClass(v)}">${nf1.format(v)}%</span>` },
-  { k: "cost", l: "Est. cost", v: s => s.cost, f: v => usd0.format(v) },
-  { k: "avgRate", l: "$ / hr", v: s => s.avgRate, f: v => usd2.format(v) },
-  { k: "perHead", l: "Hrs / head", v: s => s.hc ? s.hours / s.hc : 0, f: v => h1(v) }
-];
-function storeTable(list, T) {
-  const col = COLS.find(c => c.k === ui.sort);
-  const sorter = (a, b) => { if (!col) return a.num.localeCompare(b.num, undefined, { numeric: true }); const va = col.v(a), vb = col.v(b); return (typeof va === "string" ? va.localeCompare(vb) : va - vb) * ui.dir; };
-  const groups = {};
-  list.forEach(s => { const k = s.info.dmId || s.info.dmName; (groups[k] = groups[k] || { name: s.info.dmName, doName: s.info.doName, stores: [] }).stores.push(s); });
-  const unk = g => (g.stores[0].info.dmId ? 0 : 1);
-  const gl = Object.values(groups).sort((a, b) => unk(a) - unk(b) || a.name.localeCompare(b.name));
-  let h = `<div class="tbl-wrap"><table class="t"><thead><tr>${COLS.map(c => `<th class="${c.cls || ""} ${ui.sort === c.k ? "sorted" : ""}" data-sort="${c.k}">${c.k.startsWith("hc_") ? `<span class="roledot" style="background:${ROLE[c.k.slice(3)].color}"></span>` : ""}${c.l}${ui.sort === c.k ? (ui.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>`;
-  const row = s => `<tr class="st ${ui.sel === s.num ? "sel" : ""}" data-store="${esc(s.num)}">${COLS.map(c => c.k === "name" ? `<td class="l"><span class="sname">${esc(s.info.name.replace(/ · #\d+$/, ""))}</span><span class="snum">#${esc(s.num)}</span></td>` : `<td>${c.f(c.v(s))}</td>`).join("")}</tr>`;
-  const sub = (label, extra, arr) => {
-    const agg = { hc: 0, hours: 0, ot: 0, hourly: 0, cost: 0, roles: {} };
-    arr.forEach(s => { agg.hc += s.hc; agg.hours += s.hours; agg.ot += s.otHours; agg.hourly += s.hourlyHours; agg.cost += s.cost; ROLES.forEach(r => agg.roles[r.key] = (agg.roles[r.key] || 0) + (s.headcount[r.key] || 0)); });
-    const p = pct(agg.ot, agg.hourly);
-    return `<td class="l">${label}${extra ? ` <span class="sub">${extra}</span>` : ""}</td>${ROLES.map(r => `<td>${agg.roles[r.key]}</td>`).join("")}<td>${agg.hc}</td><td>${nf0.format(agg.hours)}</td><td>${h1(agg.ot)}</td><td><span class="pill ${otClass(p)}">${nf1.format(p)}%</span></td><td>${usd0.format(agg.cost)}</td><td>${usd2.format(agg.hourly ? agg.cost / agg.hourly : 0)}</td><td>${h1(agg.hc ? agg.hours / agg.hc : 0)}</td>`;
-  };
-  if (ui.sort === "dm") {
-    gl.forEach(g => { h += `<tr class="grp">${sub(esc(g.name), `${g.stores.length} store${g.stores.length === 1 ? "" : "s"}${g.doName ? " · Director " + esc(g.doName) : ""}`, g.stores)}</tr>`; g.stores.sort(sorter).forEach(s => h += row(s)); });
-  } else list.slice().sort(sorter).forEach(s => h += row(s));
-  if (list.length > 1) h += `<tr class="tot">${sub("All shown stores", "", list)}</tr>`;
-  h += `</tbody></table></div>`;
-  if (ui.sort !== "dm") h += `<p style="margin-top:8px;"><button class="btn xs" data-sort="dm">Group by District Manager again</button></p>`;
-  return h;
-}
-
-function detailHTML(s) {
-  const emps = Object.values(s.emps).sort((a, b) => ROLES.findIndex(r => r.key === a.role) - ROLES.findIndex(r => r.key === b.role) || b.hours - a.hours);
-  const lastWk = weekStart(ui.to);
-  let h = `<aside class="card detail"><div class="dh"><div><div class="ttl">${esc(s.info.name)}</div><div class="muted" style="font-size:.78rem;">District Manager: <b>${esc(s.info.dmName)}</b>${s.info.doName ? " · Director: " + esc(s.info.doName) : ""}</div></div><button class="x" id="closeDetail" aria-label="Close">×</button></div>`;
-  h += `<div class="mini"><div><div class="l">Hours</div><div class="v">${nf0.format(s.hours)}</div></div><div><div class="l">OT hrs</div><div class="v">${h1(s.otHours)}</div></div><div><div class="l">Est. cost</div><div class="v">${usd0.format(s.cost)}</div></div>
-    <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
-  h += `<div class="sect">Hours by day</div>${dayChart(s.days, "chartStore", 460)}`;
-  h += `<div class="sect">People (${emps.length}) <span style="text-transform:none;letter-spacing:0;font-weight:600;">· “This wk” = hours in the week of ${dayLabel(lastWk, true)}</span></div>`;
-  h += `<div class="tbl-wrap"><table class="t"><thead><tr><th class="l">Name</th><th>Rate</th><th>Hours</th><th>OT</th><th>This wk</th><th>Cost</th></tr></thead><tbody>`;
-  emps.forEach(e => {
-    const wk = e.weeks[lastWk] || 0;
-    h += `<tr><td class="l"><span class="roledot" style="background:${ROLE[e.role].color}" title="${esc(ROLE[e.role].label)}"></span>${esc(e.name)} <span class="snum">${esc(ROLE[e.role].label)}</span>${e.adj ? ` <span class="pill na" title="Punches with an adjustment (missed punch, admin edit)">${e.adj} fix${e.adj === 1 ? "" : "es"}</span>` : ""}</td>
-      <td>${e.salaried ? `<span class="muted">salary</span>` : usd2.format(e.rate)}</td><td>${h1(e.hours)}</td><td>${e.ot ? `<b>${h1(e.ot)}</b>` : `<span class="muted">–</span>`}</td>
-      <td>${wk > OT_THRESHOLD ? `<span class="pill bad">${h1(wk)}</span>` : wk >= OT_THRESHOLD - 4 ? `<span class="pill warn">${h1(wk)}</span>` : h1(wk)}</td><td>${e.salaried ? `<span class="muted">–</span>` : usd0.format(e.cost)}</td></tr>`;
-  });
-  h += `</tbody></table></div></aside>`;
-  return h;
-}
-
-/* Staffing tab: mounts the staffing view module (staffing.js) when present */
-function renderStaffingTab() {
-  const el = $("staffingView");
-  if (typeof window.renderStaffing === "function") { try { window.renderStaffing(el, window.LM); } catch (e) { el.innerHTML = `<div class="card err">Staffing view failed: ${esc(e.message)}</div>`; } }
-  else el.innerHTML = `<div class="card empty"><h3>Staffing view coming soon</h3><p>Targets by role for each store will show here.</p></div>`;
-}
-function setTab(t) {
-  ui.tab = t; document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  $("laborView").style.display = t === "labor" ? "" : "none"; $("staffingView").style.display = t === "staffing" ? "" : "none";
-  if (t === "staffing") renderStaffingTab();
-}
-
-/* ============================================================
-   EVENTS + INIT
-   ============================================================ */
-window.openImport = openImport;
 (function init() {
-  const gateOk = () => { try { sessionStorage.setItem("leadmiViewOk", "1"); } catch (e) {} $("gate").classList.add("hidden"); };
-  let ok = false; try { ok = sessionStorage.getItem("leadmiViewOk") === "1"; } catch (e) {}
-  if (ok) $("gate").classList.add("hidden"); else setTimeout(() => $("gateInput").focus(), 100);
-  const submitGate = () => { if ($("gateInput").value.trim() === VIEW_CODE) gateOk(); else $("gateErr").textContent = "That code didn't match."; };
-  $("gateBtn").addEventListener("click", submitGate);
-  $("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") submitGate(); });
-
-  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  $("btnImport").addEventListener("click", openImport);
-  document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => $(b.dataset.close).classList.remove("active")));
-  const dz = $("dropZone");
-  dz.addEventListener("click", () => $("impInput").click());
-  $("impInput").addEventListener("change", e => takeFiles([...e.target.files]));
-  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
-  dz.addEventListener("dragleave", () => dz.classList.remove("over"));
-  dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); takeFiles([...e.dataTransfer.files]); });
-  $("impApply").addEventListener("click", applyImport);
-
-  $("fFrom").addEventListener("change", e => { ui.from = e.target.value || (LM.range && LM.range.from) || ""; if (ui.to < ui.from) ui.to = ui.from; syncFilterInputs(); render(); });
-  $("fTo").addEventListener("change", e => { ui.to = e.target.value || (LM.range && LM.range.to) || ""; if (ui.from > ui.to) ui.from = ui.to; syncFilterInputs(); render(); });
-  $("fAll").addEventListener("click", () => { if (LM.range) { ui.from = LM.range.from; ui.to = LM.range.to; syncFilterInputs(); render(); } });
-  $("fDm").addEventListener("change", e => { ui.dm = e.target.value; render(); });
-  $("q").addEventListener("input", e => { ui.q = e.target.value.trim(); render(); });
-
-  $("laborBody").addEventListener("click", e => {
-    const th = e.target.closest("[data-sort]");
-    if (th) { const k = th.dataset.sort; if (ui.sort === k) ui.dir *= -1; else { ui.sort = k; ui.dir = (k === "name" || k === "dm") ? 1 : -1; } render(); return; }
-    if (e.target.closest("#closeDetail")) { ui.sel = null; render(); return; }
-    const tr = e.target.closest("tr.st");
-    if (tr) { ui.sel = ui.sel === tr.dataset.store ? null : tr.dataset.store; render(); }
-  });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); if (ui.sel) { ui.sel = null; render(); } } });
-
-  render();
+  let ok = false; try { ok = sessionStorage.getItem("leadmiViewOk") === "1"; selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
+  if (ok || selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gLast").focus(), 100);
+  document.body.classList.add("tab-people");
+  if (window.FS) startFirestore(); else window.addEventListener("firebase-ready", startFirestore, { once: true });
   loadFindMi();
-  if (window.FS_READY) loadData(); else window.addEventListener("firebase-ready", loadData, { once: true });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
+<script src="labor.js"></script>
 <script src="staffing.js" onerror="this.remove()"></script>
 </body>
 </html>

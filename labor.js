@@ -1,0 +1,629 @@
+/* ============================================================
+   LeadMi · Labor view
+   Hours, overtime, estimated labor cost and headcount by role per store,
+   from the Payroll.csv and TimePunches.csv exports.
+
+   Depends on the core page's globals: $, esc, digits, toast, tree, storeIndex,
+   resolveStore, findmi, personName.
+   Publishes window.LM (shared data contract, see README) and fires
+   "leadmi-data" on window after any import or FindMi load.
+   Labor data stays in this browser (IndexedDB); it is not written to Firestore.
+   ============================================================ */
+(function () {
+  "use strict";
+
+  const OT_WEEK_START = 1;              // 0 = Sunday, 1 = Monday. Used only to estimate OT for partial date ranges.
+  const OT_THRESHOLD = 40;
+  const OT_MULT = 1.5;
+  const OT_WARN_PCT = 3, OT_BAD_PCT = 6; // OT hours as % of hourly hours
+
+  const ROLES = [
+    { key: "Crew",        label: "Crew",          color: "var(--r-crew)" },
+    { key: "Mgmt Hrly",   label: "Hourly mgmt",   color: "var(--r-hmgt)" },
+    { key: "Manager",     label: "Manager",       color: "var(--r-mgr)" },
+    { key: "Mgmt Salary", label: "Salaried mgmt", color: "var(--r-sal)" }
+  ];
+  const ROLE = {}; ROLES.forEach(r => ROLE[r.key] = r);
+  function roleKey(v) { v = String(v || "").trim(); if (ROLE[v]) return v; if (/salar/i.test(v)) return "Mgmt Salary"; if (/hr|hourly/i.test(v) && /mg|man/i.test(v)) return "Mgmt Hrly"; if (/manager/i.test(v)) return "Manager"; return "Crew"; }
+
+  const LM = window.LM = window.LM || { payroll: [], punches: [], range: null, findmi: null, stores: {}, importedAt: null, files: {} };
+  const ui = { from: "", to: "", dm: "", q: "", sort: "dm", dir: 1, sel: null };
+  let cache = null;   // compute() result for the current filters (without DM/search filters)
+
+  /* ---------- styles (scoped under .lab) ---------- */
+  const css = `
+  :root { --r-crew: #257de0; --r-hmgt: #f47230; --r-mgr: #00b894; --r-sal: #f2a600; }
+  .lab .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
+  .lab .filters .fg { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+  .lab .filters label { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .lab .filters input, .lab .filters select { padding: 6px 8px; font-size: .85rem; }
+  .lab .src-note { font-size: .74rem; color: var(--muted); margin-left: auto; max-width: 460px; text-align: right; }
+  .lab .layout2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1100px) { .lab .layout2.has-detail { grid-template-columns: minmax(0, 1fr) 540px; } }
+  .lab .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; margin-bottom: 14px; min-width: 0; }
+  .lab .card h2 { font-family: var(--font-display); font-size: .82rem; letter-spacing: .05em; text-transform: uppercase; color: var(--navy); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lab .card h2 .r { margin-left: auto; font-family: var(--font-sans); text-transform: none; letter-spacing: 0; font-size: .74rem; color: var(--muted); font-weight: 600; }
+  .lab .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .74rem; color: var(--ink-2); }
+  .lab .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .lab .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .lab .chart-wrap { position: relative; }
+  .lab .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .lab .chart-wrap .ax { font-size: 10px; fill: var(--muted); font-family: var(--font-sans); }
+  .lab .chart-wrap .grid { stroke: var(--line); stroke-width: 1; }
+  .lab .chart-wrap .hit { fill: transparent; }
+  .lab .chart-wrap .hit:hover { fill: rgba(37,29,127,.05); }
+  .lab .tip { position: absolute; pointer-events: none; background: var(--navy-900); color: #fff; border-radius: 8px; padding: 7px 10px; font-size: .74rem; line-height: 1.45; box-shadow: var(--shadow-md); white-space: nowrap; display: none; z-index: 5; }
+  .lab .tip .row { display: flex; align-items: center; gap: 6px; }
+  .lab .tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .lab .tip .num { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+  .lab .tbl-wrap { overflow: auto; max-width: 100%; }
+  .lab table.t { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .lab table.t th { position: sticky; top: 0; background: var(--surface-2); text-align: right; font-size: .64rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; cursor: pointer; user-select: none; }
+  .lab table.t th.l, .lab table.t td.l { text-align: left; }
+  .lab table.t th.sorted { color: var(--navy); }
+  .lab table.t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .lab table.t tr.st { cursor: pointer; }
+  .lab table.t tr.st:hover td { background: var(--tint); }
+  .lab table.t tr.st.sel td { background: var(--tint-2); }
+  .lab table.t tr.grp td { background: var(--surface-2); font-weight: 800; color: var(--navy); border-top: 2px solid var(--line-2); }
+  .lab table.t tr.grp td .sub { font-weight: 600; color: var(--muted); font-size: .72rem; }
+  .lab table.t tr.tot td { font-weight: 800; border-top: 2px solid var(--navy); }
+  .lab .sname { font-weight: 700; } .lab .snum { font-size: .7rem; color: var(--muted); margin-left: 4px; }
+  .roledot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: middle; }
+  .lab .ldetail { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--red); border-radius: 12px; box-shadow: var(--shadow-md); padding: 14px; position: sticky; top: 72px; align-self: start; max-height: calc(100dvh - 90px); overflow: auto; }
+  .lab .ldetail .dh { display: flex; align-items: flex-start; gap: 8px; }
+  .lab .ldetail .ttl { font-size: 1.1rem; font-weight: 800; }
+  .lab .ldetail table.t { font-size: .76rem; } .lab .ldetail table.t td, .lab .ldetail table.t th { padding: 5px 4px; }
+  .lab .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .lab .mini > div { background: var(--surface-2); border-radius: 8px; padding: 7px 9px; }
+  .lab .mini .l { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .lab .mini .v { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .lab .muted { color: var(--muted); }
+  .lab .empty-card h3 { font-family: var(--font-display); color: var(--navy); letter-spacing: .05em; text-transform: uppercase; font-size: .95rem; margin-bottom: 6px; }
+  .imp-file { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
+  .imp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
+  .lbr { display: flex; gap: 8px; flex-wrap: wrap; font-size: .7rem; color: var(--ink-2); margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .lbr b { font-variant-numeric: tabular-nums; }
+  @media (max-width: 700px) { .lab .src-note { text-align: left; margin-left: 0; } }`;
+  const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
+
+  /* ---------- formatting ---------- */
+  const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+  const nf1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const usd0 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+  const h1 = v => nf1.format(v || 0);
+  const pct = (a, b) => b ? (a / b) * 100 : 0;
+  function isoDate(mdy) { const m = String(mdy || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0") : ""; }
+  function hhmm(t) { const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i); if (!m) return ""; let h = +m[1]; const ap = (m[3] || "").toUpperCase(); if (ap === "PM" && h < 12) h += 12; if (ap === "AM" && h === 12) h = 0; return String(h).padStart(2, "0") + ":" + m[2]; }
+  function dayLabel(iso, long) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "numeric", day: "numeric" }); }
+  function weekStart(iso) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() - OT_WEEK_START + 7) % 7); return d.toISOString().slice(0, 10); }
+  function niceName(last, first) { const t = w => w ? w.toLowerCase().replace(/(^|[\s'-])\w/g, c => c.toUpperCase()) : ""; return (t(first) + " " + t(last)).trim(); }
+  function payName(n) { const p = String(n || "").split(","); return p.length > 1 ? niceName(p[0].trim(), p.slice(1).join(",").trim()) : niceName(n, ""); }
+  const otClass = p => p >= OT_BAD_PCT ? "bad" : p >= OT_WARN_PCT ? "warn" : "ok";
+
+  /* ---------- CSV ---------- */
+  function parseCSV(text) {
+    const rows = []; let row = [], f = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; }
+      else f += c;
+    }
+    if (f !== "" || row.length) { row.push(f); rows.push(row); }
+    if (!rows.length) return [];
+    const head = rows[0].map(h => h.replace(/^\uFEFF/, "").trim());
+    return rows.slice(1).map(r => { const o = {}; head.forEach((h, i) => o[h] = (r[i] == null ? "" : r[i]).trim()); return o; });
+  }
+  function detectKind(rows) {
+    const k = rows.length ? Object.keys(rows[0]) : [];
+    if (k.includes("Punch In Time") && k.includes("Business Date")) return "punches";
+    if (k.includes("PayRate") && k.includes("RegularHours")) return "payroll";
+    return null;
+  }
+  function normPayroll(rows) {
+    return rows.filter(r => r.Store).map(r => ({
+      store: digits(r.Store), empId: String(r.EmployeeExtRef || r.EmployeeID || "").trim(), timecard: r.TimeCard,
+      name: r.EmployeeName, role: roleKey(r.Description), rate: +r.PayRate || 0, rateType: r.RateType || "Hourly",
+      reg: +r.RegularHours || 0, ot: +r.OvertimeHours || 0, prem: +r.PremiumHours || 0, total: +r.TotalHours || 0
+    }));
+  }
+  function normPunches(rows) {
+    return rows.filter(r => r["Store Number"]).map(r => {
+      const inD = isoDate(r["Punch In Date"]), outD = isoDate(r["Punch Out Date"]);
+      return {
+        store: digits(r["Store Number"]), date: isoDate(r["Business Date"]), empId: String(r["Employee External Reference"] || "").trim(),
+        first: r["Employee First Name"], last: r["Employee Last Name"], timecard: r.TimeCard, role: roleKey(r.Department),
+        inAt: inD ? inD + "T" + hhmm(r["Punch In Time"]) : "", outAt: outD ? outD + "T" + hhmm(r["Punch Out Time"]) : "",
+        hours: +r.Hours || 0, adj: [r["Punch In Adjustment"], r["Punch Out Adjustment"]].filter(Boolean).join(" / "),
+        group: r["Accounting Group Code"] || ""
+      };
+    }).filter(p => p.date);
+  }
+
+  /* ---------- derived ---------- */
+  let payIdx = {}, groupIdx = {};
+  function rebuildIndexes() {
+    // rate + role: latest payroll seen for each person (labor_people), falling back to the newest payroll file
+    payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
+    Object.entries(LM.people || {}).forEach(([eid, p]) => { if (p.rate) payIdx[eid] = Object.assign({}, payIdx[eid] || {}, { empId: eid, rate: p.rate, role: p.payRole || (payIdx[eid] || {}).role || p.role, name: (payIdx[eid] || {}).name || p.name, store: (payIdx[eid] || {}).store || p.store, ot: 0 }); });
+    const byEmp = {};
+    LM.punches.forEach(p => (byEmp[p.empId] = byEmp[p.empId] || []).push(p));
+    Object.values(byEmp).forEach(list => {   // OT estimate: hours past the weekly threshold, in punch order
+      list.sort((a, b) => (a.inAt || a.date).localeCompare(b.inAt || b.date));
+      let wk = "", cum = 0;
+      list.forEach(p => { const w = weekStart(p.date); if (w !== wk) { wk = w; cum = 0; } cum += p.hours; p.otEst = Math.max(0, Math.min(p.hours, cum - OT_THRESHOLD)); });
+    });
+    const ds = LM.punches.map(p => p.date).sort();
+    LM.range = ds.length ? { from: ds[0], to: ds[ds.length - 1] } : null;
+    groupIdx = {}; LM.punches.forEach(p => { if (!groupIdx[p.store] && p.group) groupIdx[p.store] = p.group; });
+  }
+  // Labor store number -> FindMi store node (exact, Settings alias, or name match — same rules as the roster)
+  function nodeFor(num) {
+    if (typeof resolveStore !== "function" || !window.LM_TREE_READY) return null;
+    const g = String(groupIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
+    return resolveStore({ storeNum: num, storeDesc: g }) || null;
+  }
+  function dmOf(node) {
+    if (!node || !tree) return null;
+    let hit = null;
+    const walk = n => { if (hit) return; if (n.kind === "dm" && n.stores.includes(node)) hit = n; (n.children || []).forEach(walk); };
+    walk(tree.vp); walk(tree.unassigned);
+    return hit;
+  }
+  function doOf(dm) { if (!dm || !tree) return null; return tree.vp.children.find(d => d.children.includes(dm)) || null; }
+  function storeInfo(num) {
+    const node = nodeFor(num);
+    if (node) { const dm = dmOf(node), dn = doOf(dm); return { num, node, name: node.name, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "" }; }
+    const a = String(groupIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
+    return { num, node: null, name: (a ? a.charAt(0).toUpperCase() + a.slice(1).toLowerCase() + " · " : "") + "#" + num, dmId: "", dmName: window.LM_TREE_READY ? "Not in FindMi" : "District Manager unknown", doName: "" };
+  }
+  function buildStores() {   // LM.stores for other views, keyed by FindMi store number
+    LM.stores = {};
+    if (!window.LM_TREE_READY) return;
+    Object.values(storeIndex).forEach(n => { const dm = dmOf(n), dn = doOf(dm); LM.stores[n.num] = { num: n.num, name: n.name, fullName: n.fullName, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "", managers: n.managers || [] }; });
+    LM.findmi = window.findmi || LM.findmi;
+  }
+  const payPeriod = () => (LM.payrollPeriods || []).find(p => p.from === ui.from && p.to === ui.to) || null;
+  const usePayrollOT = () => !!payPeriod();
+
+  function compute() {
+    const from = ui.from, to = ui.to, pp = payPeriod(), payOT = !!pp, ppIdx = {};
+    if (pp) pp.rows.forEach(r => ppIdx[r.empId] = r);
+    const stores = {}, info = {};
+    const S = num => stores[num] || (stores[num] = { num, info: info[num] || (info[num] = storeInfo(num)), hours: 0, hourlyHours: 0, otHours: 0, cost: 0, uncostedHours: 0, emps: {}, days: {}, adj: 0 });
+    LM.punches.forEach(p => {
+      if (p.date < from || p.date > to) return;
+      const s = S(p.store);
+      const pay = payIdx[p.empId];
+      const role = pay ? pay.role : p.role, rate = pay ? pay.rate : 0, salaried = role === "Mgmt Salary" || !pay;
+      s.hours += p.hours; if (p.adj) s.adj++;
+      const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: pay ? payName(pay.name) : niceName(p.last, p.first), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
+      e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
+      const wk = weekStart(p.date); e.weeks[wk] = (e.weeks[wk] || 0) + p.hours;
+      const d = s.days[p.date] || (s.days[p.date] = {}); d[role] = (d[role] || 0) + p.hours;
+      if (salaried) s.uncostedHours += p.hours; else s.hourlyHours += p.hours;
+    });
+    Object.values(stores).forEach(s => {
+      s.headcount = {}; s.hc = 0;
+      Object.values(s.emps).forEach(e => {
+        if (!e.salaried) {
+          const p = ppIdx[e.empId];
+          e.ot = payOT && p ? (p.store === s.num ? p.ot : Math.min(p.ot, e.otEst)) : e.otEst;   // payroll OT for the whole period
+          e.ot = Math.min(e.ot, e.hours);
+          e.cost = (e.hours - e.ot) * e.rate + e.ot * e.rate * OT_MULT;
+          s.otHours += e.ot; s.cost += e.cost;
+        } else { e.ot = 0; e.cost = 0; }
+        s.headcount[e.role] = (s.headcount[e.role] || 0) + 1; s.hc++;
+      });
+      s.otPct = pct(s.otHours, s.hourlyHours);
+      s.avgRate = s.hourlyHours ? s.cost / s.hourlyHours : 0;
+    });
+    const byNode = {};
+    Object.values(stores).forEach(s => { if (s.info.node) byNode[s.info.node.id] = s; });
+    return { list: Object.values(stores).filter(s => s.hc > 0), byNode };
+  }
+  function getCache() { if (!cache) cache = LM.punches.length ? compute() : { list: [], byNode: {} }; return cache; }
+  function invalidate() { cache = null; }
+
+  /* Labor summary for a hierarchy node (store, DM, DO, VP) — used on the People tree cards */
+  function storesUnder(n) {
+    if (!n) return [];
+    if (n.kind === "store") return [n];
+    let out = (n.stores || []).concat(n.directStores || []);
+    (n.children || []).forEach(c => out = out.concat(storesUnder(c)));
+    return out;
+  }
+  window.laborForNode = function (n) {
+    if (!LM.punches.length || !n) return null;
+    const c = getCache(); const a = { hours: 0, hourly: 0, ot: 0, cost: 0, hc: 0, stores: 0 };
+    new Set(storesUnder(n)).forEach(s => { const x = c.byNode[s.id]; if (!x) return; a.stores++; a.hours += x.hours; a.hourly += x.hourlyHours; a.ot += x.otHours; a.cost += x.cost; a.hc += x.hc; });
+    if (!a.stores) return null;
+    a.otPct = pct(a.ot, a.hourly);
+    return a;
+  };
+  window.laborLine = function (n) {
+    const a = window.laborForNode(n); if (!a) return "";
+    return `<div class="lbr" title="Labor ${esc(dayLabel(ui.from, true))} – ${esc(dayLabel(ui.to, true))}"><span>⏱ <b>${nf0.format(a.hours)}</b> hrs</span><span>OT <span class="pill ${otClass(a.otPct)}">${nf1.format(a.otPct)}%</span></span><span><b>${usd0.format(a.cost)}</b></span><span><b>${a.hc}</b> on clock</span></div>`;
+  };
+  window.openLaborStore = function (num) { ui.sel = num; ui.dm = ""; ui.q = ""; if (window.setTab) window.setTab("labor"); };
+
+  /* ---------- storage: shared Firestore (same project as the roster) ----------
+     labor_days/{store}_{YYYY-MM}  punches for one store and month; an import replaces the dates it covers
+     labor_payroll/{from}_{to}     one pay period's totals and rates
+     labor_people/{eid}            everyone seen in punches: store, role, rate, first/last seen, status, events
+     labor_imports/{at}            import log (dates, files, counts, who)
+     Employee IDs are stored as a one-way hash (eid), never the raw payroll reference. */
+  const KEEP_MONTHS = 2;   // months loaded at start; earlier months load when the date filter reaches them
+  let loadedMonths = new Set();
+  async function hashId(raw) {
+    raw = String(raw || "").trim(); if (!raw) return "";
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("leadmi:" + raw));
+    return [...new Uint8Array(buf)].slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const monthOf = iso => iso.slice(0, 7);
+  function monthsBetween(from, to) { const out = []; let [y, m] = from.split("-").map(Number); const [ty, tm] = to.split("-").map(Number); while (y < ty || (y === ty && m <= tm)) { out.push(y + "-" + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return out; }
+  const packP = p => ({ d: p.date, e: p.empId, f: p.first, l: p.last, r: p.role, i: p.inAt, o: p.outAt, h: p.hours, a: p.adj || "", tc: p.timecard || "" });
+  const unpackP = (store, group, x) => ({ store, date: x.d, empId: x.e, first: x.f, last: x.l, role: x.r, inAt: x.i, outAt: x.o, hours: x.h, adj: x.a, timecard: x.tc, group });
+  const packR = r => ({ store: r.store, e: r.empId, tc: r.timecard || "", n: r.name, r: r.role, rate: r.rate, reg: r.reg, ot: r.ot, prem: r.prem, tot: r.total });
+  const unpackR = x => ({ store: x.store, empId: x.e, timecard: x.tc, name: x.n, role: x.r, rate: x.rate, reg: x.reg, ot: x.ot, prem: x.prem, total: x.tot });
+  const fsReady = () => window.FS && FS.db && FS.getDocs;
+  async function getAll(col, ...cons) { const snap = await FS.getDocs(cons.length ? FS.query(FS.collection(FS.db, col), ...cons) : FS.collection(FS.db, col)); const out = []; snap.forEach(d => out.push(Object.assign({ _id: d.id }, d.data()))); return out; }
+
+  let dayDocs = {};   // docId -> {store, month, group, punches:[packed]}
+  async function loadMonths(months) {
+    const need = months.filter(m => !loadedMonths.has(m)); if (!need.length) return;
+    for (let i = 0; i < need.length; i += 10) {
+      const docs = await getAll("labor_days", FS.where("month", "in", need.slice(i, i + 10)));
+      docs.forEach(d => dayDocs[d._id] = d);
+    }
+    need.forEach(m => loadedMonths.add(m));
+    LM.punches = [];
+    Object.values(dayDocs).forEach(d => (d.punches || []).forEach(x => LM.punches.push(unpackP(d.store, d.group || "", x))));
+  }
+  async function loadData() {
+    if (!fsReady()) { window.addEventListener("firebase-ready", loadData, { once: true }); return; }
+    $("labNote").textContent = "Loading labor data…";
+    try {
+      const [people, pays, imps] = await Promise.all([getAll("labor_people"), getAll("labor_payroll"), getAll("labor_imports")]);
+      LM.people = {}; people.forEach(p => LM.people[p._id] = p);
+      LM.payrollPeriods = pays.map(p => ({ id: p._id, from: p.from, to: p.to, rows: (p.rows || []).map(unpackR) })).sort((a, b) => a.from.localeCompare(b.from));
+      LM.payroll = LM.payrollPeriods.length ? LM.payrollPeriods[LM.payrollPeriods.length - 1].rows : [];
+      LM.imports = imps.sort((a, b) => b.at - a.at);
+      const last = LM.imports.reduce((m, x) => x.to > m ? x.to : m, "");
+      const first = LM.imports.reduce((m, x) => !m || x.from < m ? x.from : m, "");
+      LM.available = last ? { from: first, to: last } : null;
+      if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
+    } catch (e) { console.warn("labor load", e); toast("Couldn't load labor data: " + e.message); }
+    afterData(true);
+  }
+  function afterData(resetRange) {
+    rebuildIndexes(); invalidate();
+    const av = LM.available;
+    if (av && (resetRange || !ui.from || ui.from < av.from || ui.to > av.to)) {   // default view: the latest import
+      const latest = (LM.imports || [])[0];
+      ui.from = latest ? latest.from : av.from; ui.to = latest ? latest.to : av.to;
+    }
+    renderLabor(); fire();
+  }
+  function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); if (typeof window.render === "function") try { window.render(); } catch (e) {} }
+  async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); } }
+
+  /* ---------- import: preview the change, then apply (like FindMi's batch import) ---------- */
+  let pending = {}, plan = null;
+  window.openLaborImport = function () {
+    if (typeof unlocked !== "undefined" && !unlocked) { if (typeof openPw === "function") openPw(); toast("Unlock editing to import labor files"); return; }
+    pending = {}; plan = null; $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
+  };
+  async function takeFiles(files) {
+    $("labImpErr").textContent = "";
+    for (const f of files) {
+      try {
+        const rows = parseCSV(await f.text()); const kind = detectKind(rows);
+        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; continue; }
+        const norm = kind === "payroll" ? normPayroll(rows) : normPunches(rows);
+        const ids = {}; for (const r of norm) { if (!(r.empId in ids)) ids[r.empId] = await hashId(r.empId); r.empId = ids[r.empId]; }
+        pending[kind] = { name: f.name, rows: norm };
+      } catch (e) { $("labImpErr").textContent += `${f.name}: ${e.message}. `; }
+    }
+    await buildPlan();
+  }
+  async function buildPlan() {
+    const P = pending.punches, R = pending.payroll;
+    let h = "";
+    plan = null;
+    if (!P && !R) { $("labImpList").innerHTML = ""; $("labImpApply").disabled = true; return; }
+    if (R && !P && !(LM.imports || []).length) { $("labImpList").innerHTML = `<div class="err">Import the matching TimePunches.csv with the first payroll file.</div>`; $("labImpApply").disabled = true; return; }
+    const ds = P ? P.rows.map(x => x.date).sort() : [];
+    const from = P ? ds[0] : (LM.imports[0] || {}).from, to = P ? ds[ds.length - 1] : (LM.imports[0] || {}).to;
+    plan = { from, to, payFrom: from, payTo: to, hires: [], terms: [], transfers: [], rehires: [], baseline: !Object.keys(LM.people || {}).length };
+    if (P) {
+      await loadMonths(monthsBetween(from, to));
+      const replaced = LM.punches.filter(p => p.date >= from && p.date <= to).length;
+      const seen = {};
+      P.rows.forEach(p => { const s = seen[p.empId] || (seen[p.empId] = { first: p.date, last: p.date, store: p.store, role: p.role, name: niceName(p.last, p.first), hours: {} }); if (p.date < s.first) s.first = p.date; if (p.date >= s.last) { s.last = p.date; s.store = p.store; s.role = p.role; } s.hours[p.store] = (s.hours[p.store] || 0) + p.hours; });
+      Object.values(seen).forEach(s => { s.store = Object.entries(s.hours).sort((a, b) => b[1] - a[1])[0][0]; });   // home store = most hours
+      const newest = !LM.available || to >= LM.available.to;
+      Object.entries(seen).forEach(([eid, s]) => {
+        const old = (LM.people || {})[eid];
+        if (!old) { if (!plan.baseline) plan.hires.push({ eid, ...s }); }
+        else if (old.status === "inactive") plan.rehires.push({ eid, ...s, was: old });
+        else if (newest && old.store !== s.store) plan.transfers.push({ eid, ...s, was: old });
+      });
+      if (newest && !plan.baseline) {
+        const inPay = new Set(R ? R.rows.map(r => r.empId) : []);
+        Object.values(LM.people).forEach(p => { if (p.status !== "inactive" && !seen[p._id] && !inPay.has(p._id) && p.lastSeen < from) plan.terms.push(p); });
+      }
+      plan.seen = seen; plan.replaced = replaced; plan.newest = newest;
+      h += `<div class="imp-file"><span class="k">Time punches</span><span>${esc(P.name)} · ${nf0.format(P.rows.length)} punches · ${new Set(P.rows.map(x => x.store)).size} stores · <b>${dayLabel(from, true)} – ${dayLabel(to, true)}</b>${replaced ? ` · replaces ${nf0.format(replaced)} punches already saved for these dates` : ""}</span></div>`;
+    }
+    if (R) {
+      const lastPay = (LM.payrollPeriods || []).slice(-1)[0];
+      if (!P && lastPay) { plan.payFrom = lastPay.to > from ? lastPay.from : from; plan.payTo = to; }
+      h += `<div class="imp-file"><span class="k">Payroll</span><span>${esc(R.name)} · ${nf0.format(R.rows.length)} employees · ${h1(R.rows.reduce((a, x) => a + x.total, 0))} hrs · pay period <input type="date" id="labPayFrom" value="${plan.payFrom}"> – <input type="date" id="labPayTo" value="${plan.payTo}"></span></div>`;
+    }
+    if (P) {
+      const nm = x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span>`;
+      const list = (title, arr, fmt) => arr.length ? `<details style="margin-top:6px;"><summary><b>${arr.length}</b> ${title}</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${arr.slice().sort((a, b) => String(a.name).localeCompare(b.name)).map(fmt).join("<br>")}</div></details>` : `<div style="margin-top:6px;" class="muted">0 ${title}</div>`;
+      h += `<div class="sect">Roster changes</div>`;
+      if (plan.baseline) h += `<div class="muted" style="font-size:.78rem;">First load: ${nf0.format(Object.keys(plan.seen).length)} people become the starting roster. From the next import on, new hires, people who stopped punching and transfers are tracked.</div>`;
+      else {
+        h += list("new hires (first time in the punch data)", plan.hires, x => `${nm(x)} · first punch ${dayLabel(x.first, true)}`);
+        h += list("rehires (back after being inactive)", plan.rehires, x => `${nm(x)} · back ${dayLabel(x.first, true)}`);
+        h += list("transfers (home store changed)", plan.transfers, x => `${esc(x.name)} · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
+        h += list(`left (no punches since before ${dayLabel(from, true)}, not on this payroll)`, plan.terms, x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span> · last punch ${dayLabel(x.lastSeen, true)}`);
+        if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history. Hires and departures aren't recalculated.</div>`;
+      }
+    }
+    $("labImpList").innerHTML = h;
+    $("labImpApply").disabled = false;
+  }
+  async function applyImport() {
+    if (!plan) return;
+    if (!fsReady()) { toast("Database not connected"); return; }
+    const P = pending.punches, R = pending.payroll;
+    const btn = $("labImpApply"); btn.disabled = true; btn.textContent = "Saving…";
+    const who = typeof sessionName === "function" ? sessionName() : "editor", now = Date.now();
+    try {
+      const ops = [];
+      if (P) {
+        const byDoc = {};
+        P.rows.forEach(p => { const id = p.store + "_" + monthOf(p.date); (byDoc[id] = byDoc[id] || { store: p.store, month: monthOf(p.date), group: p.group, rows: [] }).rows.push(p); });
+        monthsBetween(plan.from, plan.to).forEach(m => Object.values(dayDocs).filter(d => d.month === m && !byDoc[d._id]).forEach(d => byDoc[d._id] = { store: d.store, month: m, group: d.group, rows: [] }));
+        Object.entries(byDoc).forEach(([id, x]) => {
+          const kept = ((dayDocs[id] || {}).punches || []).filter(q => q.d < plan.from || q.d > plan.to);
+          const punches = kept.concat(x.rows.map(packP));
+          const doc = { store: x.store, month: x.month, group: x.group || (dayDocs[id] || {}).group || "", punches, updatedAt: now };
+          dayDocs[id] = Object.assign({ _id: id }, doc);
+          ops.push(["labor_days", id, doc]);
+        });
+      }
+      let payRows = null;
+      if (R) {
+        const pf = ($("labPayFrom") || {}).value || plan.payFrom, pt = ($("labPayTo") || {}).value || plan.payTo;
+        payRows = R.rows;
+        ops.push(["labor_payroll", pf + "_" + pt, { from: pf, to: pt, rows: R.rows.map(packR), importedAt: now, by: who, file: R.name }]);
+      }
+      // people
+      const people = Object.assign({}, LM.people || {});
+      const touch = (eid, fn) => { const p = people[eid] = Object.assign({ events: [] }, people[eid] || {}); fn(p); p.updatedAt = now; ops.push(["labor_people", eid, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "_id"))]); };
+      if (P) {
+        const hireSet = new Set(plan.hires.map(x => x.eid)), reSet = new Set(plan.rehires.map(x => x.eid)), trSet = new Set(plan.transfers.map(x => x.eid));
+        Object.entries(plan.seen).forEach(([eid, s]) => touch(eid, p => {
+          p.name = s.name; if (!p.firstSeen || s.first < p.firstSeen) p.firstSeen = s.first;
+          if (!p.lastSeen || s.last >= p.lastSeen) { p.lastSeen = s.last; p.store = s.store; p.role = s.role; }
+          if (hireSet.has(eid)) p.events.push({ t: "hire", d: s.first, store: s.store, role: s.role });
+          if (reSet.has(eid)) p.events.push({ t: "rehire", d: s.first, store: s.store, role: s.role });
+          if (trSet.has(eid)) p.events.push({ t: "transfer", d: s.first, store: s.store, role: s.role, from: plan.transfers.find(x => x.eid === eid).was.store || "" });
+          p.status = "active";
+        }));
+        plan.terms.forEach(t => touch(t._id, p => { p.status = "inactive"; p.events.push({ t: "term", d: plan.from, last: t.lastSeen, store: t.store, role: t.role }); }));
+      }
+      if (payRows) payRows.forEach(r => touch(r.empId, p => { p.rate = r.rate; p.payRole = r.role; if (!p.name) p.name = payName(r.name); if (!p.store) p.store = r.store; if (!p.status) p.status = "active"; }));
+      if (P) ops.push(["labor_imports", String(now), { at: now, by: who, from: plan.from, to: plan.to, files: [P && P.name, R && R.name].filter(Boolean), counts: { punches: P.rows.length, people: Object.keys(plan.seen).length, hires: plan.hires.length, rehires: plan.rehires.length, transfers: plan.transfers.length, terms: plan.terms.length }, baseline: plan.baseline }]);
+      // dedupe ops (last write wins) and commit in batches
+      const final = new Map(); ops.forEach(([c, id, d]) => final.set(c + "/" + id, [c, id, d]));
+      const all = [...final.values()];
+      for (let i = 0; i < all.length; i += 400) { const b = FS.writeBatch(FS.db); all.slice(i, i + 400).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d)); await b.commit(); btn.textContent = `Saving… ${Math.min(100, Math.round((i + 400) / all.length * 100))}%`; }
+      toast(P ? `Imported ${dayLabel(plan.from, true)} – ${dayLabel(plan.to, true)}` : "Payroll imported");
+      $("labImpModal").classList.remove("active");
+      loadedMonths = new Set(); dayDocs = {};
+      await loadData();
+    } catch (e) { alert("Import failed: " + e.message); }
+    btn.textContent = "Apply to database"; btn.disabled = false;
+  }
+
+  /* ---------- render ---------- */
+  function fillPeriods() {
+    const opts = [];
+    (LM.imports || []).forEach(i => opts.push([i.from + "_" + i.to, `Punch file ${dayLabel(i.from, true)} – ${dayLabel(i.to, true)}`]));
+    (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; if (!opts.some(o => o[0] === k)) opts.push([k, `Pay period ${dayLabel(p.from, true)} – ${dayLabel(p.to, true)}`]); });
+    const cur = ui.from + "_" + ui.to;
+    $("labPeriod").innerHTML = `<option value="">Custom dates</option>` + opts.map(([k, l]) => `<option value="${k}"${k === cur ? " selected" : ""}>${esc(l)}</option>`).join("");
+  }
+  // Hires, departures and transfers recorded by imports, within the selected dates and stores
+  function changesCard(shown) {
+    const nums = new Set(shown.map(s => s.num));
+    const ev = [];
+    Object.values(LM.people || {}).forEach(p => (p.events || []).forEach(e => { if (e.d >= ui.from && e.d <= ui.to && nums.has(e.store)) ev.push(Object.assign({ name: p.name }, e)); }));
+    if (!ev.length && !(LM.imports || []).some(i => !i.baseline)) return `<div class="card"><h2>Hires &amp; departures</h2><div class="muted" style="font-size:.8rem;">Tracking starts with the next punch import: each new file is compared with what's saved, so new names show as hires, people with no punches since the last file show as departures, and home-store changes show as transfers.</div></div>`;
+    const lab = { hire: ["New hire", "ok"], rehire: ["Rehire", "ok"], term: ["Left", "bad"], transfer: ["Transfer", "info"] };
+    const c = k => ev.filter(e => e.t === k).length;
+    ev.sort((a, b) => b.d.localeCompare(a.d));
+    return `<div class="card"><h2>Hires &amp; departures <span class="r">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)}</span></h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">${["hire", "rehire", "term", "transfer"].map(k => `<span class="pill ${lab[k][1]}">${c(k)} ${lab[k][0].toLowerCase()}${c(k) === 1 || k === "term" ? "" : "s"}</span>`).join("")}</div>
+      ${ev.length ? `<div class="tbl-wrap" style="max-height:260px;"><table class="t"><thead><tr><th class="l">Date</th><th class="l">Change</th><th class="l">Name</th><th class="l">Store</th><th class="l">Role</th></tr></thead><tbody>${ev.map(e => `<tr><td class="l">${dayLabel(e.d, true)}</td><td class="l"><span class="pill ${lab[e.t][1]}">${lab[e.t][0]}</span></td><td class="l">${esc(e.name)}</td><td class="l">${esc(storeInfo(e.store).name)}${e.t === "transfer" && e.from ? ` <span class="muted">from ${esc(storeInfo(e.from).name)}</span>` : ""}</td><td class="l">${esc((ROLE[e.role] || {}).label || e.role || "")}${e.t === "term" && e.last ? ` <span class="muted">· last punch ${dayLabel(e.last, true)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="muted" style="font-size:.8rem;">No changes in these dates.</div>`}</div>`;
+  }
+  function fillDmFilter(list) {
+    const seen = {}; list.forEach(s => { const k = s.info.dmId || s.info.dmName; if (!seen[k]) seen[k] = s.info.dmName; });
+    const opts = Object.entries(seen).sort((a, b) => a[1].localeCompare(b[1]));
+    $("labDm").innerHTML = `<option value="">All District Managers</option>` + opts.map(([k, n]) => `<option value="${esc(k)}"${ui.dm === k ? " selected" : ""}>${esc(n)}</option>`).join("");
+  }
+  function syncInputs() { const r = LM.available; ["labFrom", "labTo"].forEach(id => { $(id).min = r ? r.from : ""; $(id).max = r ? r.to : ""; }); $("labFrom").value = ui.from; $("labTo").value = ui.to; }
+  const legendHTML = () => `<span class="legend">${ROLES.map(r => `<span><i style="background:${r.color}"></i>${r.label}</span>`).join("")}</span>`;
+
+  function renderLabor() {
+    const body = $("labBody"); if (!body) return;
+    syncInputs();
+    if (!LM.punches.length) {
+      $("labNote").textContent = "";
+      body.innerHTML = `<div class="card empty empty-card" style="padding:40px 20px;"><h3>No labor data yet</h3><p>Unlock editing, then import <b>TimePunches.csv</b> and <b>Payroll.csv</b> to see hours, overtime, labor cost and headcount for every store. Add a new punch file every pay period to build history and track hires and departures.</p><p style="margin-top:12px;"><button class="btn primary" onclick="openLaborImport()">⬆ Import labor CSVs</button></p></div>`;
+      return;
+    }
+    const all = getCache().list;
+    fillDmFilter(all); fillPeriods();
+    const q = ui.q.toLowerCase();
+    const shown = all.filter(s => (!ui.dm || (s.info.dmId || s.info.dmName) === ui.dm) && (!q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q)));
+    $("labNote").innerHTML = usePayrollOT()
+      ? `Hours from time punches. Overtime from the payroll file. Cost = pay rate × regular hours + 1.5× on overtime. Salaried hours aren't costed.`
+      : `Partial date range: overtime is <b>estimated</b> from punches (hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week). Salaried hours aren't costed.`;
+    const T = { hours: 0, hourly: 0, ot: 0, cost: 0, unc: 0, hc: 0, roles: {}, days: {} };
+    shown.forEach(s => {
+      T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.unc += s.uncostedHours; T.hc += s.hc;
+      ROLES.forEach(r => T.roles[r.key] = (T.roles[r.key] || 0) + (s.headcount[r.key] || 0));
+      Object.entries(s.days).forEach(([d, v]) => { const D = T.days[d] || (T.days[d] = {}); Object.entries(v).forEach(([r, h]) => D[r] = (D[r] || 0) + h); });
+    });
+    const otp = pct(T.ot, T.hourly);
+    const nDays = Math.max(1, Math.round((new Date(ui.to) - new Date(ui.from)) / 864e5) + 1);
+    let h = `<div class="strip">
+      <div class="stat"><div class="l">Stores</div><div class="v">${shown.length}</div><div class="s">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)} · ${nDays} day${nDays === 1 ? "" : "s"}</div></div>
+      <div class="stat"><div class="l">Hours worked</div><div class="v">${nf0.format(T.hours)}</div><div class="s">${nf0.format(T.hours / nDays)} / day · ${nf0.format(T.unc)} salaried</div></div>
+      <div class="stat ${otp >= OT_BAD_PCT ? "bad" : otp >= OT_WARN_PCT ? "warn" : ""}"><div class="l">Overtime${usePayrollOT() ? "" : " (est.)"}</div><div class="v">${nf0.format(T.ot)} <span style="font-size:.9rem;">hrs</span></div><div class="s">${nf1.format(otp)}% of hourly hours</div></div>
+      <div class="stat"><div class="l">Est. labor cost</div><div class="v">${usd0.format(T.cost)}</div><div class="s">hourly staff · ${usd2.format(T.hourly ? T.cost / T.hourly : 0)} / hr avg</div></div>
+      <div class="stat"><div class="l">Headcount</div><div class="v">${nf0.format(T.hc)}</div><div class="s">${ROLES.map(r => `${T.roles[r.key] || 0} ${r.label.toLowerCase()}`).join(" · ")}</div></div>
+    </div>`;
+    const sel = ui.sel && all.find(x => x.num === ui.sel || (x.info.node && x.info.node.num === ui.sel));
+    h += `<div class="layout2 ${sel ? "has-detail" : ""}"><div style="min-width:0;">`;
+    h += `<div class="card"><h2>Hours by day <span class="r">${legendHTML()}</span></h2>${dayChart(T.days, "labChartAll")}</div>`;
+    h += changesCard(shown);
+    h += `<div class="card"><h2>Stores by District Manager <span class="r">Click a store for its people and days</span></h2>${storeTable(shown, sel)}</div>`;
+    h += `</div>${sel ? detailHTML(sel) : ""}</div>`;
+    body.innerHTML = h;
+    wireChart("labChartAll", T.days);
+    if (sel) wireChart("labChartStore", sel.days);
+  }
+
+  function dayChart(days, id, W = 900) {
+    const keys = []; for (let d = new Date(ui.from + "T12:00:00"); d <= new Date(ui.to + "T12:00:00"); d.setDate(d.getDate() + 1)) keys.push(d.toISOString().slice(0, 10));
+    const tot = k => ROLES.reduce((a, r) => a + ((days[k] || {})[r.key] || 0), 0);
+    const max = Math.max(1, ...keys.map(tot));
+    const step = Math.pow(10, Math.floor(Math.log10(max))); const nice = [1, 2, 2.5, 5, 10].map(m => m * step).find(m => max / m <= 5) || step * 10;
+    const top = Math.ceil(max / nice) * nice;
+    const H = W < 600 ? 170 : 200, L = 44, B = 22, Tm = 8, pw = W - L - 6, ph = H - B - Tm;
+    const bw = pw / keys.length, barW = Math.max(3, Math.min(34, bw - 4));
+    let s = `<div class="chart-wrap" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours worked per day, stacked by role">`;
+    for (let v = 0; v <= top; v += nice) { const y = Tm + ph - (v / top) * ph; s += `<line class="grid" x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}"/><text class="ax" x="${L - 6}" y="${y + 3}" text-anchor="end">${nf0.format(v)}</text>`; }
+    const every = Math.ceil(keys.length / (W < 600 ? 7 : 16));
+    keys.forEach((k, i) => {
+      const x = L + i * bw + (bw - barW) / 2; let y = Tm + ph;
+      const segs = ROLES.map(r => ({ r, v: (days[k] || {})[r.key] || 0 })).filter(z => z.v > 0);
+      segs.forEach((z, j) => {
+        const hgt = (z.v / top) * ph; y -= hgt;
+        const isTop = j === segs.length - 1, g = segs.length > 1 && !isTop ? 2 : 0;
+        if (isTop) s += `<path d="${roundTop(x, y, barW, hgt, Math.min(4, barW / 2, hgt))}" fill="${z.r.color}"/>`;
+        else s += `<rect x="${x}" y="${y + g}" width="${barW}" height="${Math.max(0, hgt - g)}" fill="${z.r.color}"/>`;
+      });
+      if (i % every === 0) s += `<text class="ax" x="${x + barW / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(k)}</text>`;
+      s += `<rect class="hit" data-k="${k}" x="${L + i * bw}" y="${Tm}" width="${bw}" height="${ph}"/>`;
+    });
+    return s + `</svg><div class="tip"></div></div>`;
+  }
+  function roundTop(x, y, w, h, r) { if (h <= 0) return ""; r = Math.max(0, r); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+  function wireChart(id, days) {
+    const wrap = $(id); if (!wrap) return; const tip = wrap.querySelector(".tip");
+    wrap.querySelectorAll(".hit").forEach(el => {
+      el.addEventListener("mousemove", ev => {
+        const k = el.dataset.k, d = days[k] || {}; const tot = ROLES.reduce((a, r) => a + (d[r.key] || 0), 0);
+        tip.innerHTML = `<b>${dayLabel(k, true)}</b> · ${h1(tot)} hrs` + ROLES.slice().reverse().filter(r => d[r.key]).map(r => `<div class="row"><i style="background:${r.color}"></i>${r.label}<span class="num">${h1(d[r.key])}</span></div>`).join("");
+        tip.style.display = "block";
+        const b = wrap.getBoundingClientRect(); let x = ev.clientX - b.left + 14; if (x + tip.offsetWidth > b.width) x = ev.clientX - b.left - tip.offsetWidth - 14;
+        tip.style.left = x + "px"; tip.style.top = Math.max(0, ev.clientY - b.top - 20) + "px";
+      });
+      el.addEventListener("mouseleave", () => tip.style.display = "none");
+    });
+  }
+
+  const COLS = [
+    { k: "name", l: "Store", cls: "l", v: s => s.info.name },
+    ...ROLES.map(r => ({ k: "hc_" + r.key, l: r.label, v: s => s.headcount[r.key] || 0, f: v => v || `<span class="muted">0</span>` })),
+    { k: "hc", l: "Headcount", v: s => s.hc, f: v => `<b>${v}</b>` },
+    { k: "hours", l: "Hours", v: s => s.hours, f: v => nf0.format(v) },
+    { k: "otHours", l: "OT hrs", v: s => s.otHours, f: v => h1(v) },
+    { k: "otPct", l: "OT %", v: s => s.otPct, f: v => `<span class="pill ${otClass(v)}">${nf1.format(v)}%</span>` },
+    { k: "cost", l: "Est. cost", v: s => s.cost, f: v => usd0.format(v) },
+    { k: "avgRate", l: "$ / hr", v: s => s.avgRate, f: v => usd2.format(v) },
+    { k: "perHead", l: "Hrs / head", v: s => s.hc ? s.hours / s.hc : 0, f: v => h1(v) }
+  ];
+  function storeTable(list, sel) {
+    const col = COLS.find(c => c.k === ui.sort);
+    const sorter = (a, b) => { if (!col) return a.info.name.localeCompare(b.info.name); const va = col.v(a), vb = col.v(b); return (typeof va === "string" ? va.localeCompare(vb) : va - vb) * ui.dir; };
+    const groups = {};
+    list.forEach(s => { const k = s.info.dmId || s.info.dmName; (groups[k] = groups[k] || { name: s.info.dmName, doName: s.info.doName, known: !!s.info.dmId, stores: [] }).stores.push(s); });
+    const gl = Object.values(groups).sort((a, b) => (b.known - a.known) || a.name.localeCompare(b.name));
+    let h = `<div class="tbl-wrap"><table class="t"><thead><tr>${COLS.map(c => `<th class="${c.cls || ""} ${ui.sort === c.k ? "sorted" : ""}" data-sort="${c.k}">${c.k.startsWith("hc_") ? `<span class="roledot" style="background:${ROLE[c.k.slice(3)].color}"></span>` : ""}${c.l}${ui.sort === c.k ? (ui.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>`;
+    const row = s => `<tr class="st ${sel === s ? "sel" : ""}" data-store="${esc(s.num)}">${COLS.map(c => c.k === "name" ? `<td class="l"><span class="sname">${esc(s.info.name.replace(/ · #\d+$/, ""))}</span><span class="snum">#${esc(s.info.node ? s.info.node.num : s.num)}</span></td>` : `<td>${c.f(c.v(s))}</td>`).join("")}</tr>`;
+    const sub = (label, extra, arr) => {
+      const a = { hc: 0, hours: 0, ot: 0, hourly: 0, cost: 0, roles: {} };
+      arr.forEach(s => { a.hc += s.hc; a.hours += s.hours; a.ot += s.otHours; a.hourly += s.hourlyHours; a.cost += s.cost; ROLES.forEach(r => a.roles[r.key] = (a.roles[r.key] || 0) + (s.headcount[r.key] || 0)); });
+      const p = pct(a.ot, a.hourly);
+      return `<td class="l">${label}${extra ? ` <span class="sub">${extra}</span>` : ""}</td>${ROLES.map(r => `<td>${a.roles[r.key]}</td>`).join("")}<td>${a.hc}</td><td>${nf0.format(a.hours)}</td><td>${h1(a.ot)}</td><td><span class="pill ${otClass(p)}">${nf1.format(p)}%</span></td><td>${usd0.format(a.cost)}</td><td>${usd2.format(a.hourly ? a.cost / a.hourly : 0)}</td><td>${h1(a.hc ? a.hours / a.hc : 0)}</td>`;
+    };
+    if (ui.sort === "dm") gl.forEach(g => { h += `<tr class="grp">${sub(esc(g.name), `${g.stores.length} store${g.stores.length === 1 ? "" : "s"}${g.doName ? " · Director " + esc(g.doName) : ""}`, g.stores)}</tr>`; g.stores.sort(sorter).forEach(s => h += row(s)); });
+    else list.slice().sort(sorter).forEach(s => h += row(s));
+    if (list.length > 1) h += `<tr class="tot">${sub("All shown stores", "", list)}</tr>`;
+    h += `</tbody></table></div>`;
+    if (ui.sort !== "dm") h += `<p style="margin-top:8px;"><button class="btn xs" data-sort="dm">Group by District Manager again</button></p>`;
+    return h;
+  }
+  function detailHTML(s) {
+    const emps = Object.values(s.emps).sort((a, b) => ROLES.findIndex(r => r.key === a.role) - ROLES.findIndex(r => r.key === b.role) || b.hours - a.hours);
+    const lastWk = weekStart(ui.to);
+    let h = `<aside class="ldetail"><div class="dh"><div><div class="ttl">${esc(s.info.name)}</div><div class="muted" style="font-size:.78rem;">District Manager: <b>${esc(s.info.dmName)}</b>${s.info.doName ? " · Director: " + esc(s.info.doName) : ""}</div></div>
+      <div style="margin-left:auto;display:flex;gap:6px;">${s.info.node ? `<button class="btn xs" onclick="setTab('people');setFocus('${esc(s.info.node.id)}')">People &amp; certs</button>` : ""}<button class="x" data-close-detail aria-label="Close">×</button></div></div>`;
+    h += `<div class="mini"><div><div class="l">Hours</div><div class="v">${nf0.format(s.hours)}</div></div><div><div class="l">OT hrs</div><div class="v">${h1(s.otHours)}</div></div><div><div class="l">Est. cost</div><div class="v">${usd0.format(s.cost)}</div></div>
+      <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
+    h += `<div class="sect">Hours by day</div>${dayChart(s.days, "labChartStore", 460)}`;
+    h += `<div class="sect">People (${emps.length}) <span style="text-transform:none;letter-spacing:0;font-weight:600;">· “This wk” = hours in the week of ${dayLabel(lastWk, true)}</span></div>`;
+    h += `<div class="tbl-wrap"><table class="t"><thead><tr><th class="l">Name</th><th>Rate</th><th>Hours</th><th>OT</th><th>This wk</th><th>Cost</th></tr></thead><tbody>`;
+    emps.forEach(e => {
+      const wk = e.weeks[lastWk] || 0;
+      h += `<tr><td class="l"><span class="roledot" style="background:${ROLE[e.role].color}"></span>${esc(e.name)} <span class="snum">${esc(ROLE[e.role].label)}</span>${e.adj ? ` <span class="pill na" title="Punches with an adjustment (missed punch, admin edit)">${e.adj} fix${e.adj === 1 ? "" : "es"}</span>` : ""}</td>
+        <td>${e.salaried ? `<span class="muted">salary</span>` : usd2.format(e.rate)}</td><td>${h1(e.hours)}</td><td>${e.ot ? `<b>${h1(e.ot)}</b>` : `<span class="muted">–</span>`}</td>
+        <td>${wk > OT_THRESHOLD ? `<span class="pill bad">${h1(wk)}</span>` : wk >= OT_THRESHOLD - 4 ? `<span class="pill warn">${h1(wk)}</span>` : h1(wk)}</td><td>${e.salaried ? `<span class="muted">–</span>` : usd0.format(e.cost)}</td></tr>`;
+    });
+    return h + `</tbody></table></div></aside>`;
+  }
+
+  /* ---------- wiring ---------- */
+  window.renderLabor = renderLabor;
+  window.addEventListener("leadmi-tree", () => { window.LM_TREE_READY = true; buildStores(); invalidate(); renderLabor(); window.dispatchEvent(new CustomEvent("leadmi-data")); });
+  function init() {
+    $("labImpDrop").addEventListener("click", () => $("labImpInput").click());
+    $("labImpInput").addEventListener("change", e => takeFiles([...e.target.files]));
+    const dz = $("labImpDrop");
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); takeFiles([...e.dataTransfer.files]); });
+    $("labImpApply").addEventListener("click", applyImport);
+    const rerange = async () => { await ensureRange(); invalidate(); renderLabor(); fire(); };
+    const av = () => LM.available || LM.range || {};
+    $("labFrom").addEventListener("change", e => { ui.from = e.target.value || av().from || ""; if (ui.to < ui.from) ui.to = ui.from; rerange(); });
+    $("labTo").addEventListener("change", e => { ui.to = e.target.value || av().to || ""; if (ui.from > ui.to) ui.from = ui.to; rerange(); });
+    $("labAll").addEventListener("click", () => { const l = (LM.imports || [])[0]; if (l) { ui.from = l.from; ui.to = l.to; rerange(); } });
+    $("labPeriod").addEventListener("change", e => { const [f, t] = e.target.value.split("_"); if (f && t) { ui.from = f; ui.to = t; rerange(); } });
+    $("labDm").addEventListener("change", e => { ui.dm = e.target.value; renderLabor(); });
+    $("labQ").addEventListener("input", e => { ui.q = e.target.value.trim(); renderLabor(); });
+    $("labBody").addEventListener("click", e => {
+      const th = e.target.closest("[data-sort]");
+      if (th) { const k = th.dataset.sort; if (ui.sort === k) ui.dir *= -1; else { ui.sort = k; ui.dir = (k === "name" || k === "dm") ? 1 : -1; } renderLabor(); return; }
+      if (e.target.closest("[data-close-detail]")) { ui.sel = null; renderLabor(); return; }
+      const tr = e.target.closest("tr.st");
+      if (tr) { ui.sel = ui.sel === tr.dataset.store ? null : tr.dataset.store; renderLabor(); }
+    });
+    loadData();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

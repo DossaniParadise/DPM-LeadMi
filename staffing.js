@@ -18,7 +18,8 @@
   const DEFAULT_TARGETS = { gm: 1, agm: 1, shift: 6 };
   const BENCH_KEY = "leadmi.bench.v1";
   const MGR_ROLES = { "Mgmt Salary": "sal", "Manager": "sal", "Mgmt Hrly": "hrly" };
-  const MAX_PUNCH_HOURS = 16;          // longer punches are almost always a missed punch-out
+  const MAX_PUNCH_HOURS = 16;
+  const PERIOD_DAYS = 14;              // punch exports come every 2 weeks; default view = latest period          // longer punches are almost always a missed punch-out
   const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const CODE_LABEL = { R: "Ready now", R1: "Ready ≤1 mo", R2: "Ready 2–3 mo", MIT: "In training", N: "New", M: "Meets", AR: "At risk" };
 
@@ -118,7 +119,8 @@
     const rests = (findmi && findmi.restaurants) || {};
     const coaches = (findmi && findmi.areaCoaches) || {};
     Object.values(rests).forEach(r => {
-      const num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+      let num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+      num = num.replace(/^0+(?=\d)/, "");   // FindMi pads: "#02479" -> "2479"
       if (!num) return;
       let mgrs = Array.isArray(r.managers) && r.managers.length ? r.managers : [];
       if (!mgrs.length) {
@@ -153,7 +155,19 @@
     const days = punchesAll.map(p => p.date).filter(Boolean).sort();
     const dataFrom = (LM && LM.range && LM.range.from) || days[0] || "";
     const dataTo = (LM && LM.range && LM.range.to) || days[days.length - 1] || "";
-    const from = (opts && opts.from) || dataFrom, to = (opts && opts.to) || dataTo;
+    const addDays = (iso, n) => isoDay(new Date(iso + "T00:00:00").getTime() + n * 864e5);
+    const to = (opts && opts.to) || dataTo;
+    let from = (opts && opts.from) || (dataTo ? addDays(dataTo, -(PERIOD_DAYS - 1)) : "");
+    if (dataFrom && from < dataFrom) from = dataFrom;
+    // the same-length window just before, to see who started or stopped punching as a manager
+    const spanDays = from && to ? Math.round((new Date(to + "T00:00:00") - new Date(from + "T00:00:00")) / 864e5) + 1 : 0;
+    const prevTo = from ? addDays(from, -1) : "", prevFrom = from ? addDays(from, -spanDays) : "";
+    const hasPrev = !!(dataFrom && prevFrom >= dataFrom);   // only compare against a fully covered prior period
+    const prevShift = {};   // store -> Map(empId -> name) of Mgmt Hrly punchers in the prior window
+    if (hasPrev) punchesAll.forEach(p => {
+      if (p.role !== "Mgmt Hrly" || p.date < prevFrom || p.date > prevTo) return;
+      (prevShift[p.store] || (prevShift[p.store] = new Map())).set(p.empId, titleName((p.first || "") + " " + (p.last || "")));
+    });
     const punches = punchesAll.filter(p => (!from || p.date >= from) && (!to || p.date <= to));
     const nDays = from && to ? Math.round((new Date(to + "T00:00:00") - new Date(from + "T00:00:00")) / 864e5) + 1 : 0;
 
@@ -218,6 +232,9 @@
 
       // Shift managers = anyone clocking Mgmt Hrly at this store who isn't the GM/AGM
       const shift = emps.filter(e => (e.roles["Mgmt Hrly"] || 0) > 0 && !e._title).sort((a, b) => b.hours - a.hours);
+      const prev = prevShift[num] || new Map();
+      const joined = hasPrev ? shift.filter(e => !prev.has(e.empId)) : [];
+      const left = hasPrev ? [...prev].filter(([id]) => !st.emps[id] || !(st.emps[id].roles["Mgmt Hrly"] || st.emps[id]._title)).map(([id, n]) => ({ empId: id, name: n })) : [];
       const otherSal = salEmps.filter(e => !e._title);
       const crew = emps.filter(e => e.kind === "crew");
 
@@ -241,17 +258,17 @@
       for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) { const n = heat.n[d] || 1; heat.mgr[d][h] /= n; heat.crew[d][h] /= n; }
 
       const targets = { gm: DEFAULT_TARGETS.gm, agm: DEFAULT_TARGETS.agm, shift: (bp && bp.shiftTarget) || DEFAULT_TARGETS.shift };
-      const name = (lmS && lmS.name) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
+      const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || (bp && bp.dm ? bp.dm + " (bench plan)" : "") || "Unassigned";
       const short = { gm: Math.max(0, targets.gm - gm.length), agm: Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length) };
       const status = short.gm ? "bad" : (short.agm || short.shift >= 3) ? "warn" : short.shift ? "watch" : "ok";
-      rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, otherSal, crew, targets, short, status, ready, bench: bp || null,
+      rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, joined, left, otherSal, crew, targets, short, status, ready, bench: bp || null,
                   hasPunches: !!stores[num], gapHours, openHours, gapByDowHour, heat, empCount: emps.length });
     });
 
     const rank = { bad: 0, warn: 1, watch: 2, ok: 3 };
     rows.sort((a, b) => a.dm.localeCompare(b.dm) || rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
-    return { rows, from, to, dataFrom, dataTo, nDays, longPunches, benchFiles: Object.values(bench.files), benchUnmatched, hasFindMi: !!(LM && LM.findmi), hasPunches: punchesAll.length > 0 };
+    return { rows, from, to, hasPrev, prevFrom, prevTo, dataFrom, dataTo, nDays, longPunches, benchFiles: Object.values(bench.files), benchUnmatched, hasFindMi: !!(LM && LM.findmi), hasPunches: punchesAll.length > 0 };
   }
 
   /* ---------- styles (scoped under .stf, uses the app's CSS variables) ---------- */
@@ -367,7 +384,7 @@
       h += `<tr class="st ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
         <td><b>${esc(r.name)}</b> <span class="muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="chip watch">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
-        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="muted">/${r.targets.shift}</span></td>
+        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b><span class="muted">/${r.targets.shift}</span>${r.joined.length || r.left.length ? `<div class="who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} new</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} stopped</span>` : ""}</div>` : ""}</td>
         <td class="n">${r.bench ? (r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="muted">0</span>`) : `<span class="muted" title="No bench plan imported for this store">—</span>`}</td>
         <td class="n">${r.crew.length}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
@@ -415,7 +432,7 @@
       <div class="panel">
         <div class="sec" style="background:var(--tint,#eef0fb)"><h2 style="font-size:.9rem">${esc(r.name)} <span class="muted" style="font-family:var(--font-sans);letter-spacing:0">#${esc(r.num)}</span></h2><div class="note">District Manager: ${esc(r.dm)}${r.gmSrc ? ` · GM/AGM from ${esc(r.gmSrc)}` : ""}</div></div>
         ${mgrLine(r.gm, "General Manager", r.targets.gm)}${mgrLine(r.agm, "Assistant GM", r.targets.agm)}
-        <div class="sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}</div>
+        <div class="sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev ? `<div class="note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">New since ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}:</b> ${esc(r.joined.map(e => e.name).join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">No manager punches this period:</b> ${esc(r.left.map(e => e.name).join(", "))}` : ""}${!r.joined.length && !r.left.length ? "Same shift managers as the period before." : ""}</div>` : ""}</div>
         ${other}${benchSec}
       </div>
       <div class="panel">
@@ -440,8 +457,8 @@
 
   function render(container, LM) {
     if (!document.getElementById("stf-css")) { const s = document.createElement("style"); s.id = "stf-css"; s.textContent = CSS; document.head.appendChild(s); }
-    const res = compute(LM, { from: state.from, to: state.to });
-    if (!state.from) { state.from = res.from; state.to = res.to; }
+    const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
+    if (!state.custom) { state.from = res.from; state.to = res.to; }   // follow the latest period as new exports arrive
     const dms = [...new Set(res.rows.filter(r => r.hasPunches || r.bench).map(r => r.dm))].sort();
     if (state.dm && !dms.includes(state.dm)) state.dm = "";
     const sel = res.rows.find(r => r.num === state.sel);
@@ -462,6 +479,7 @@
         <input type="date" data-act="from" value="${esc(state.from)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
         <span class="note">to</span>
         <input type="date" data-act="to" value="${esc(state.to)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
+        ${state.custom ? `<button class="btn" data-act="latest">Latest 2 weeks</button>` : ""}
       </div>
       ${benchBar(res)}${state.msg ? `<div class="note" style="color:var(--info,#1d4ed8)">${esc(state.msg)}</div>` : ""}
       <div class="panel">${table(res)}</div>
@@ -476,8 +494,9 @@
     on("dm", "change", e => { state.dm = e.target.value; rerender(); });
     on("q", "input", e => { state.q = e.target.value; const pos = e.target.selectionStart; rerender(); const q = container.querySelector('[data-act="q"]'); q.focus(); q.setSelectionRange(pos, pos); });
     on("probs", "change", e => { state.onlyProblems = e.target.checked; rerender(); });
-    on("from", "change", e => { state.from = e.target.value || res.dataFrom; rerender(); });
-    on("to", "change", e => { state.to = e.target.value || res.dataTo; rerender(); });
+    on("from", "change", e => { state.custom = true; state.from = e.target.value || res.dataFrom; rerender(); });
+    on("to", "change", e => { state.custom = true; state.to = e.target.value || res.dataTo; rerender(); });
+    on("latest", "click", () => { state.custom = false; rerender(); });
     on("bench", "change", async e => {
       const files = [...e.target.files]; if (!files.length) return;
       try { const got = await importBenchFiles(files); state.msg = `Imported ${got.map(f => f.dm + " (" + f.stores.length + " stores)").join(", ")}.`; }
