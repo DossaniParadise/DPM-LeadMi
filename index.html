@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
+<meta name="theme-color" content="#1b1660">
+<title>DPM LeadMi — Labor &amp; Staffing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Mulish:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #251d7f; --navy-900: #14104a; --navy-800: #1b1660; --red: #e8091b;
+    --bg: #eaecf2; --surface: #fff; --surface-2: #f7f8fb; --tint: #eef0fb; --tint-2: #e0e7ff;
+    --line: #dee1e8; --line-2: #cbd5e1; --ink: #14161f; --ink-2: #334155; --muted: #64748b; --faint: #8a93a6;
+    --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7; --bad: #b91c1c; --bad-bg: #fee2e2;
+    --info: #1d4ed8; --info-bg: #eff6ff;
+    --font-display: 'Cinzel', 'Times New Roman', serif; --font-sans: 'Mulish', system-ui, -apple-system, sans-serif;
+    --shadow-sm: 0 1px 3px rgba(20,16,74,.08), 0 1px 2px rgba(20,16,74,.06);
+    --shadow-md: 0 4px 12px rgba(20,16,74,.10), 0 2px 4px rgba(20,16,74,.06);
+    /* role series colors (validated categorical slots 1-4) */
+    --r-crew: #257de0; --r-hmgt: #f47230; --r-mgr: #00b894; --r-sal: #f2a600;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font-sans); color: var(--ink); background: var(--bg); line-height: 1.4; font-size: 14px; display: flex; flex-direction: column; min-height: 100dvh; }
+  button { font-family: inherit; cursor: pointer; }
+  input, select { font-family: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; }
+  input:focus, select:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(37,29,127,.12); }
+
+  header { background: var(--navy); border-bottom: 3px solid var(--red); padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow-md); position: sticky; top: 0; z-index: 50; }
+  .brand { display: flex; flex-direction: column; min-width: 0; }
+  .brand h1 { font-family: var(--font-display); font-size: 1rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #fff; line-height: 1.1; }
+  .brand span { font-size: .72rem; color: #c7c3f1; font-style: italic; }
+  .tabs { display: flex; gap: 4px; margin-left: 8px; }
+  .tab { background: transparent; color: #c7c3f1; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .tab.on { color: #fff; border-bottom-color: var(--red); }
+  .search-wrap { position: relative; flex: 1 1 240px; max-width: 420px; }
+  .search-wrap input { width: 100%; padding: 8px 14px; border-radius: 999px; }
+  .hdr-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .hbtn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 6px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .hbtn:hover { background: rgba(255,255,255,.2); }
+  .hbtn.on { background: var(--red); border-color: var(--red); }
+  .conn { font-size: .7rem; color: #c7c3f1; display: flex; align-items: center; gap: 5px; }
+  .conn i { width: 7px; height: 7px; border-radius: 50%; background: #f87171; display: inline-block; }
+  .conn.ok i { background: #4ade80; }
+
+  main { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: 14px 16px 60px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
+  .filters .fg { display: flex; flex-direction: column; gap: 3px; }
+  .filters label { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .filters input, .filters select { padding: 6px 8px; font-size: .85rem; }
+  .src-note { font-size: .74rem; color: var(--muted); margin-left: auto; max-width: 460px; text-align: right; }
+
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--navy); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow-sm); }
+  .stat .l { font-size: .66rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { font-size: 1.5rem; font-weight: 800; line-height: 1.1; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .s { font-size: .72rem; color: var(--muted); }
+  .stat.warn { border-top-color: #f59e0b; } .stat.bad { border-top-color: var(--red); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1100px) { .layout.has-detail { grid-template-columns: minmax(0, 1fr) 540px; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; margin-bottom: 14px; min-width: 0; }
+  .card h2 { font-family: var(--font-display); font-size: .82rem; letter-spacing: .05em; text-transform: uppercase; color: var(--navy); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h2 .r { margin-left: auto; font-family: var(--font-sans); text-transform: none; letter-spacing: 0; font-size: .74rem; color: var(--muted); font-weight: 600; }
+
+  /* legend + chart */
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .74rem; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .chart-wrap { position: relative; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart-wrap .ax { font-size: 10px; fill: var(--muted); font-family: var(--font-sans); }
+  .chart-wrap .grid { stroke: var(--line); stroke-width: 1; }
+  .chart-wrap .hit { fill: transparent; cursor: default; }
+  .chart-wrap .hit:hover { fill: rgba(37,29,127,.05); }
+  .tip { position: absolute; pointer-events: none; background: var(--navy-900); color: #fff; border-radius: 8px; padding: 7px 10px; font-size: .74rem; line-height: 1.45; box-shadow: var(--shadow-md); white-space: nowrap; display: none; z-index: 5; }
+  .tip b { font-weight: 800; }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .tip .num { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+
+  /* tables */
+  .tbl-wrap { overflow: auto; max-width: 100%; }
+  table.t { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  table.t th { position: sticky; top: 0; background: var(--surface-2); text-align: right; font-size: .64rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; cursor: pointer; user-select: none; }
+  table.t th.l, table.t td.l { text-align: left; }
+  table.t th.sorted { color: var(--navy); }
+  table.t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  table.t tr.st { cursor: pointer; }
+  table.t tr.st:hover td { background: var(--tint); }
+  table.t tr.st.sel td { background: var(--tint-2); }
+  table.t tr.grp td { background: var(--surface-2); font-weight: 800; color: var(--navy); border-top: 2px solid var(--line-2); }
+  table.t tr.grp td .sub { font-weight: 600; color: var(--muted); font-size: .72rem; }
+  table.t tr.tot td { font-weight: 800; border-top: 2px solid var(--navy); }
+  .sname { font-weight: 700; }
+  .snum { font-size: .7rem; color: var(--muted); margin-left: 4px; }
+  .pill { display: inline-block; font-size: .66rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.na { background: var(--line); color: var(--muted); }
+  .roledot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: middle; }
+  .muted { color: var(--muted); }
+
+  /* detail panel */
+  .detail { position: sticky; top: 72px; align-self: start; max-height: calc(100dvh - 90px); overflow: auto; }
+  .detail .dh { display: flex; align-items: flex-start; gap: 8px; }
+  .detail .dh .ttl { font-size: 1.1rem; font-weight: 800; }
+  .detail .x { margin-left: auto; border: none; background: var(--line); width: 26px; height: 26px; border-radius: 50%; font-size: 16px; color: var(--muted); flex-shrink: 0; }
+  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .mini div { background: var(--surface-2); border-radius: 8px; padding: 7px 9px; }
+  .mini .l { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .mini .v { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .detail table.t { font-size: .76rem; }
+  .detail table.t td, .detail table.t th { padding: 5px 4px; }
+  .sect { font-size: .66rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 6px; }
+
+  /* buttons, modals */
+  .btn { background: #fff; border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 14px; font-size: .82rem; font-weight: 700; color: var(--ink-2); }
+  .btn:hover { border-color: var(--navy); }
+  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.xs { padding: 4px 10px; font-size: .74rem; }
+  .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; z-index: 200; padding: 16px; }
+  .backdrop.active { display: flex; }
+  .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 560px; max-height: 90dvh; display: flex; flex-direction: column; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+  .modal .mh { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .modal .mh h3 { font-family: var(--font-display); font-size: .82rem; letter-spacing: .04em; text-transform: uppercase; color: var(--navy); }
+  .modal .mh .x { margin-left: auto; border: none; background: none; font-size: 20px; color: var(--muted); }
+  .modal .mb { padding: 14px 16px; overflow: auto; }
+  .modal .mf { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .drop { border: 2px dashed var(--line-2); border-radius: 10px; padding: 22px; text-align: center; color: var(--muted); cursor: pointer; background: var(--surface-2); }
+  .drop.over { border-color: var(--navy); background: var(--tint); }
+  .imp-file { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
+  .imp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
+  .err { color: var(--bad); font-size: .78rem; margin-top: 6px; }
+
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
+  .empty h3 { font-family: var(--font-display); color: var(--navy); letter-spacing: .05em; text-transform: uppercase; font-size: .95rem; margin-bottom: 6px; }
+  .notice { background: var(--info-bg); border: 1px solid #bfdbfe; color: var(--info); border-radius: 10px; padding: 9px 14px; font-size: .8rem; margin-bottom: 12px; }
+
+  .gate { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--navy), #0f172a); padding: 20px; }
+  .gate.hidden { display: none; }
+  .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+  .gate .logo { font-family: var(--font-display); font-weight: 700; color: var(--navy); letter-spacing: .06em; font-size: 1.1rem; }
+  .gate p { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+  .gate input { width: 100%; font-size: 1rem; margin-top: 14px; text-align: center; letter-spacing: .28em; }
+  .gate .btn { width: 100%; margin-top: 12px; }
+
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--navy-900); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .8rem; font-weight: 600; display: none; z-index: 500; }
+  @media (max-width: 700px) { .tabs { order: 3; width: 100%; margin-left: 0; } .src-note { text-align: left; margin-left: 0; } }
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate">
+  <div class="box">
+    <div class="logo">DPM LEADMI</div>
+    <p>Labor &amp; staffing by store. Enter the access code.</p>
+    <input type="password" id="gateInput" inputmode="numeric" placeholder="Access code" autocomplete="off">
+    <div class="err" id="gateErr"></div>
+    <button class="btn primary" id="gateBtn">Enter</button>
+  </div>
+</div>
+
+<header>
+  <div class="brand"><h1>DPM LeadMi</h1><span>Labor &amp; staffing by store</span></div>
+  <nav class="tabs">
+    <button class="tab on" data-tab="labor">Labor</button>
+    <button class="tab" data-tab="staffing">Staffing</button>
+  </nav>
+  <div class="search-wrap"><input id="q" type="search" placeholder="Search store # or name, District Manager…" autocomplete="off"></div>
+  <div class="hdr-actions">
+    <span class="conn" id="conn"><i></i><span>Loading FindMi…</span></span>
+    <button class="hbtn" id="btnImport">Import CSVs</button>
+  </div>
+</header>
+
+<main>
+  <section id="laborView">
+    <div class="filters" id="filters">
+      <div class="fg"><label for="fFrom">From</label><input type="date" id="fFrom"></div>
+      <div class="fg"><label for="fTo">To</label><input type="date" id="fTo"></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs" id="fAll">Whole file</button></div>
+      <div class="fg"><label for="fDm">District Manager</label><select id="fDm"><option value="">All District Managers</option></select></div>
+      <div class="src-note" id="srcNote"></div>
+    </div>
+    <div id="laborBody"></div>
+  </section>
+  <section id="staffingView" style="display:none;"></section>
+</main>
+
+<!-- Import modal -->
+<div class="backdrop" id="impModal">
+  <div class="modal">
+    <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" data-close="impModal">×</button></div>
+    <div class="mb">
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
+        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. You can import one or both. <b>Nothing is saved until you press Apply.</b>
+      </p>
+      <div class="drop" id="dropZone"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files here, or click to choose</div><input type="file" id="impInput" accept=".csv,text/csv" multiple style="display:none;"></div>
+      <div id="impList" style="margin-top:10px;"></div>
+      <div class="err" id="impErr"></div>
+    </div>
+    <div class="mf"><button class="btn" data-close="impModal">Cancel</button><button class="btn ok" id="impApply" disabled>Apply</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- Optional Firestore sync. Paste the LeadMi Firebase web config here to share imports across devices.
+     Left as null, LeadMi keeps imported data in this browser only (IndexedDB). -->
+<script type="module">
+  const FIREBASE_CONFIG = null;
+  if (FIREBASE_CONFIG) {
+    const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+    const fs = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const app = initializeApp(FIREBASE_CONFIG);
+    window.FS = { db: fs.getFirestore(app), collection: fs.collection, doc: fs.doc, getDocs: fs.getDocs, getDoc: fs.getDoc, writeBatch: fs.writeBatch };
+  }
+  window.FS_READY = true;
+  window.dispatchEvent(new Event("firebase-ready"));
+</script>
+
+<script>
+/* ============================================================
+   CONFIG
+   ============================================================ */
+const FINDMI_URL = "https://alignment-api-khaki.vercel.app/api/dpm-alignment";
+const VIEW_CODE = "76051";            // same view code as TrainMi; change before sharing
+const OT_WEEK_START = 1;              // 0 = Sunday, 1 = Monday. Used only to estimate OT for partial date ranges.
+const OT_THRESHOLD = 40;
+const OT_MULT = 1.5;
+const OT_WARN_PCT = 3, OT_BAD_PCT = 6; // OT hours as % of hourly hours
+
+const ROLES = [
+  { key: "Crew",        label: "Crew",           color: "var(--r-crew)" },
+  { key: "Mgmt Hrly",   label: "Hourly mgmt",    color: "var(--r-hmgt)" },
+  { key: "Manager",     label: "Manager",        color: "var(--r-mgr)" },
+  { key: "Mgmt Salary", label: "Salaried mgmt",  color: "var(--r-sal)" }
+];
+const ROLE = {}; ROLES.forEach(r => ROLE[r.key] = r);
+function roleKey(v) { v = String(v || "").trim(); if (ROLE[v]) return v; if (/salar/i.test(v)) return "Mgmt Salary"; if (/hr|hourly/i.test(v) && /mg|man/i.test(v)) return "Mgmt Hrly"; if (/manager/i.test(v)) return "Manager"; return "Crew"; }
+
+/* ============================================================
+   STATE  (window.LM is the shared data contract for other views)
+   ============================================================ */
+window.LM = { payroll: [], punches: [], range: null, findmi: null, stores: {}, importedAt: null, files: {} };
+const LM = window.LM;
+let ui = { from: "", to: "", dm: "", q: "", sort: "dm", dir: 1, sel: null, tab: "labor" };
+
+/* ============================================================
+   UTIL
+   ============================================================ */
+const $ = id => document.getElementById(id);
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+function digits(v) { return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
+const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const usd0 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+function h1(v) { return nf1.format(v || 0); }
+function pct(a, b) { return b ? (a / b) * 100 : 0; }
+function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = "none", 2600); }
+function isoDate(mdy) { const m = String(mdy || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (!m) return ""; return m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0"); }
+function hhmm(t) { const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i); if (!m) return ""; let h = +m[1]; const ap = (m[3] || "").toUpperCase(); if (ap === "PM" && h < 12) h += 12; if (ap === "AM" && h === 12) h = 0; return String(h).padStart(2, "0") + ":" + m[2]; }
+function dayLabel(iso, long) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "numeric", day: "numeric" }); }
+function weekStart(iso) { const d = new Date(iso + "T12:00:00"); const back = (d.getDay() - OT_WEEK_START + 7) % 7; d.setDate(d.getDate() - back); return d.toISOString().slice(0, 10); }
+function niceName(last, first) { const t = w => w ? w.toLowerCase().replace(/(^|[\s'-])\w/g, c => c.toUpperCase()) : ""; return (t(first) + " " + t(last)).trim(); }
+function payName(n) { const p = String(n || "").split(","); return p.length > 1 ? niceName(p[0].trim(), p.slice(1).join(",").trim()) : niceName(n, ""); }
+
+/* CSV parser (quotes, commas, CRLF) */
+function parseCSV(text) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  if (!rows.length) return [];
+  const head = rows[0].map(h => h.replace(/^\uFEFF/, "").trim());
+  return rows.slice(1).map(r => { const o = {}; head.forEach((h, i) => o[h] = (r[i] == null ? "" : r[i]).trim()); return o; });
+}
+function detectKind(rows) {
+  const k = rows.length ? Object.keys(rows[0]) : [];
+  if (k.includes("Punch In Time") && k.includes("Business Date")) return "punches";
+  if (k.includes("PayRate") && k.includes("RegularHours")) return "payroll";
+  return null;
+}
+function normPayroll(rows) {
+  return rows.filter(r => r.Store).map(r => ({
+    store: digits(r.Store), empId: String(r.EmployeeExtRef || r.EmployeeID || "").trim(), timecard: r.TimeCard,
+    name: r.EmployeeName, role: roleKey(r.Description), rate: +r.PayRate || 0, rateType: r.RateType || "Hourly",
+    reg: +r.RegularHours || 0, ot: +r.OvertimeHours || 0, prem: +r.PremiumHours || 0, total: +r.TotalHours || 0
+  }));
+}
+function normPunches(rows) {
+  return rows.filter(r => r["Store Number"]).map(r => {
+    const inD = isoDate(r["Punch In Date"]), outD = isoDate(r["Punch Out Date"]);
+    return {
+      store: digits(r["Store Number"]), date: isoDate(r["Business Date"]), empId: String(r["Employee External Reference"] || "").trim(),
+      first: r["Employee First Name"], last: r["Employee Last Name"], timecard: r.TimeCard, role: roleKey(r.Department),
+      inAt: inD ? inD + "T" + hhmm(r["Punch In Time"]) : "", outAt: outD ? outD + "T" + hhmm(r["Punch Out Time"]) : "",
+      hours: +r.Hours || 0, adj: [r["Punch In Adjustment"], r["Punch Out Adjustment"]].filter(Boolean).join(" / "),
+      acct: r["Accounting Group Code"] || "", group: r["Accounting Group Code"] || ""
+    };
+  }).filter(p => p.date);
+}
+
+/* ============================================================
+   DERIVED DATA
+   ============================================================ */
+let payIdx = {}, empIdx = {};
+function rebuildIndexes() {
+  payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
+  // OT estimate per punch: hours past OT_THRESHOLD in each employee's work week, in punch order.
+  const byEmp = {};
+  LM.punches.forEach(p => (byEmp[p.empId] = byEmp[p.empId] || []).push(p));
+  Object.values(byEmp).forEach(list => {
+    list.sort((a, b) => (a.inAt || a.date).localeCompare(b.inAt || b.date));
+    let wk = "", cum = 0;
+    list.forEach(p => { const w = weekStart(p.date); if (w !== wk) { wk = w; cum = 0; } const before = cum; cum += p.hours; p.otEst = Math.max(0, Math.min(p.hours, cum - OT_THRESHOLD)) * (before + p.hours > OT_THRESHOLD ? 1 : 0); });
+  });
+  const ds = LM.punches.map(p => p.date).sort();
+  LM.range = ds.length ? { from: ds[0], to: ds[ds.length - 1] } : null;
+  // fallback store labels from the accounting group code, e.g. BKNASH10358 -> Nash
+  empIdx = {};
+  LM.punches.forEach(p => { if (!empIdx[p.store] && p.acct) empIdx[p.store] = p.acct; });
+}
+function storeInfo(num) {
+  const s = LM.stores[num];
+  if (s) return s;
+  const a = String(empIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
+  return { num, name: a ? a.charAt(0).toUpperCase() + a.slice(1).toLowerCase() + " · #" + num : "#" + num, dmName: LM.findmi ? "Not in FindMi" : "District Manager unknown", dmId: "", doName: "" };
+}
+function fullRange() { return LM.range && ui.from === LM.range.from && ui.to === LM.range.to; }
+function usePayrollOT() { return fullRange() && LM.payroll.length > 0; }
+
+/* Aggregate everything for the current filters */
+function compute() {
+  const from = ui.from, to = ui.to, payOT = usePayrollOT();
+  const stores = {};
+  const days = {};
+  const S = num => stores[num] || (stores[num] = { num, info: storeInfo(num), hours: 0, hourlyHours: 0, otHours: 0, cost: 0, uncostedHours: 0, roleHours: {}, emps: {}, days: {}, adj: 0 });
+  LM.punches.forEach(p => {
+    if (p.date < from || p.date > to) return;
+    const st = S(p.store); const info = st.info;
+    if (ui.dm && (info.dmId || info.dmName) !== ui.dm) return;
+    const pay = payIdx[p.empId];
+    const role = pay ? pay.role : p.role;
+    const rate = pay ? pay.rate : 0;
+    const salaried = role === "Mgmt Salary" || !pay;
+    st.hours += p.hours;
+    st.roleHours[role] = (st.roleHours[role] || 0) + p.hours;
+    if (p.adj) st.adj++;
+    const e = st.emps[p.empId] || (st.emps[p.empId] = { empId: p.empId, name: pay ? payName(pay.name) : niceName(p.last, p.first), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
+    e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
+    const wk = weekStart(p.date); e.weeks[wk] = (e.weeks[wk] || 0) + p.hours;
+    const d = st.days[p.date] || (st.days[p.date] = {}); d[role] = (d[role] || 0) + p.hours;
+    const D = days[p.date] || (days[p.date] = {}); D[role] = (D[role] || 0) + p.hours;
+    if (salaried) st.uncostedHours += p.hours; else st.hourlyHours += p.hours;
+  });
+  Object.values(stores).forEach(st => {
+    st.headcount = {}; st.hc = 0;
+    Object.values(st.emps).forEach(e => {
+      // OT: payroll's own figure for the whole pay period, weekly estimate otherwise
+      if (!e.salaried) {
+        if (payOT) { const p = payIdx[e.empId]; e.ot = p && p.store === st.num ? p.ot : (p ? Math.min(p.ot, e.otEst) : e.otEst); }
+        else e.ot = e.otEst;
+        e.ot = Math.min(e.ot, e.hours);
+        e.cost = (e.hours - e.ot) * e.rate + e.ot * e.rate * OT_MULT;
+        st.otHours += e.ot; st.cost += e.cost;
+      } else { e.ot = 0; e.cost = 0; }
+      st.headcount[e.role] = (st.headcount[e.role] || 0) + 1; st.hc++;
+    });
+    st.otPct = pct(st.otHours, st.hourlyHours);
+    st.avgRate = st.hourlyHours ? st.cost / st.hourlyHours : 0;
+  });
+  const list = Object.values(stores).filter(st => st.hc > 0);
+  return { list, days };
+}
+
+/* ============================================================
+   FINDMI (live District Manager -> store alignment)
+   ============================================================ */
+function isRestaurant(r) { const d = String(r.division || "").trim(); if (d) return d === "bk" || d === "subway"; return /burger\s*king|\bbk\b|subway/i.test(r.storeName || ""); }
+function brandOf(r) { const d = String(r.division || "").trim(); if (d) return d; return /subway/i.test(r.storeName || "") ? "subway" : "bk"; }
+function storeShort(r) {
+  const n = digits(r.storeNumber);
+  let s = String(r.storeName || "").replace(/burger\s*king|subway/i, "").replace(/#?\s*\d{3,6}/g, "").replace(/[-\s•.,/#]+$/, "").replace(/^[-\s•.,/#]+/, "").replace(/\s+/g, " ").trim();
+  const brand = brandOf(r) === "subway" ? "Subway" : "";
+  if (!s) return (brand || r.storeName || "Store") + (n ? " · #" + n : "");
+  return (brand ? brand + " " : "") + s + (n ? " · #" + n : "");
+}
+function dmIdsOf(r) {   // FindMi still stores District Managers under the old "area coach" field names
+  let ids = [];
+  if (Array.isArray(r.assignedAreaCoachIds)) ids = r.assignedAreaCoachIds.slice();
+  else if (r.assignedAreaCoachIds && typeof r.assignedAreaCoachIds === "object") ids = Object.values(r.assignedAreaCoachIds);
+  else if (r.assignedAreaCoachId) ids = [r.assignedAreaCoachId];
+  return ids.filter(Boolean);
+}
+function buildStores() {
+  const d = LM.findmi || {}; const dms = d.areaCoaches || {}, dirs = d.directors || {}, rests = d.restaurants || {};
+  LM.stores = {};
+  Object.values(rests).filter(isRestaurant).forEach(r => {
+    const num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+    if (!num) return;
+    const dmId = dmIdsOf(r).find(id => dms[id]) || "";
+    const dm = dms[dmId];
+    const dir = dirs[(dm && dm.assignedDirectorId) || r.assignedDirectorId];
+    LM.stores[num] = { num, name: storeShort(r), fullName: r.storeName || "", dmId: dmId || "", dmName: dm ? dm.name : "No District Manager", doName: dir ? dir.name : "", address: r.address || "" };
+  });
+}
+async function loadFindMi() {
+  const conn = $("conn");
+  try {
+    const r = await fetch(FINDMI_URL + "?_=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    LM.findmi = await r.json(); buildStores();
+    conn.classList.add("ok"); conn.lastChild.textContent = "FindMi live";
+  } catch (e) {
+    conn.classList.remove("ok"); conn.lastChild.textContent = "FindMi unreachable";
+    console.warn("FindMi", e);
+  }
+  fillDmFilter(); render(); fire();
+}
+function fillDmFilter() {
+  const seen = {};
+  Object.values(LM.stores).forEach(s => { const k = s.dmId || s.dmName; if (!seen[k]) seen[k] = s.dmName; });
+  const opts = Object.entries(seen).sort((a, b) => a[1].localeCompare(b[1]));
+  $("fDm").innerHTML = `<option value="">All District Managers</option>` + opts.map(([k, n]) => `<option value="${esc(k)}"${ui.dm === k ? " selected" : ""}>${esc(n)}</option>`).join("");
+}
+
+/* ============================================================
+   STORAGE: IndexedDB (always) + Firestore (when configured)
+   ============================================================ */
+function idb() { return new Promise((res, rej) => { const o = indexedDB.open("leadmi", 1); o.onupgradeneeded = () => o.result.createObjectStore("kv"); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); }); }
+async function idbGet(k) { const db = await idb(); return new Promise((res, rej) => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); }
+
+async function saveData() {
+  const blob = { payroll: LM.payroll, punches: LM.punches.map(({ otEst, ...p }) => p), importedAt: LM.importedAt, files: LM.files };
+  await idbSet("data", blob);
+  if (window.FS) {   // one doc per store keeps each well under Firestore's 1 MB limit
+    const nums = new Set([...LM.payroll.map(p => p.store), ...LM.punches.map(p => p.store)]);
+    let b = FS.writeBatch(FS.db), n = 0;
+    for (const num of nums) {
+      b.set(FS.doc(FS.db, "labor_stores", num), { payroll: LM.payroll.filter(p => p.store === num), punches: LM.punches.filter(p => p.store === num).map(({ otEst, acct, group, ...p }) => p), acct: empIdx[num] || "", importedAt: LM.importedAt });
+      if (++n % 20 === 0) { await b.commit(); b = FS.writeBatch(FS.db); }
+    }
+    b.set(FS.doc(FS.db, "config", "labor_meta"), { importedAt: LM.importedAt, files: LM.files, stores: [...nums] });
+    await b.commit();
+  }
+}
+async function loadData() {
+  try {
+    if (window.FS) {
+      const meta = await FS.getDoc(FS.doc(FS.db, "config", "labor_meta"));
+      if (meta.exists()) {
+        const snap = await FS.getDocs(FS.collection(FS.db, "labor_stores"));
+        const pay = [], pun = [];
+        snap.forEach(d => { const x = d.data(); (x.payroll || []).forEach(p => pay.push(p)); (x.punches || []).forEach(p => pun.push(Object.assign({ acct: x.acct || "", group: x.acct || "" }, p))); });
+        Object.assign(LM, { payroll: pay, punches: pun, importedAt: meta.data().importedAt, files: meta.data().files || {} });
+        return afterData();
+      }
+    }
+    const blob = await idbGet("data");
+    if (blob) { Object.assign(LM, blob); }
+  } catch (e) { console.warn("load", e); }
+  afterData();
+}
+function afterData() {
+  rebuildIndexes();
+  if (LM.range && (!ui.from || ui.from < LM.range.from || ui.to > LM.range.to)) { ui.from = LM.range.from; ui.to = LM.range.to; }
+  syncFilterInputs(); render(); fire();
+}
+function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); if (ui.tab === "staffing") renderStaffingTab(); }
+
+/* ============================================================
+   IMPORT
+   ============================================================ */
+let pending = {};
+function openImport() { pending = {}; $("impList").innerHTML = ""; $("impErr").textContent = ""; $("impApply").disabled = true; $("impInput").value = ""; $("impModal").classList.add("active"); }
+async function takeFiles(files) {
+  $("impErr").textContent = "";
+  for (const f of files) {
+    try {
+      const rows = parseCSV(await f.text());
+      const kind = detectKind(rows);
+      if (!kind) { $("impErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; continue; }
+      pending[kind] = { name: f.name, rows: kind === "payroll" ? normPayroll(rows) : normPunches(rows) };
+    } catch (e) { $("impErr").textContent += `${f.name}: ${e.message}. `; }
+  }
+  renderPending();
+}
+function renderPending() {
+  let h = "";
+  if (pending.payroll) { const r = pending.payroll.rows; h += `<div class="imp-file"><span class="k">Payroll</span><span>${esc(pending.payroll.name)} · ${nf0.format(r.length)} employees · ${new Set(r.map(x => x.store)).size} stores · ${h1(r.reduce((a, x) => a + x.total, 0))} hrs</span></div>`; }
+  if (pending.punches) { const r = pending.punches.rows; const ds = r.map(x => x.date).sort(); h += `<div class="imp-file"><span class="k">Time punches</span><span>${esc(pending.punches.name)} · ${nf0.format(r.length)} punches · ${new Set(r.map(x => x.store)).size} stores · ${ds.length ? dayLabel(ds[0], true) + " – " + dayLabel(ds[ds.length - 1], true) : ""}</span></div>`; }
+  if (h && !pending.punches && !LM.punches.length) h += `<div class="err">Hours by day come from the punch file, so add TimePunches.csv too.</div>`;
+  $("impList").innerHTML = h;
+  $("impApply").disabled = !(pending.payroll || pending.punches);
+}
+async function applyImport() {
+  $("impApply").disabled = true; $("impApply").textContent = "Saving…";
+  if (pending.payroll) { LM.payroll = pending.payroll.rows; LM.files.payroll = pending.payroll.name; }
+  if (pending.punches) { LM.punches = pending.punches.rows; LM.files.punches = pending.punches.name; ui.from = ""; ui.to = ""; }
+  LM.importedAt = Date.now();
+  rebuildIndexes();
+  try { await saveData(); toast("Imported and saved"); } catch (e) { toast("Imported, but saving failed: " + e.message); }
+  $("impApply").textContent = "Apply";
+  $("impModal").classList.remove("active");
+  afterData();
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function syncFilterInputs() {
+  const r = LM.range; ["fFrom", "fTo"].forEach(id => { $(id).min = r ? r.from : ""; $(id).max = r ? r.to : ""; });
+  $("fFrom").value = ui.from; $("fTo").value = ui.to;
+}
+function otClass(p) { return p >= OT_BAD_PCT ? "bad" : p >= OT_WARN_PCT ? "warn" : "ok"; }
+
+function render() {
+  const body = $("laborBody");
+  if (!LM.punches.length) {
+    $("srcNote").textContent = "";
+    body.innerHTML = `<div class="card empty"><h3>No labor data yet</h3><p>Import <b>Payroll.csv</b> and <b>TimePunches.csv</b> to see hours, overtime, labor cost and headcount for every store.</p><p style="margin-top:12px;"><button class="btn primary" onclick="openImport()">Import CSVs</button></p></div>`;
+    return;
+  }
+  const { list, days } = compute();
+  const q = ui.q.toLowerCase();
+  const shown = list.filter(s => !q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q));
+  $("srcNote").innerHTML = usePayrollOT()
+    ? `Hours from time punches. Overtime from the payroll file. Cost = pay rate × regular hours + 1.5× on overtime. Salaried hours aren't costed.`
+    : `Partial date range: overtime is <b>estimated</b> from punches (hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week). Salaried hours aren't costed.`;
+
+  // totals
+  const T = { hours: 0, hourly: 0, ot: 0, cost: 0, unc: 0, hc: 0, roles: {} };
+  shown.forEach(s => { T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.unc += s.uncostedHours; T.hc += s.hc; ROLES.forEach(r => T.roles[r.key] = (T.roles[r.key] || 0) + (s.headcount[r.key] || 0)); });
+  const otp = pct(T.ot, T.hourly);
+  const nDays = Math.max(1, Math.round((new Date(ui.to) - new Date(ui.from)) / 864e5) + 1);
+  let h = `<div class="strip">
+    <div class="stat"><div class="l">Stores</div><div class="v">${shown.length}</div><div class="s">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)} · ${nDays} day${nDays === 1 ? "" : "s"}</div></div>
+    <div class="stat"><div class="l">Hours worked</div><div class="v">${nf0.format(T.hours)}</div><div class="s">${nf0.format(T.hours / nDays)} / day · ${nf0.format(T.unc)} salaried</div></div>
+    <div class="stat ${otp >= OT_BAD_PCT ? "bad" : otp >= OT_WARN_PCT ? "warn" : ""}"><div class="l">Overtime${usePayrollOT() ? "" : " (est.)"}</div><div class="v">${nf0.format(T.ot)} <span style="font-size:.9rem;">hrs</span></div><div class="s">${nf1.format(otp)}% of hourly hours</div></div>
+    <div class="stat"><div class="l">Est. labor cost</div><div class="v">${usd0.format(T.cost)}</div><div class="s">hourly staff · ${usd2.format(T.hourly ? T.cost / T.hourly : 0)} / hr avg</div></div>
+    <div class="stat"><div class="l">Headcount</div><div class="v">${nf0.format(T.hc)}</div><div class="s">${ROLES.map(r => `${T.roles[r.key] || 0} ${r.label.toLowerCase()}`).join(" · ")}</div></div>
+  </div>`;
+
+  h += `<div class="layout ${ui.sel ? "has-detail" : ""}"><div style="min-width:0;">`;
+  h += `<div class="card"><h2>Hours by day <span class="r">${legendHTML()}</span></h2>${dayChart(days, "chartAll")}</div>`;
+  h += `<div class="card"><h2>Stores by District Manager <span class="r">Click a store for its people and days</span></h2>${storeTable(shown, T)}</div>`;
+  h += `</div>`;
+  if (ui.sel) { const s = list.find(x => x.num === ui.sel); h += s ? detailHTML(s) : ""; }
+  h += `</div>`;
+  body.innerHTML = h;
+  wireChart("chartAll", days);
+  if (ui.sel) { const s = list.find(x => x.num === ui.sel); if (s) wireChart("chartStore", s.days); }
+}
+
+function legendHTML() { return `<span class="legend">${ROLES.map(r => `<span><i style="background:${r.color}"></i>${r.label}</span>`).join("")}</span>`; }
+
+/* stacked daily bars (SVG) with hover tooltip */
+function dayChart(days, id, W = 900) {
+  const keys = []; for (let d = new Date(ui.from + "T12:00:00"); d <= new Date(ui.to + "T12:00:00"); d.setDate(d.getDate() + 1)) keys.push(d.toISOString().slice(0, 10));
+  const tot = k => ROLES.reduce((a, r) => a + ((days[k] || {})[r.key] || 0), 0);
+  const max = Math.max(1, ...keys.map(tot));
+  const step = Math.pow(10, Math.floor(Math.log10(max))); const nice = [1, 2, 2.5, 5, 10].map(m => m * step).find(m => max / m <= 5) || step * 10;
+  const top = Math.ceil(max / nice) * nice;
+  const H = W < 600 ? 170 : 200, L = 44, B = 22, Tm = 8, pw = W - L - 6, ph = H - B - Tm;
+  const bw = pw / keys.length, barW = Math.max(3, Math.min(34, bw - 4));
+  let s = `<div class="chart-wrap" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours worked per day, stacked by role">`;
+  for (let v = 0; v <= top; v += nice) { const y = Tm + ph - (v / top) * ph; s += `<line class="grid" x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}"/><text class="ax" x="${L - 6}" y="${y + 3}" text-anchor="end">${nf0.format(v)}</text>`; }
+  const every = Math.ceil(keys.length / (W < 600 ? 7 : 16));
+  keys.forEach((k, i) => {
+    const x = L + i * bw + (bw - barW) / 2; let y = Tm + ph;
+    const segs = ROLES.map(r => ({ r, v: (days[k] || {})[r.key] || 0 })).filter(z => z.v > 0);
+    segs.forEach((z, j) => {
+      const hgt = (z.v / top) * ph; const gap = j < segs.length - 1 ? 0 : 0; y -= hgt;
+      const isTop = j === segs.length - 1; const g = segs.length > 1 && !isTop ? 2 : 0;
+      if (isTop) s += `<path d="${roundTop(x, y, barW, hgt, Math.min(4, barW / 2, hgt))}" fill="${z.r.color}"/>`;
+      else s += `<rect x="${x}" y="${y + g}" width="${barW}" height="${Math.max(0, hgt - g)}" fill="${z.r.color}"/>`;
+    });
+    if (i % every === 0) s += `<text class="ax" x="${x + barW / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(k)}</text>`;
+    s += `<rect class="hit" data-k="${k}" x="${L + i * bw}" y="${Tm}" width="${bw}" height="${ph}"/>`;
+  });
+  s += `</svg><div class="tip"></div></div>`;
+  return s;
+}
+function roundTop(x, y, w, h, r) { if (h <= 0) return ""; r = Math.max(0, r); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+function wireChart(id, days) {
+  const wrap = $(id); if (!wrap) return; const tip = wrap.querySelector(".tip");
+  wrap.querySelectorAll(".hit").forEach(el => {
+    el.addEventListener("mousemove", ev => {
+      const k = el.dataset.k, d = days[k] || {}; const tot = ROLES.reduce((a, r) => a + (d[r.key] || 0), 0);
+      tip.innerHTML = `<b>${dayLabel(k, true)}</b> · ${h1(tot)} hrs` + ROLES.slice().reverse().filter(r => d[r.key]).map(r => `<div class="row"><i style="background:${r.color}"></i>${r.label}<span class="num">${h1(d[r.key])}</span></div>`).join("");
+      tip.style.display = "block";
+      const b = wrap.getBoundingClientRect(); let x = ev.clientX - b.left + 14; if (x + tip.offsetWidth > b.width) x = ev.clientX - b.left - tip.offsetWidth - 14;
+      tip.style.left = x + "px"; tip.style.top = Math.max(0, ev.clientY - b.top - 20) + "px";
+    });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+
+const COLS = [
+  { k: "name", l: "Store", cls: "l", v: s => s.info.name },
+  ...ROLES.map(r => ({ k: "hc_" + r.key, l: r.label, v: s => s.headcount[r.key] || 0, f: v => v || `<span class="muted">0</span>` })),
+  { k: "hc", l: "Headcount", v: s => s.hc, f: v => `<b>${v}</b>` },
+  { k: "hours", l: "Hours", v: s => s.hours, f: v => nf0.format(v) },
+  { k: "otHours", l: "OT hrs", v: s => s.otHours, f: v => h1(v) },
+  { k: "otPct", l: "OT %", v: s => s.otPct, f: v => `<span class="pill ${otClass(v)}">${nf1.format(v)}%</span>` },
+  { k: "cost", l: "Est. cost", v: s => s.cost, f: v => usd0.format(v) },
+  { k: "avgRate", l: "$ / hr", v: s => s.avgRate, f: v => usd2.format(v) },
+  { k: "perHead", l: "Hrs / head", v: s => s.hc ? s.hours / s.hc : 0, f: v => h1(v) }
+];
+function storeTable(list, T) {
+  const col = COLS.find(c => c.k === ui.sort);
+  const sorter = (a, b) => { if (!col) return a.num.localeCompare(b.num, undefined, { numeric: true }); const va = col.v(a), vb = col.v(b); return (typeof va === "string" ? va.localeCompare(vb) : va - vb) * ui.dir; };
+  const groups = {};
+  list.forEach(s => { const k = s.info.dmId || s.info.dmName; (groups[k] = groups[k] || { name: s.info.dmName, doName: s.info.doName, stores: [] }).stores.push(s); });
+  const unk = g => (g.stores[0].info.dmId ? 0 : 1);
+  const gl = Object.values(groups).sort((a, b) => unk(a) - unk(b) || a.name.localeCompare(b.name));
+  let h = `<div class="tbl-wrap"><table class="t"><thead><tr>${COLS.map(c => `<th class="${c.cls || ""} ${ui.sort === c.k ? "sorted" : ""}" data-sort="${c.k}">${c.k.startsWith("hc_") ? `<span class="roledot" style="background:${ROLE[c.k.slice(3)].color}"></span>` : ""}${c.l}${ui.sort === c.k ? (ui.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>`;
+  const row = s => `<tr class="st ${ui.sel === s.num ? "sel" : ""}" data-store="${esc(s.num)}">${COLS.map(c => c.k === "name" ? `<td class="l"><span class="sname">${esc(s.info.name.replace(/ · #\d+$/, ""))}</span><span class="snum">#${esc(s.num)}</span></td>` : `<td>${c.f(c.v(s))}</td>`).join("")}</tr>`;
+  const sub = (label, extra, arr) => {
+    const agg = { hc: 0, hours: 0, ot: 0, hourly: 0, cost: 0, roles: {} };
+    arr.forEach(s => { agg.hc += s.hc; agg.hours += s.hours; agg.ot += s.otHours; agg.hourly += s.hourlyHours; agg.cost += s.cost; ROLES.forEach(r => agg.roles[r.key] = (agg.roles[r.key] || 0) + (s.headcount[r.key] || 0)); });
+    const p = pct(agg.ot, agg.hourly);
+    return `<td class="l">${label}${extra ? ` <span class="sub">${extra}</span>` : ""}</td>${ROLES.map(r => `<td>${agg.roles[r.key]}</td>`).join("")}<td>${agg.hc}</td><td>${nf0.format(agg.hours)}</td><td>${h1(agg.ot)}</td><td><span class="pill ${otClass(p)}">${nf1.format(p)}%</span></td><td>${usd0.format(agg.cost)}</td><td>${usd2.format(agg.hourly ? agg.cost / agg.hourly : 0)}</td><td>${h1(agg.hc ? agg.hours / agg.hc : 0)}</td>`;
+  };
+  if (ui.sort === "dm") {
+    gl.forEach(g => { h += `<tr class="grp">${sub(esc(g.name), `${g.stores.length} store${g.stores.length === 1 ? "" : "s"}${g.doName ? " · Director " + esc(g.doName) : ""}`, g.stores)}</tr>`; g.stores.sort(sorter).forEach(s => h += row(s)); });
+  } else list.slice().sort(sorter).forEach(s => h += row(s));
+  if (list.length > 1) h += `<tr class="tot">${sub("All shown stores", "", list)}</tr>`;
+  h += `</tbody></table></div>`;
+  if (ui.sort !== "dm") h += `<p style="margin-top:8px;"><button class="btn xs" data-sort="dm">Group by District Manager again</button></p>`;
+  return h;
+}
+
+function detailHTML(s) {
+  const emps = Object.values(s.emps).sort((a, b) => ROLES.findIndex(r => r.key === a.role) - ROLES.findIndex(r => r.key === b.role) || b.hours - a.hours);
+  const lastWk = weekStart(ui.to);
+  let h = `<aside class="card detail"><div class="dh"><div><div class="ttl">${esc(s.info.name)}</div><div class="muted" style="font-size:.78rem;">District Manager: <b>${esc(s.info.dmName)}</b>${s.info.doName ? " · Director: " + esc(s.info.doName) : ""}</div></div><button class="x" id="closeDetail" aria-label="Close">×</button></div>`;
+  h += `<div class="mini"><div><div class="l">Hours</div><div class="v">${nf0.format(s.hours)}</div></div><div><div class="l">OT hrs</div><div class="v">${h1(s.otHours)}</div></div><div><div class="l">Est. cost</div><div class="v">${usd0.format(s.cost)}</div></div>
+    <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
+  h += `<div class="sect">Hours by day</div>${dayChart(s.days, "chartStore", 460)}`;
+  h += `<div class="sect">People (${emps.length}) <span style="text-transform:none;letter-spacing:0;font-weight:600;">· “This wk” = hours in the week of ${dayLabel(lastWk, true)}</span></div>`;
+  h += `<div class="tbl-wrap"><table class="t"><thead><tr><th class="l">Name</th><th>Rate</th><th>Hours</th><th>OT</th><th>This wk</th><th>Cost</th></tr></thead><tbody>`;
+  emps.forEach(e => {
+    const wk = e.weeks[lastWk] || 0;
+    h += `<tr><td class="l"><span class="roledot" style="background:${ROLE[e.role].color}" title="${esc(ROLE[e.role].label)}"></span>${esc(e.name)} <span class="snum">${esc(ROLE[e.role].label)}</span>${e.adj ? ` <span class="pill na" title="Punches with an adjustment (missed punch, admin edit)">${e.adj} fix${e.adj === 1 ? "" : "es"}</span>` : ""}</td>
+      <td>${e.salaried ? `<span class="muted">salary</span>` : usd2.format(e.rate)}</td><td>${h1(e.hours)}</td><td>${e.ot ? `<b>${h1(e.ot)}</b>` : `<span class="muted">–</span>`}</td>
+      <td>${wk > OT_THRESHOLD ? `<span class="pill bad">${h1(wk)}</span>` : wk >= OT_THRESHOLD - 4 ? `<span class="pill warn">${h1(wk)}</span>` : h1(wk)}</td><td>${e.salaried ? `<span class="muted">–</span>` : usd0.format(e.cost)}</td></tr>`;
+  });
+  h += `</tbody></table></div></aside>`;
+  return h;
+}
+
+/* Staffing tab: mounts the staffing view module (staffing.js) when present */
+function renderStaffingTab() {
+  const el = $("staffingView");
+  if (typeof window.renderStaffing === "function") { try { window.renderStaffing(el, window.LM); } catch (e) { el.innerHTML = `<div class="card err">Staffing view failed: ${esc(e.message)}</div>`; } }
+  else el.innerHTML = `<div class="card empty"><h3>Staffing view coming soon</h3><p>Targets by role for each store will show here.</p></div>`;
+}
+function setTab(t) {
+  ui.tab = t; document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  $("laborView").style.display = t === "labor" ? "" : "none"; $("staffingView").style.display = t === "staffing" ? "" : "none";
+  if (t === "staffing") renderStaffingTab();
+}
+
+/* ============================================================
+   EVENTS + INIT
+   ============================================================ */
+window.openImport = openImport;
+(function init() {
+  const gateOk = () => { try { sessionStorage.setItem("leadmiViewOk", "1"); } catch (e) {} $("gate").classList.add("hidden"); };
+  let ok = false; try { ok = sessionStorage.getItem("leadmiViewOk") === "1"; } catch (e) {}
+  if (ok) $("gate").classList.add("hidden"); else setTimeout(() => $("gateInput").focus(), 100);
+  const submitGate = () => { if ($("gateInput").value.trim() === VIEW_CODE) gateOk(); else $("gateErr").textContent = "That code didn't match."; };
+  $("gateBtn").addEventListener("click", submitGate);
+  $("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") submitGate(); });
+
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  $("btnImport").addEventListener("click", openImport);
+  document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => $(b.dataset.close).classList.remove("active")));
+  const dz = $("dropZone");
+  dz.addEventListener("click", () => $("impInput").click());
+  $("impInput").addEventListener("change", e => takeFiles([...e.target.files]));
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+  dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); takeFiles([...e.dataTransfer.files]); });
+  $("impApply").addEventListener("click", applyImport);
+
+  $("fFrom").addEventListener("change", e => { ui.from = e.target.value || (LM.range && LM.range.from) || ""; if (ui.to < ui.from) ui.to = ui.from; syncFilterInputs(); render(); });
+  $("fTo").addEventListener("change", e => { ui.to = e.target.value || (LM.range && LM.range.to) || ""; if (ui.from > ui.to) ui.from = ui.to; syncFilterInputs(); render(); });
+  $("fAll").addEventListener("click", () => { if (LM.range) { ui.from = LM.range.from; ui.to = LM.range.to; syncFilterInputs(); render(); } });
+  $("fDm").addEventListener("change", e => { ui.dm = e.target.value; render(); });
+  $("q").addEventListener("input", e => { ui.q = e.target.value.trim(); render(); });
+
+  $("laborBody").addEventListener("click", e => {
+    const th = e.target.closest("[data-sort]");
+    if (th) { const k = th.dataset.sort; if (ui.sort === k) ui.dir *= -1; else { ui.sort = k; ui.dir = (k === "name" || k === "dm") ? 1 : -1; } render(); return; }
+    if (e.target.closest("#closeDetail")) { ui.sel = null; render(); return; }
+    const tr = e.target.closest("tr.st");
+    if (tr) { ui.sel = ui.sel === tr.dataset.store ? null : tr.dataset.store; render(); }
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); if (ui.sel) { ui.sel = null; render(); } } });
+
+  render();
+  loadFindMi();
+  if (window.FS_READY) loadData(); else window.addEventListener("firebase-ready", loadData, { once: true });
+})();
+</script>
+<script src="staffing.js" onerror="this.remove()"></script>
+</body>
+</html>
