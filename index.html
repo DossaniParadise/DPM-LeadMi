@@ -208,9 +208,6 @@
   .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; color: #fff; font-size: .76rem; font-weight: 700; }
   .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
   .admin-only { display: none !important; } body.is-admin .admin-only { display: inline-flex !important; }
-  /* Simple mode: bench only. Labor and People & Certs stay in the code but are hidden until they come back. */
-  body.simple .full-only { display: none !important; }
-  body.simple.is-admin .full-only { display: none !important; }
   /* View as (admins): banner + framed app while viewing as someone else */
   .va-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
   .va-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--bg, #f6f7fb); border: 1px solid var(--line, #e2e8f0); border-radius: 9px; text-align: left; cursor: pointer; font: inherit; }
@@ -327,7 +324,7 @@
   }
 </style>
 </head>
-<body class="simple">
+<body>
 
 <div id="gate" class="gate">
   <div class="box">
@@ -372,7 +369,7 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs full-only" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')">Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="people" onclick="setTab('people')">People &amp; Certs</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')">Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="people" onclick="setTab('people')">People &amp; Certs</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -381,7 +378,7 @@
   <div class="hdr-actions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
     <span class="who" id="whoChip"></span>
-    <button class="hbtn admin-only full-only" onclick="openImport()">⬆ Import roster</button>
+    <button class="hbtn admin-only" onclick="openImport()">⬆ Import roster</button>
     <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn" onclick="exportReport()">⬇ Report</button>
     <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
@@ -1619,7 +1616,6 @@ window.fsErrorText = function (e) {
   return /permission/i.test(m) ? "The database refused this (permission denied). The Firestore rules for dpm-trainmi need the LeadMi collections added. See README → Database rules." : m;
 };
 window.setTab = function (t) {
-  if (document.body.classList.contains("simple")) t = "staffing";
   currentTab = t;
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.body.classList.toggle("tab-people", t === "people");
