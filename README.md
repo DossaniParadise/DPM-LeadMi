@@ -40,6 +40,21 @@ Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `Tim
 
 Nothing is written until **Apply to database**. The first import is the baseline roster.
 
+## Sales history
+
+Settings → **Sales history** → **Import sales data** loads the sales that LeadMi learns from to suggest labor. Drop either file; it's recognized by its columns:
+
+- **Hourly sales** (RTI `Hourlysales.csv`: store × date × quarter-hour × channel). Plain `.csv` or gzip-compressed `.csv.gz`. The file is read in pieces, so the full two-year file (about 2 GB, or about 100 MB compressed) works in Chrome or Edge in under a minute.
+- **Daily sales** (the RTI cash sheet `.xlsx`: one row per store per day).
+
+The preview shows stores, dates, total sales and what will be replaced. It also flags problems:
+- **Repeated rows:** skipped, so only one copy is kept.
+- **Days with no real hourly detail:** the whole day sits in the 12:00 PM block, as with acquired stores before their POS cut over. These days are saved, but only their daily totals are used.
+- **$0 or blank days:** left out, because they're closures or missing data, not slow days.
+- **Days with exactly the same sales as the day before:** flagged as possible re-polled days.
+
+Load the full history once, then add the latest week whenever you like. Days already saved are replaced, never doubled. Writes go out in small batches, about 1,300 records for the full hourly history, which is well inside Firestore's free daily write limit. If the upload stops partway, **Resume** continues where it left off.
+
 ## Data (Firestore, project `dpm-trainmi`)
 
 | Collection | What |
@@ -49,6 +64,9 @@ Nothing is written until **Apply to database**. The first import is the baseline
 | `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
 | `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
+| `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
+| `sales_daily/{store}_{YYYY}` | one store's year of daily net sales, transactions, delivery, drive-thru count, discounts |
+| `sales_imports/{timestamp}` | sales import log (`config/sales_index` summarizes what's loaded) |
 
 Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
 
@@ -56,7 +74,7 @@ Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selecte
 
 ## Database rules
 
-LeadMi writes collections TrainMi never used (`labor_*`, `bench`, `config/auth`). Firestore denies them until the rules allow them. Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. They keep today's open access (like TrainMi); tighten them when sign-in moves to Firebase Auth.
+LeadMi writes collections TrainMi never used (`labor_*`, `sales_*`, `bench`, `config/auth`). Firestore denies them until the rules allow them. Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. They keep today's open access (like TrainMi); tighten them when sign-in moves to Firebase Auth.
 
 ## Shared data contract (`window.LM`)
 
