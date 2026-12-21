@@ -664,10 +664,14 @@
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
+  const payTxt = v => (typeof isAdmin === "function" && isAdmin()) ? money(v) : "";   // individual pay is admin-only
+  const hrRec = p => (window.LMHR && LMHR.loaded() && LMHR.find(p.eid, p.fmName || p.name, p.store || "")) || null;
   const monthsSince = iso => { if (!iso) return null; const d = new Date(iso + "T00:00:00"), n = new Date(); return Math.max(0, (n - d) / (864e5 * 30.44)); };
   const fmtLong = iso => { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
   function codePill(c) { return c ? `<span class="pill ${CODE_PILL[c] || "na"}" title="${esc(CODE_LABEL[c] || c)}">${esc(c)}</span>` : `<span class="stf-muted">—</span>`; }
   function hireCell(p, trackFrom) {
+    const hr = !p.doc.hired && hrRec(p);
+    if (hr && hr.n) return `<span tabindex="0" data-tip="${esc(LMHR.tip(hr))}">${esc(fmtLong(hr.n))} <span class="stf-muted">(HR report)</span></span>`;
     const h = p.doc.hired || p.firstSeen || "";
     if (!h) return '<span class="stf-muted">—</span>';
     if (!p.doc.hired && trackFrom && h <= trackFrom) return `<span class="stf-muted" title="On the roster since tracking started; enter the real hire date">before ${esc(fmtLong(trackFrom))}</span>`;
@@ -706,10 +710,13 @@
     const edit = G.canEdit();
     const mgrNames = [...s.gm, ...s.agm, ...s.shift].map(p => p.name);
     const listId = "stf-mentors-" + s.num;
-    const tenure = p => { const h = p.doc.hired || p.firstSeen || "", mo = monthsSince(h); return mo == null ? "" : (p.doc.hired ? "" : "~") + mo.toFixed(0) + " mo"; };
+    const tenure = p => {
+      const hr = !p.doc.hired && hrRec(p), h = p.doc.hired || (hr && hr.n) || p.firstSeen || "", mo = monthsSince(h);
+      return mo == null ? "" : (p.doc.hired || hr ? "" : "~") + (mo >= 12 ? (mo / 12).toFixed(1) + " yrs" : mo.toFixed(0) + " mo");
+    };
     const hipoSet = new Set(s.hipo);
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), money(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
       const tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
@@ -734,7 +741,7 @@
       const d = p.doc, sec = secOf(p), box = { gm: "GM", agm: "AGM", shift: "Shift", tm: "Team" };
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
-        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), money(p.rate) && money(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
+        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
         ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
           ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
@@ -785,7 +792,7 @@
         <label class="stf-note">New rate<br><input data-pf="newRate" type="number" step="0.01" style="width:80px"></label>
         <label class="stf-note">Effective<br><input data-pf="effective" type="date" value="${esc(isoDay(Date.now()))}"></label>
         <button class="btn primary" data-act="psave">Save promotion</button></div><div class="stf-note" data-pf="msg"></div></div>` : "";
-    const rows = list.length ? list.map(p => { const mo = monthsSince(p.hired); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(storeName(p.fmStore) || p.location || "")}</td><td>${esc(fmtLong(p.hired))}</td><td class="n">${mo != null ? mo.toFixed(0) : ""}</td><td>${esc(p.prevTitle || "")}</td><td class="n">${esc(money(p.prevRate))}</td><td><b>${esc(p.newTitle || "")}</b></td><td class="n">${esc(money(p.newRate))}</td><td>${esc(fmtLong(p.effective))}</td><td class="stf-muted">${esc(p.by || "")}</td><td>${edit ? `<button class="btn xs danger" data-pdel="${esc(p.id)}">Remove</button>` : ""}</td></tr>`; }).join("")
+    const rows = list.length ? list.map(p => { const mo = monthsSince(p.hired); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(storeName(p.fmStore) || p.location || "")}</td><td>${esc(fmtLong(p.hired))}</td><td class="n">${mo != null ? mo.toFixed(0) : ""}</td><td>${esc(p.prevTitle || "")}</td><td class="n">${esc(payTxt(p.prevRate))}</td><td><b>${esc(p.newTitle || "")}</b></td><td class="n">${esc(payTxt(p.newRate))}</td><td>${esc(fmtLong(p.effective))}</td><td class="stf-muted">${esc(p.by || "")}</td><td>${edit ? `<button class="btn xs danger" data-pdel="${esc(p.id)}">Remove</button>` : ""}</td></tr>`; }).join("")
       : `<tr><td colspan="11" class="stf-muted" style="text-align:center;padding:18px">No promotions logged yet.</td></tr>`;
     return `<div class="stf-panel">${form}<div class="stf-scroll"><table><thead><tr><th>Name</th><th>Location</th><th>Date of hire</th><th class="n">Tenure (mo)</th><th>Previous title</th><th class="n">Previous rate</th><th>New title</th><th class="n">New rate</th><th>Effective</th><th>By</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   }

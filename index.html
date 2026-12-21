@@ -560,8 +560,8 @@
     <div class="filters">
       <div class="fg"><label for="labFrom">From</label><input type="date" id="labFrom"></div>
       <div class="fg"><label for="labTo">To</label><input type="date" id="labTo"></div>
-      <div class="fg"><label for="labPeriod">Period</label><select id="labPeriod"><option value="">Custom dates</option></select></div>
-      <div class="fg"><label>&nbsp;</label><button class="btn xs" id="labAll">Latest import</button></div>
+      <div class="fg"><label for="labPeriod">Pay period</label><div style="display:flex;gap:4px;align-items:center;"><button class="btn xs" id="labPrev" aria-label="Previous pay period" title="Previous pay period">‹</button><select id="labPeriod"><option value="">Custom dates</option></select><button class="btn xs" id="labNext" aria-label="Next pay period" title="Next pay period">›</button></div></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs" id="labAll">Latest</button></div>
       <div class="fg"><label for="labDm">District Manager</label><select id="labDm"><option value="">All District Managers</option></select></div>
       <div class="fg"><label for="labQ">Store</label><input type="search" id="labQ" placeholder="Store # or name" style="width:150px;"></div>
       <div class="fg"><label>&nbsp;</label><button class="btn xs primary admin-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
@@ -579,9 +579,9 @@
     <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" onclick="closeModal('labImpModal')">×</button></div>
     <div class="mb">
       <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. <b>Nothing is saved until you press Apply.</b>
+        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. You can also drop the <b>HR report</b> (.xlsx) once for seniority dates and salaried managers' pay; pay rates and ZIP codes in it are not saved. <b>Nothing is saved until you press Apply.</b>
       </p>
-      <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,text/csv" multiple style="display:none;"></div>
+      <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files (or the HR report .xlsx) here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,text/csv,.xlsx" multiple style="display:none;"></div>
       <div id="labImpList" style="margin-top:10px;"></div>
       <div class="err" id="labImpErr"></div>
     </div>
@@ -1260,7 +1260,7 @@ function empLeaf(e, showStore) {
   return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp(${jsq(e.id)})">
     <div class="nm">${esc(e.name)}</div>
     <div class="pos">${esc(e.eeCode || "")}${e.eeCode ? " · " : ""}${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
-    <div class="certs">${talentPill(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager but there is no roster row">Not on roster</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
+    <div class="certs">${talentPill(e)}${yearsTag(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager but there is no roster row">Not on roster</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
   </div>`;
 }
 window.setView = function (v) { view = v; document.querySelectorAll("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); render(); };
@@ -1297,7 +1297,7 @@ function renderDetail() {
       <div style="display:flex;gap:6px;">${persisted ? `<button class="btn xs edit-only" onclick="openEmpEditor(${jsq(e.id)})">✎ Edit</button>` : e._ghost ? `<button class="btn xs edit-only" onclick="adoptGhost(${jsq(e.id)})">+ Add to roster</button>` : ""}<button class="x" onclick="closeDetail()">×</button></div>
     </div>
     <div style="margin-top:10px;">${ev.required ? meterHtml({ pct: Math.round(ev.counts.ok / ev.required * 100), compliant: ev.counts.ok, tracked: ev.required, expired: ev.counts.expired, expiring: ev.counts.expiring, missing: ev.counts.missing }) : '<span class="pill na">No certificates required for this position</span>'}</div>
-    <dl class="kv">${kv("EE Code", e.eeCode, true)}${kv("Phone", fmtPhone(e.phone), true)}${kv("Work email", e.email, true)}${kv("Personal", e.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}</dl>
+    <dl class="kv">${kv("EE Code", e.eeCode, true)}${kv("Phone", fmtPhone(e.phone), true)}${kv("Work email", e.email, true)}${kv("Personal", e.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}${hrKv(e)}</dl>
     ${talentSection(e)}
     <div class="sect">Required certificates</div>
     ${ev.items.length ? ev.items.map(i => certCard(e, i.key, i.cert, i.status, true)).join("") : `<div class="empty">Nothing required for ${esc(posLabel(e.pos))}s. Set requirements in Settings.</div>`}
@@ -1906,6 +1906,13 @@ function laborFocus(f) {
   if (!window.laborLine) return "";
   const l = laborLine(f); if (!l) return "";
   return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore(${jsq(f.num)});return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
+}
+function hrOf(e) { return window.LMHR && LMHR.loaded() ? LMHR.find(e.eid, e.name, e.storeNum) : null; }
+function yearsTag(e) { return window.LMHR && LMHR.loaded() ? LMHR.tag(e.eid, e.name, e.storeNum) : ""; }
+function hrKv(e) {
+  const r = hrOf(e); if (!r || !r.n) return "";
+  const d = iso => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return `<dt>Experience</dt><dd>${esc(LMHR.label(r.n))} <span class="sub">since ${esc(d(r.n))}</span></dd>${r.h && r.h !== r.n ? `<dt>Current hire</dt><dd>${esc(d(r.h))}</dd>` : ""}`;
 }
 function talentSection(e) {
   if (!canSeeTalent(e)) return "";
@@ -2554,8 +2561,8 @@ function startFirestore() {
 })();
 </script>
 <script src="fsync.js?v=20261221a"></script>
-<script src="labor.js?v=20261221d"></script>
-<script src="staffing.js?v=20261221f" onerror="this.remove()"></script>
+<script src="labor.js?v=20261221f"></script>
+<script src="staffing.js?v=20261221g" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221d"></script>
 <script src="home.js?v=20261221g"></script>
 </body>

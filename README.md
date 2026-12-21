@@ -79,6 +79,7 @@ Load the full history once, then add the latest week whenever you like. Days alr
 | `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
 | `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
+| `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff (no pay rates or ZIP codes) |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
 | `sales_daily/{store}_{YYYY}` | one store's year of daily net sales, transactions, delivery, drive-thru count, discounts |
 | `sales_imports/{timestamp}` | sales import log (`config/sales_index` summarizes what's loaded) |
