@@ -867,7 +867,14 @@ function titleCase(w) { return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowe
 function cleanName(raw) {
   let s = String(raw || "").replace(/\s+/g, " ").trim();
   if (s.includes(",")) { const [last, ...rest] = s.split(","); s = (rest.join(",").trim() + " " + last.trim()).trim(); }
-  const word = w => (w === w.toUpperCase() || w === w.toLowerCase()) ? w.toLowerCase().replace(/(^|['\u2019-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : w;
+  const ROMAN = /^(ii|iii|iv|vi|vii|viii)$/i, SFX = { jr: "Jr", "jr.": "Jr.", sr: "Sr", "sr.": "Sr." };
+  const word = (w, i) => {
+    if (!(w === w.toUpperCase() || w === w.toLowerCase())) return w;            // typed with care (McKenzie, DeLeon): keep
+    const lw = w.toLowerCase();
+    if (i > 0 && SFX[lw]) return SFX[lw];                                        // jr / SR. -> Jr / Sr.
+    if (i > 0 && ROMAN.test(w)) return w.toUpperCase();                         // iii -> III
+    return lw.replace(/(^|['\u2019-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/^Mc(\p{L})/u, (m, b) => "Mc" + b.toUpperCase());
+  };
   return s.split(" ").map(word).join(" ");
 }
 window.cleanName = cleanName;
@@ -2542,6 +2549,6 @@ function startFirestore() {
 <script src="labor.js?v=20261221b"></script>
 <script src="staffing.js?v=20261221f" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221d"></script>
-<script src="home.js?v=20261221c"></script>
+<script src="home.js?v=20261221g"></script>
 </body>
 </html>
