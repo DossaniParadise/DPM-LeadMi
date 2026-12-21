@@ -81,12 +81,13 @@ Load the full history once, then add the latest week whenever you like. Days alr
 | `labor_imports/{timestamp}` | import log |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff (no pay rates or ZIP codes) |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
+| `labor_variance/{store}_{YYYY-MM}` | BK Labor Variance report: each day's projected and actual sales and standard, scheduled, ideal and actual labor hours and dollars (store totals, no people) |
 | `sales_daily/{store}_{YYYY}` | one store's year of daily net sales, transactions, delivery, drive-thru count, discounts |
 | `sales_imports/{timestamp}` | sales import log (`config/sales_index` summarizes what's loaded) |
 
 **Read budget.** The free plan allows 50,000 document reads a day. `fsync.js` keeps a copy of `employees`, `bench`, `labor_people` and `labor_days` in each browser (IndexedDB) and asks Firestore only for documents whose `updatedAt` is newer than that browser's last visit. A repeat visit costs a handful of reads instead of thousands. Every write to those collections must set `updatedAt: Date.now()`, and code that deletes documents must call `FSync.markDeleted(collection, ids)`, which bumps `config/sync` so other browsers reload that collection once. Each browser also reloads everything in full after 7 days.
 
-The Today tab (`home.js`) keeps the `sales_hourly` months it reads in a separate IndexedDB store (`leadmi-sales`), stamped with `config/sales_index.lastImport.at`. Opening Today again costs no sales reads until someone imports new sales history. The first view in a browser reads about 13 month docs per store.
+The Today tab (`home.js`) keeps the `sales_hourly` months it reads in a separate IndexedDB store (`leadmi-sales`), stamped with `config/sales_index.lastImport.at`. Opening Today again costs no sales reads until someone imports new sales history. The first view in a browser reads about 13 month docs per store. `labor_variance` months are cached the same way, stamped with `config/sales_index.varianceImport.at`, so a weekly Labor Variance import doesn't make browsers re-read sales.
 
 Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
 
