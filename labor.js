@@ -181,11 +181,73 @@
     if (c.length > 1 && c.every(r => r.n === c[0].n)) c = [c[0]];
     return c.length === 1 ? c[0] : null;
   }
+  /* ---------- fuzzy HR matching: suggestions an admin confirms (typos, nicknames, married names, two-part names) ---------- */
+  const NICK = [["chris", "christopher", "christian", "christina", "christine"], ["mike", "michael"], ["josh", "joshua"], ["alex", "alexis", "alexander", "alexandra", "alejandro"],
+    ["matt", "matthew"], ["nick", "nicholas"], ["tony", "anthony", "antonio"], ["dan", "danny", "daniel"], ["dave", "david"], ["jim", "jimmy", "james"], ["bill", "billy", "will", "william"],
+    ["bob", "rob", "robert", "bobby"], ["joe", "joey", "joseph", "jose"], ["sam", "samuel", "samantha"], ["kate", "katie", "katherine", "kathryn", "catherine"], ["liz", "beth", "elizabeth"],
+    ["jen", "jenny", "jennifer"], ["jess", "jessica"], ["steve", "steven", "stephen"], ["tom", "thomas"], ["ben", "benjamin"], ["andy", "drew", "andrew"], ["greg", "gregory"],
+    ["rick", "ricky", "ricardo", "richard"], ["ed", "eddie", "edward", "eduardo"], ["fer", "fernando", "fernanda"], ["lupe", "guadalupe"], ["pancho", "paco", "francisco"],
+    ["vicky", "victoria"], ["abby", "abigail"], ["mandy", "amanda"], ["becky", "rebecca"], ["zach", "zachary"], ["nate", "nathan", "nathaniel"], ["jon", "john", "jonathan"]];
+  const NICKOF = {}; NICK.forEach(g => g.forEach(n => { NICKOF[n] = NICKOF[n] || new Set(); g.forEach(m => NICKOF[n].add(m)); }));
+  const fzTok = v => String(v || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").trim().split(/\s+/).filter(Boolean);
+  function lev(a, b) {
+    if (a === b) return 0; if (!a.length || !b.length) return a.length || b.length;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1) - (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? 1 : 0));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // how two name words relate: "same", "nick", "typo", "prefix" (Fernand/Fernando), or null
+  function wordRel(a, b) {
+    if (a === b) return "same";
+    if (NICKOF[a] && NICKOF[a].has(b)) return "nick";
+    const m = Math.max(a.length, b.length), d = lev(a, b);
+    if (Math.min(a.length, b.length) >= 3 && d <= (m >= 7 ? 2 : 1)) return "typo";
+    if (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a))) return "prefix";
+    return null;
+  }
+  const relAny = (as, bs) => { let best = null; as.forEach(a => bs.forEach(b => { const r = wordRel(a, b); if (r && (!best || r === "same")) best = r; })); return best; };
+  // best HR row for a punch name that the exact matcher missed. rows: HR rows; taken: Set of rows already matched to someone.
+  function hrSuggest(rows, name, store, taken) {
+    const t = fzTok(name); if (!t.length) return null;
+    const score = r => {
+      const f = fzTok(r.f), l = fzTok(r.l); if (!f.length || !l.length) return null;
+      const fr = relAny(t.slice(0, Math.max(1, t.length - 1)), f), lr = relAny(t.slice(1), l);
+      const joined = lev(t.join(""), f.concat(l).join("")) <= 1 || lev(t.join(""), l.concat(f).join("")) <= 1;
+      if (fr && lr) return { s: (fr === "same" ? 2 : 1) + (lr === "same" ? 2 : 1), why: fr === "same" && lr === "same" ? "same name, different spacing" : `${fr === "same" ? "" : "first name " + (fr === "nick" ? "nickname" : "spelling")}${fr !== "same" && lr !== "same" ? ", " : ""}${lr === "same" ? "" : "last name " + (lr === "nick" ? "nickname" : "spelling")}` };
+      if (joined) return { s: 3, why: "same letters, different spacing" };
+      // swapped first/last
+      if (relAny(t.slice(-1), f) === "same" && relAny(t.slice(0, 1), l) === "same") return { s: 3, why: "first and last swapped" };
+      return null;
+    };
+    const here = rows.filter(r => !taken.has(r) && hrStoreOk(r.s, store));
+    let c = here.map(r => ({ r, m: score(r) })).filter(x => x.m);
+    if (!c.length) {
+      // only one person at the store shares the first name (married or changed last name) or the last name (goes by another first name)
+      const ft = t[0], lt = t[t.length - 1];
+      const byF = here.filter(r => fzTok(r.f).some(x => wordRel(ft, x) === "same" || wordRel(ft, x) === "typo"));
+      const byL = here.filter(r => fzTok(r.l).some(x => x === lt));
+      if (byF.length === 1 && byL.length === 0) c = [{ r: byF[0], m: { s: 0, why: "same first name at this store, different last name" } }];
+      else if (byL.length === 1 && byF.length === 0) c = [{ r: byL[0], m: { s: 0, why: "same last name at this store, different first name" } }];
+    }
+    if (!c.length) c = rows.filter(r => !taken.has(r)).map(r => ({ r, m: score(r) })).filter(x => x.m && x.m.s >= 3).map(x => (x.m.why += ", at another store", x));
+    if (!c.length) return null;
+    c.sort((a, b) => b.m.s - a.m.s);
+    if (c.length > 1 && c[1].m.s === c[0].m.s) return null;   // two equally good guesses: leave it to the admin
+    return { row: c[0].r, why: c[0].m.why, strong: c[0].m.s >= 2 };
+  }
+  // confirmed pairs (labor_hr/links): punch person (hashed id) -> HR row key; rejected guesses are remembered so they aren't offered again
+  const hrKey = r => normN(r.l) + "|" + normN(r.f) + "|" + String(r.s || "").trim().toLowerCase();
   function rebuildHr() {
     hrIdx = {}; LM.hrIndex = null;
     if (!(LM.hrRows || []).length) return;
     const I = LM.hrIndex = hrIndex(LM.hrRows);
     Object.entries(LM.people || {}).forEach(([eid, p]) => { const m = hrMatch(I, p.name, p.store); if (m) hrIdx[eid] = m; });
+    const links = (LM.hrLinks || {}).links || {}, byKey = {}; LM.hrRows.forEach(r => byKey[hrKey(r)] = r);
+    Object.entries(links).forEach(([eid, k]) => { if (!hrIdx[eid] && byKey[k]) hrIdx[eid] = byKey[k]; });
   }
   const hrFor = eid => hrIdx[eid] || null;
   const yrs = iso => { const d = new Date(iso + "T12:00:00"); return isNaN(d) ? null : (Date.now() - d) / (864e5 * 365.25); };
@@ -390,7 +452,8 @@
     if (!fsReady()) { window.addEventListener("firebase-ready", loadData, { once: true }); return; }
     $("labNote").textContent = "Loading labor data…";
     try {
-      const [peopleById, pays, imps, hr] = await Promise.all([FSync.load("labor_people"), getAll("labor_payroll"), getAll("labor_imports"), FS.getDoc(FS.doc(FS.db, "labor_hr", "roster")).catch(() => null)]);
+      const [peopleById, pays, imps, hr, hrl] = await Promise.all([FSync.load("labor_people"), getAll("labor_payroll"), getAll("labor_imports"), FS.getDoc(FS.doc(FS.db, "labor_hr", "roster")).catch(() => null), FS.getDoc(FS.doc(FS.db, "labor_hr", "links")).catch(() => null)]);
+      LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
       LM.people = {}; Object.entries(peopleById).forEach(([id, p]) => LM.people[id] = Object.assign({ _id: id }, p));
       LM.payrollPeriods = pays.map(p => ({ id: p._id, from: p.from, to: p.to, rows: (p.rows || []).map(unpackR) })).sort((a, b) => a.from.localeCompare(b.from));
@@ -497,7 +560,8 @@
       const l = String(g("Legal_Lastname")).trim(), f = String(g("Legal_Firstname")).trim(); if (!l && !f) return;
       const h = serialDay(g("Hire_Date")), n = serialDay(g("Seniority_Date")) || serialDay(g("Acq.SeniorityDate")) || h;
       const salaried = /salar/i.test(String(g("Pay_Type"))), y = salaried ? +String(g("Annual_Salary")).replace(/[^0-9.]/g, "") || 0 : 0;
-      const x = { l, f, s: String(g("Store_Desc")).trim(), d: String(g("Department_Desc")).trim(), h, n }; if (y) x.y = y;   // pay rate and ZIP are left out on purpose
+      const z = (String(g("Zipcode")).match(/\d+/) || [""])[0], zip = z && z.length <= 5 ? z.padStart(5, "0") : z.slice(0, 5);   // 5-digit ZIP only (Excel drops leading zeros)
+      const x = { l, f, s: String(g("Store_Desc")).trim(), d: String(g("Department_Desc")).trim(), h, n }; if (y) x.y = y; if (/^\d{5}$/.test(zip) && zip !== "00000") x.z = zip;   // hourly pay rate is left out on purpose: RTI payroll is the source
       out.push(x);
     });
     return out;
@@ -600,13 +664,31 @@
     $("labImpList").innerHTML = h;
     $("labImpApply").disabled = false;
   }
+  // exact name matches, confirmed links, then fuzzy guesses for the rest (an admin ticks the right ones; unticked guesses are remembered as "not them")
+  function hrPlan(rows) {
+    const I = hrIndex(rows), act = Object.entries((LM._all && LM._all.people) || LM.people || {}).filter(([, p]) => p.status !== "inactive");
+    const L = LM.hrLinks || { links: {}, rejects: {} }, byKey = {}; rows.forEach(r => byKey[hrKey(r)] = r);
+    const taken = new Set(), hit = [], rest = [];
+    act.forEach(([eid, p]) => { const m = hrMatch(I, p.name, p.store) || byKey[L.links[eid]]; if (m) { taken.add(m); hit.push(eid); } else rest.push([eid, p]); });
+    const sugg = [], miss = [];
+    rest.forEach(([eid, p]) => {
+      const no = new Set((L.rejects || {})[eid] || []);
+      const g = hrSuggest(rows.filter(r => !no.has(hrKey(r))), p.name, p.store, taken);
+      if (g) { taken.add(g.row); sugg.push({ eid, p, row: g.row, key: hrKey(g.row), why: g.why, strong: g.strong }); } else miss.push(p);
+    });
+    return { act, hit, sugg, miss };
+  }
   function hrPreview(HR) {
-    const I = hrIndex(HR.rows), act = Object.entries((LM._all && LM._all.people) || LM.people || {}).filter(([, p]) => p.status !== "inactive");
-    const hit = act.filter(([, p]) => hrMatch(I, p.name, p.store)).length, sal = HR.rows.filter(r => r.y).length;
-    const miss = act.filter(([, p]) => !hrMatch(I, p.name, p.store)).map(([, p]) => p);
-    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff. Pay rates and ZIP codes are not saved.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
-      <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
-      ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> people in the punches with no match (they show no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div></details>` : ""}`;
+    const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
+    const sg = sugg.sort((a, b) => (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name));
+    const hrName = r => cleanName(r.f + " " + r.l);
+    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes (admins only). Hourly pay rates are not saved; those come from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
+      <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
+      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person.</summary>
+        <div style="max-height:260px;overflow:auto;font-size:.76rem;padding:4px 0 0 4px;">${sg.map(x => `<label style="display:flex;gap:6px;align-items:baseline;padding:2px 0;"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
+          <span><b>${esc(x.p.name)}</b> (RTI) ↔ <b>${esc(hrName(x.row))}</b> (HR report) · ${esc(storeInfo(x.p.store).name)} <span class="muted">· ${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></span></label>`).join("")}</div>
+        <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again.</div></details>` : ""}
+      ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
   async function applyImport() {
     if (!plan) return;
@@ -662,6 +744,15 @@
       if (payRows) payRows.forEach(r => touch(r.empId, p => { p.rate = r.rate; p.payRole = r.role; if (!p.name) p.name = payName(r.name); if (!p.store) p.store = r.store; if (!p.status) p.status = "active"; }));
       if (P) ops.push(["labor_imports", String(now), { at: now, by: who, from: plan.from, to: plan.to, files: [P && P.name, R && R.name].filter(Boolean), counts: { punches: P.rows.length, people: Object.keys(plan.seen).length, hires: plan.hires.length, rehires: plan.rehires.length, transfers: plan.transfers.length, checks: plan.checks.length, terms: plan.terms.length }, baseline: plan.baseline }]);
       if (pending.hr) ops.push(["labor_hr", "roster", { rows: pending.hr.rows, at: now, by: who, file: pending.hr.name, updatedAt: now }]);
+      const boxes = [...document.querySelectorAll("#labImpList .hr-link")];
+      if (boxes.length) {
+        const L = { links: Object.assign({}, (LM.hrLinks || {}).links), rejects: Object.assign({}, (LM.hrLinks || {}).rejects) };
+        boxes.forEach(b => { const e = b.dataset.eid, k = b.dataset.key;
+          if (b.checked) { L.links[e] = k; if (L.rejects[e]) L.rejects[e] = L.rejects[e].filter(x => x !== k); }
+          else L.rejects[e] = [...new Set((L.rejects[e] || []).concat(k))]; });
+        ops.push(["labor_hr", "links", { links: L.links, rejects: L.rejects, by: who, updatedAt: now }]);
+        log("info", `HR name matches: ${boxes.filter(b => b.checked).length} confirmed, ${boxes.filter(b => !b.checked).length} marked as different people`);
+      }
       // dedupe ops (last write wins) and commit in batches
       const final = new Map(); ops.forEach(([c, id, d]) => final.set(c + "/" + id, [c, id, d]));
       const all = [...final.values()].map(([c, id, d]) => { const x = clean(d); return [c, id, x, sizeOf(x)]; });
