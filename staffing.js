@@ -314,6 +314,12 @@
   .stf .stf-bar .grow{flex:1;min-width:0}
   .stf .stf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
   .stf .stf-cards .stat .v{font-variant-numeric:tabular-nums}
+  .stf .stf-fcard{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%;transition:transform .08s,box-shadow .08s}
+  .stf .stf-fcard:hover{box-shadow:var(--shadow-md,0 4px 12px rgba(0,0,0,.12));transform:translateY(-1px)}
+  .stf .stf-fcard:focus-visible{outline:3px solid var(--navy,#251d7f);outline-offset:2px}
+  .stf .stf-fcard.on{outline:3px solid var(--ink,#0f172a);outline-offset:-1px;background:var(--tint,#eef0fb)}
+  .stf .stf-fcard.on .l{color:var(--ink,#0f172a)}
+  .stf .stf-filt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border:2px dashed var(--ink,#0f172a);border-radius:10px;background:var(--surface,#fff);font-size:.85rem}
   .stf .stf-panel{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--navy,#251d7f);border-radius:10px;box-shadow:var(--shadow-sm);overflow:hidden}
   .stf .stf-panel.accent{border-top-color:var(--red,#e8091b)}
   .stf table{width:100%;border-collapse:collapse;font-size:.82rem}
@@ -689,11 +695,20 @@
     return p.doc.hired ? esc(fmtLong(h)) : `<span class="stf-muted" title="No hire date entered; this is the first punch on file">first punch ${esc(fmtLong(h))}</span>`;
   }
 
+  // Stat cards on the Bench plan double as filters for the store list.
+  const BF = {
+    gm: { txt: "a GM seat open", fn: s => !s.gm.length },
+    agm: { txt: "an AGM seat open", fn: s => !s.agm.length },
+    shift: { txt: "shift managers to hire", fn: s => s.shift.length < s.target },
+    ready: { txt: "someone coded R or R1", fn: s => s.counts.R + s.counts.R1 > 0 },
+    risk: { txt: "someone coded AR (at risk)", fn: s => s.counts.AR > 0 },
+  };
   function benchRollup(M) {
-    const st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
+    let st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
+    if (state.bf) st = st.filter(BF[state.bf].fn);
     const q = state.bq.toLowerCase();
     const rows = q ? st.filter(s => (s.name + " " + s.num + " " + s.dm + " " + s.people.map(p => p.name).join(" ")).toLowerCase().includes(q)) : st;
-    if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
+    if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? (state.bf ? `No stores with ${esc(BF[state.bf].txt)}${state.bdm || q ? " match" : ""}.` : "No stores match.") : "Import time punches on the Labor tab to build the bench plan."}</div>`;
     const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
     const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
     let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
@@ -958,15 +973,17 @@
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
+    const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     el.innerHTML = `
       <div class="stf-cards">
-        <div class="stat"><div class="l">Stores</div><div class="v">${scoped.length}</div><div class="s">${dms.length} District Manager${dms.length === 1 ? "" : "s"}</div></div>
-        <div class="stat ${tot.gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v">${tot.gmOpen}</div><div class="s">per FindMi</div></div>
-        <div class="stat ${tot.agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v">${tot.agmOpen}</div><div class="s">per FindMi</div></div>
-        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}</div><div class="s">goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}</div></div>
-        <div class="stat ok"><div class="l">Ready now / ≤1 mo</div><div class="v">${tot.ready}</div><div class="s">coded R or R1</div></div>
-        <div class="stat ${tot.risk ? "bad" : ""}"><div class="l">At risk</div><div class="v">${tot.risk}</div><div class="s">coded AR</div></div>
+        ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
+        ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, "per FindMi")}
+        ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, "per FindMi")}
+        ${card("shift", tot.shift < tot.target ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}`)}
+        ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "coded R or R1")}
+        ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "coded AR")}
       </div>
+      ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
       <div class="stf-bar">
         <select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">
@@ -975,6 +992,7 @@
       </div>
       ${sel ? benchSheet(sel, M) : ""}
       <div class="stf-panel">${benchRollup(M)}</div>`;
+    el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
     on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; renderNow(e.target); });
@@ -1031,7 +1049,7 @@
   }
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bsel: "", bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", bsel: "", bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
