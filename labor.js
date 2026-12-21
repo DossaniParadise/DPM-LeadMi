@@ -335,15 +335,42 @@
       const latest = (LM.imports || [])[0];
       ui.from = latest ? latest.from : av.from; ui.to = latest ? latest.to : av.to;
     }
-    renderLabor(); fire();
+    renderLabor(); fire(); weeklyPrompt();
   }
+
+  /* ---------- Monday reminder: admins upload last week's punches and payroll ---------- */
+  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function weeklyDue() {
+    const now = new Date(), dow = now.getDay();                       // 0 Sun … 1 Mon
+    if (dow === 0) return null;                                        // the week isn't over until Sunday ends
+    const sun = new Date(now); sun.setDate(now.getDate() - dow);       // the Sunday that just ended
+    const need = ymd(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 1));   // a file through Saturday counts
+    const punchTo = (LM.available && LM.available.to) || "";
+    const pays = LM.payrollPeriods || [], payTo = pays.length ? pays[pays.length - 1].to || "" : "";
+    const missing = [];
+    if (punchTo < need) missing.push("TimePunches.csv");
+    if (payTo < need) missing.push("Payroll.csv");
+    return missing.length ? { missing, week: ymd(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 6)) + "|" + ymd(sun), punchTo } : null;
+  }
+  function weeklyPrompt() {
+    const old = document.getElementById("weeklyBanner");
+    const admin = typeof isAdmin === "function" && isAdmin();
+    const due = admin && fsReady() && !LM.loadError ? weeklyDue() : null;
+    const key = "leadmi-weekly-hide-" + ymd(new Date());
+    if (!due || localStorage.getItem(key)) { if (old) old.remove(); return; }
+    const [a, b] = due.week.split("|"), fmt = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    let el = old; if (!el) { el = document.createElement("div"); el.id = "weeklyBanner"; const anchor = document.getElementById("simBanner") || document.querySelector("header"); anchor.after(el); }
+    el.innerHTML = `<span class="tag">WEEKLY UPLOAD</span><span>Upload last week's labor files (${fmt(a)} – ${fmt(b)}): <b>${due.missing.join(" and ")}</b>${due.punchTo ? ` · punches currently end ${fmt(due.punchTo)}` : ""}</span>
+      <button class="btn xs primary" onclick="setTab('labor');openLaborImport()">⬆ Upload now</button><button class="btn xs" onclick="localStorage.setItem('${key}','1');document.getElementById('weeklyBanner').remove()">Later today</button>`;
+  }
+  window.labWeeklyPrompt = weeklyPrompt;
   function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); if (typeof window.render === "function") try { window.render(); } catch (e) {} }
   async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); } }
 
   /* ---------- import: preview the change, then apply (like FindMi's batch import) ---------- */
   let pending = {}, plan = null;
   window.openLaborImport = function () {
-    if (typeof isAdmin === "function" && !isAdmin()) { toast("Only Overwatch admins can import labor files"); return; }
+    if (typeof isAdmin === "function" && !isAdmin()) { toast("Only admins can import labor files"); return; }
     pending = {}; plan = null; $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
   };
   async function takeFiles(files) {
@@ -504,7 +531,7 @@
     if (!LM.punches.length) {
       $("labNote").textContent = "";
       if (LM.loadError) { body.innerHTML = `<div class="card empty empty-card" style="padding:30px 20px;"><h3>Couldn't load labor data</h3><p>${esc(LM.loadError)}</p></div>`; return; }
-      body.innerHTML = `<div class="card empty empty-card" style="padding:40px 20px;"><h3>No labor data yet</h3><p>Unlock editing, then import <b>TimePunches.csv</b> and <b>Payroll.csv</b> to see hours, overtime, labor cost and headcount for every store. Add a new punch file every pay period to build history and track hires and departures.</p><p style="margin-top:12px;"><button class="btn primary" onclick="openLaborImport()">⬆ Import labor CSVs</button></p></div>`;
+      body.innerHTML = `<div class="card empty empty-card" style="padding:40px 20px;"><h3>No labor data yet</h3><p>${typeof isAdmin === "function" && isAdmin() ? "Import" : "An admin imports"} <b>TimePunches.csv</b> and <b>Payroll.csv</b> to see hours, overtime, labor cost and headcount for every store. Add a new punch file every pay period to build history and track hires and departures.</p>${typeof isAdmin === "function" && isAdmin() ? `<p style="margin-top:12px;"><button class="btn primary" onclick="openLaborImport()">⬆ Import labor CSVs</button></p>` : ""}</div>`;
       return;
     }
     const all = getCache().list;

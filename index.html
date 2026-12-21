@@ -225,6 +225,10 @@
   #simBanner { position: sticky; top: 0; z-index: 400; display: flex; align-items: center; gap: 12px; padding: 8px 18px; background: #fef3c7; border-bottom: 2px solid #f59e0b; color: #78350f; font-size: .82rem; }
   #simBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #f59e0b; color: #fff; padding: 3px 8px; border-radius: 5px; }
   #simBanner button { margin-left: auto; }
+  #weeklyBanner { display: flex; align-items: center; gap: 10px; padding: 8px 18px; background: #e0f2fe; border-bottom: 1px solid #7dd3fc; color: #0c4a6e; font-size: .82rem; }
+  #weeklyBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #0284c7; color: #fff; padding: 3px 8px; border-radius: 5px; }
+  #weeklyBanner .btn.primary { margin-left: auto; }
+  @media (max-width: 700px) { #weeklyBanner { flex-wrap: wrap; padding: 8px 12px; font-size: .76rem; } #weeklyBanner .btn.primary { margin-left: 0; } }
   /* Info tooltips: explanations live behind a small "i", not as captions */
   .itip { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--muted); background: var(--surface); font: italic 700 10px/1 Georgia, serif; cursor: help; vertical-align: 1px; margin-left: 5px; user-select: none; flex: none; text-transform: none; letter-spacing: 0; }
   .itip:hover, .itip:focus-visible { color: var(--navy); border-color: var(--navy); outline: none; box-shadow: 0 0 0 3px rgba(37,29,127,.12); }
@@ -1724,6 +1728,7 @@ function applySession(sess) {
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
   setTab("home");
   render();
+  if (window.labWeeklyPrompt) labWeeklyPrompt();
 }
 window.saveAuthSetup = async function (px) {
   const fromSettings = px === "sp"; px = px || "su";
@@ -2348,7 +2353,7 @@ window.signOut = function () {
   try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
-  SESSION = null; REAL_SESSION = null; { const sb = $("simBanner"); if (sb) sb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; selfId = null; focusId = null; clearSearch();
@@ -2549,7 +2554,7 @@ function startFirestore() {
 })();
 </script>
 <script src="fsync.js?v=20261221a"></script>
-<script src="labor.js?v=20261221b"></script>
+<script src="labor.js?v=20261221c"></script>
 <script src="staffing.js?v=20261221f" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221d"></script>
 <script src="home.js?v=20261221g"></script>
