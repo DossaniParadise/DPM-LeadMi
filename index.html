@@ -590,7 +590,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where }
+  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   const app = initializeApp({
     apiKey: "AIzaSyCLu-z6rpGkmtvsvvsqL8AyVU2uyp0fkfo",
@@ -600,7 +600,7 @@
     messagingSenderId: "319716827805",
     appId: "1:319716827805:web:d1889b51a3c17d2e0dea74"
   });
-  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where };
+  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove };
   window.dispatchEvent(new Event("firebase-ready"));
 </script>
 
@@ -677,6 +677,9 @@ let _toastT = null;
    ============================================================ */
 const $ = id => document.getElementById(id);
 function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+// A string argument for an inline handler (onclick="fn(${jsq(x)})"). esc() alone isn't enough there:
+// the browser decodes &#39; back to ' before the JS runs, so an apostrophe would end the string.
+function jsq(s) { return esc(JSON.stringify(String(s == null ? "" : s))); }
 function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(_toastT); _toastT = setTimeout(() => t.classList.remove("show"), 2200); }
 function digits(v) { return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
 function fmtPhone(raw) {
@@ -968,7 +971,7 @@ function personChip(node) {
   const rec = personRecord(node), ev = evalEmp(rec);
   const t = ev.required ? (ev.compliant ? (ev.counts.expiring ? "warn" : "ok") : "bad") : "na";
   const col = { ok: "#16a34a", warn: "#f59e0b", bad: "#e8091b", na: "#cbd5e1" }[t];
-  return `<span class="person-chip" onclick="event.stopPropagation(); selectPerson('${esc(rec.id)}', '${esc(node.id)}')"><span class="dot" style="background:${col}"></span>${esc(posLabel(node.pos))}'s own certs: ${ev.required ? ev.counts.ok + "/" + ev.required : "none required"}</span>`;
+  return `<span class="person-chip" onclick="event.stopPropagation(); selectPerson(${jsq(rec.id)}, ${jsq(node.id)})"><span class="dot" style="background:${col}"></span>${esc(posLabel(node.pos))}'s own certs: ${ev.required ? ev.counts.ok + "/" + ev.required : "none required"}</span>`;
 }
 // Returns HTML (already escaped). Contact lines stack: email on one line, phone on the next.
 function nodeSub(node) {
@@ -976,7 +979,7 @@ function nodeSub(node) {
   if (node.kind === "un") return "Stores or DMs with no Director in FindMi";
   if (node.kind === "orphans") return esc(node.address);
   const ph = fmtPhone(node.phone);
-  return [node.email ? `<span class="cp" onclick="event.stopPropagation();copyText('${esc(node.email)}')">${esc(node.email)}</span>` : "", ph ? `<a href="tel:${esc(ph.replace(/\D/g, ""))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : ""].filter(Boolean).join("<br>");
+  return [node.email ? `<span class="cp" onclick="event.stopPropagation();copyText(${jsq(node.email)})">${esc(node.email)}</span>` : "", ph ? `<a href="tel:${esc(ph.replace(/\D/g, ""))}" onclick="event.stopPropagation()">${esc(ph)}</a>` : ""].filter(Boolean).join("<br>");
 }
 function nodeEmployees(node) {
   if (node.kind === "store") return storeEmployees(node);
@@ -1051,7 +1054,7 @@ function nodeLeaf(n) {
 function empLeaf(e, showStore) {
   const ev = evalEmp(e);
   const pills = ev.items.map(i => `<span class="pill ${i.status === "ok" ? "ok" : i.status === "expiring" ? "warn" : "bad"}" title="${esc(i.label)}: ${i.status}${i.cert && i.cert.expiresAt ? " · exp " + fmtDate(i.cert.expiresAt) : ""}">${esc(i.label)}${i.status === "ok" ? " ✓" : i.status === "expiring" ? " ⏳" : i.status === "expired" ? " ✗ exp" : " ✗"}</span>`).join("");
-  return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp('${esc(e.id)}')">
+  return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp(${jsq(e.id)})">
     <div class="nm">${esc(e.name)}</div>
     <div class="pos">${esc(e.eeCode || "")}${e.eeCode ? " · " : ""}${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
     <div class="certs">${talentPill(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager but there is no roster row">Not on roster</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
@@ -1082,12 +1085,12 @@ function renderDetail() {
   const ev = evalEmp(e);
   const st = resolveStore(e);
   const otherCerts = Object.keys(e.certs || {}).filter(k => !ev.items.some(i => i.key === k) && (e.certs[k] || {}).fileUrl);
-  const kv = (k, v, copy) => v ? `<dt>${k}</dt><dd class="${copy ? "cp" : ""}" ${copy ? `onclick="copyText('${esc(v)}')"` : ""}>${esc(v)}</dd>` : "";
+  const kv = (k, v, copy) => v ? `<dt>${k}</dt><dd class="${copy ? "cp" : ""}" ${copy ? `onclick="copyText(${jsq(v)})"` : ""}>${esc(v)}</dd>` : "";
   const persisted = !e._virtual && !e._ghost;
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
       <div><h2>${esc(e.name)}</h2><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""}${st ? " · " + esc(st.name) : e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div></div>
-      <div style="display:flex;gap:6px;">${persisted ? `<button class="btn xs edit-only" onclick="openEmpEditor('${esc(e.id)}')">✎ Edit</button>` : e._ghost ? `<button class="btn xs edit-only" onclick="adoptGhost('${esc(e.id)}')">+ Add to roster</button>` : ""}<button class="x" onclick="closeDetail()">×</button></div>
+      <div style="display:flex;gap:6px;">${persisted ? `<button class="btn xs edit-only" onclick="openEmpEditor(${jsq(e.id)})">✎ Edit</button>` : e._ghost ? `<button class="btn xs edit-only" onclick="adoptGhost(${jsq(e.id)})">+ Add to roster</button>` : ""}<button class="x" onclick="closeDetail()">×</button></div>
     </div>
     <div style="margin-top:10px;">${ev.required ? meterHtml({ pct: Math.round(ev.counts.ok / ev.required * 100), compliant: ev.counts.ok, tracked: ev.required, expired: ev.counts.expired, expiring: ev.counts.expiring, missing: ev.counts.missing }) : '<span class="pill na">No certificates required for this position</span>'}</div>
     <dl class="kv">${kv("EE Code", e.eeCode, true)}${kv("Phone", fmtPhone(e.phone), true)}${kv("Work email", e.email, true)}${kv("Personal", e.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}</dl>
@@ -1096,7 +1099,7 @@ function renderDetail() {
     ${ev.items.length ? ev.items.map(i => certCard(e, i.key, i.cert, i.status, true)).join("") : `<div class="empty">Nothing required for ${esc(posLabel(e.pos))}s. Set requirements in Settings.</div>`}
     <div class="sect">Other certificates</div>
     ${otherCerts.map(k => certCard(e, k, e.certs[k], certStatus(e.certs[k]), false)).join("") || `<div class="empty" style="padding:6px;">None</div>`}
-    <div class="edit-only block" style="margin-top:8px;"><select id="otherCertSel" style="width:auto;max-width:60%;">${Object.keys(config.certs).filter(k => !ev.items.some(i => i.key === k) && !otherCerts.includes(k)).map(k => `<option value="${k}">${esc(config.certs[k].label)}</option>`).join("")}</select> <button class="btn xs" onclick="uploadCert('${esc(e.id)}', document.getElementById('otherCertSel').value)">⬆ Upload another cert</button></div>
+    <div class="edit-only block" style="margin-top:8px;"><select id="otherCertSel" style="width:auto;max-width:60%;">${Object.keys(config.certs).filter(k => !ev.items.some(i => i.key === k) && !otherCerts.includes(k)).map(k => `<option value="${k}">${esc(config.certs[k].label)}</option>`).join("")}</select> <button class="btn xs" onclick="uploadCert(${jsq(e.id)}, document.getElementById('otherCertSel').value)">⬆ Upload another cert</button></div>
     ${e._ghost ? `<p style="font-size:.74rem;color:var(--warn);margin-top:12px;">FindMi lists this person as ${esc(e.pos)} here, but there's no HR roster row. Add them to the roster (or import the sheet) before uploading certificates.</p>` : ""}`;
 }
 function certCard(e, key, c, status, required) {
@@ -1109,8 +1112,8 @@ function certCard(e, key, c, status, required) {
   const canUpload = !e._ghost;
   return `<div class="cert ${cls}">
     <div><div class="cn">${esc(label)}${required ? "" : ' <span class="pill na">optional</span>'}</div><div class="cs">${esc(stxt)}${c && c.uploadedAt ? " · uploaded " + new Date(c.uploadedAt).toLocaleDateString() + (c.uploadedBy ? " by " + esc(c.uploadedBy) : "") : ""}</div></div>
-    <div class="acts">${c && c.fileUrl ? `<a class="btn xs" href="${esc(c.fileUrl)}" target="_blank" rel="noopener">View</a>` : ""}${canUpload ? `<button class="btn xs edit-only" onclick="uploadCert('${esc(e.id)}','${key}')">${c && c.fileUrl ? "Replace" : "⬆ Upload"}</button>` : ""}${c && c.fileUrl ? `<button class="btn xs danger edit-only" onclick="removeCert('${esc(e.id)}','${key}')">Remove</button>` : ""}</div>
-    ${c && c.fileUrl ? `<div class="dates edit-only block"><label>Issued <input type="date" value="${esc(c.issuedAt || "")}" onchange="setCertDate('${esc(e.id)}','${key}','issuedAt',this.value)"></label><label>Expires <input type="date" value="${esc(c.expiresAt || "")}" onchange="setCertDate('${esc(e.id)}','${key}','expiresAt',this.value)"></label>${months ? `<span style="color:var(--muted)">valid ${months} mo</span>` : ""}</div>` : ""}
+    <div class="acts">${c && c.fileUrl ? `<a class="btn xs" href="${esc(c.fileUrl)}" target="_blank" rel="noopener">View</a>` : ""}${canUpload ? `<button class="btn xs edit-only" onclick="uploadCert(${jsq(e.id)},'${key}')">${c && c.fileUrl ? "Replace" : "⬆ Upload"}</button>` : ""}${c && c.fileUrl ? `<button class="btn xs danger edit-only" onclick="removeCert(${jsq(e.id)},'${key}')">Remove</button>` : ""}</div>
+    ${c && c.fileUrl ? `<div class="dates edit-only block"><label>Issued <input type="date" value="${esc(c.issuedAt || "")}" onchange="setCertDate(${jsq(e.id)},'${key}','issuedAt',this.value)"></label><label>Expires <input type="date" value="${esc(c.expiresAt || "")}" onchange="setCertDate(${jsq(e.id)},'${key}','expiresAt',this.value)"></label>${months ? `<span style="color:var(--muted)">valid ${months} mo</span>` : ""}</div>` : ""}
   </div>`;
 }
 window.copyText = function (t) { navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("Copied")); };
@@ -1472,7 +1475,7 @@ function viewAsRoster() {
 }
 window.openViewAs = function () {
   if (!isAdmin()) return;
-  $("vaList").innerHTML = viewAsRoster().map(r => `<button class="va-row" data-s="${esc((r.main + " " + r.sub).toLowerCase())}" onclick="startViewAs('${r.kind}','${esc(r.id)}')"><b>${esc(r.main)}</b>${r.sub ? `<span>${esc(r.sub)}</span>` : ""}</button>`).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
+  $("vaList").innerHTML = viewAsRoster().map(r => `<button class="va-row" data-s="${esc((r.main + " " + r.sub).toLowerCase())}" onclick="startViewAs('${r.kind}',${jsq(r.id)})"><b>${esc(r.main)}</b>${r.sub ? `<span>${esc(r.sub)}</span>` : ""}</button>`).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
   $("vaSearch").value = ""; $("vaModal").classList.add("active"); setTimeout(() => $("vaSearch").focus(), 30);
 };
 window.filterViewAs = function (q) {
@@ -1591,22 +1594,21 @@ function talentFocus(f) {
 function laborFocus(f) {
   if (!window.laborLine) return "";
   const l = laborLine(f); if (!l) return "";
-  return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore('${esc(f.num)}');return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
+  return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore(${jsq(f.num)});return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
 }
 function talentSection(e) {
   if (!canSeeTalent(e)) return "";
   if (e._ghost) return `<div class="sect">Talent &amp; notes</div><div class="empty" style="padding:6px;">Add this person to the roster to track potential and notes.</div>`;
   const t = e.talent || {}, notes = (e.notes || []).slice().sort((a, b) => b.at - a.at);
   const opt = (obj, cur, blank) => `<option value="">${blank}</option>` + Object.entries(obj).map(([k, v]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
-  const id = esc(e.id);
   let h = `<div class="sect">Talent &amp; notes</div><div class="talent">`;
   h += `<div class="row">${talentPill(e) || '<span class="pill na">Not assessed</span>'}${t.ready ? `<span>${esc(READY[t.ready])}</span>` : ""}${t.next ? `<span>· next role <b>${esc(posLabel(t.next))}</b></span>` : ""}${t.by ? `<span class="sub">· set by ${esc(t.by)}${t.at ? " " + new Date(t.at).toLocaleDateString() : ""}</span>` : ""}</div>`;
   h += `<div class="row edit-only block" style="margin-top:8px;">
-      <select onchange="setTalent('${id}','level',this.value)">${opt(TALENT, t.level, "Potential…")}</select>
-      <select onchange="setTalent('${id}','ready',this.value)">${opt(READY, t.ready, "Readiness…")}</select>
-      <select onchange="setTalent('${id}','next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
-  h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote('${id}',${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
-  h += `<div class="note-add edit-only block" style="margin-top:8px;"><textarea id="noteText" placeholder="Add a note: strengths, coaching, a conversation, next steps…"></textarea><div style="text-align:right;margin-top:4px;"><button class="btn xs primary" onclick="addNote('${id}')">Add note</button></div></div>`;
+      <select onchange="setTalent(${jsq(e.id)},'level',this.value)">${opt(TALENT, t.level, "Potential…")}</select>
+      <select onchange="setTalent(${jsq(e.id)},'ready',this.value)">${opt(READY, t.ready, "Readiness…")}</select>
+      <select onchange="setTalent(${jsq(e.id)},'next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
+  h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote(${jsq(e.id)},${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
+  h += `<div class="note-add edit-only block" style="margin-top:8px;"><textarea id="noteText" placeholder="Add a note: strengths, coaching, a conversation, next steps…"></textarea><div style="text-align:right;margin-top:4px;"><button class="btn xs primary" onclick="addNote(${jsq(e.id)})">Add note</button></div></div>`;
   if (!unlocked) h += `<div class="sub" style="margin-top:6px;">Read-only for your role.</div>`;
   return h + `</div>`;
 }
@@ -1629,14 +1631,17 @@ window.addNote = async function (id) {
   if (!unlocked) { toast("Your role can't edit"); return; }
   const e = talentTarget(id); const txt = ($("noteText").value || "").trim();
   if (!e || !txt) return;
-  const notes = (employees[id] ? employees[id].notes || [] : []).concat([{ at: Date.now(), by: sessionName(), text: txt.slice(0, 4000) }]);
-  try { await saveTalentDoc(e, { notes }); toast("Note added"); } catch (x) { alert("Couldn't save: " + x.message); }
+  // arrayUnion adds to what's in the database, so two people adding notes at once both keep theirs.
+  const note = { at: Date.now(), by: sessionName(), text: txt.slice(0, 4000) };
+  try { await saveTalentDoc(e, { notes: FS.arrayUnion(note) }); toast("Note added"); } catch (x) { alert("Couldn't save: " + x.message); }
 };
 window.deleteNote = async function (id, at) {
   if (!unlocked) { toast("Your role can't edit"); return; }
   const e = employees[id]; if (!e) return;
   if (!confirm("Delete this note?")) return;
-  try { await saveEmp(id, { notes: (e.notes || []).filter(n => n.at !== at) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
+  const gone = (e.notes || []).filter(n => n.at === at);
+  if (!gone.length) return;
+  try { await saveEmp(id, { notes: FS.arrayRemove(...gone) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
 };
 
 /* ============================================================
@@ -1693,7 +1698,7 @@ function renderSearch() {
     h += `<div class="res" onclick="jumpTo(${JSON.stringify(Object.assign({}, path, n.kind === "store" ? { store: n.id } : n.kind === "dm" ? { dm: n.id } : { do: n.id })).replace(/"/g, "&quot;")})"><span class="kind ${n.kind}">${n.kind === "un" ? "?" : n.kind}</span><div class="grow"><div class="t">${esc(n.name)}</div><div class="d">${esc(n.kind === "store" ? n.address : n.email || "")}</div></div>${meterHtml(a)}</div>`; }); }
   if (people.length) { h += `<div class="rh">People (${people.length}${people.length === 40 ? "+" : ""})</div>`; people.forEach(e => {
     const ev = evalEmp(e); const st = resolveStore(e);
-    h += `<div class="res" onclick="jumpToEmp('${esc(e.id)}')"><div class="grow"><div class="t">${esc(e.name)} <span class="sub">${esc(e.eeCode || "")}</span></div><div class="d">${esc(posLabel(e.pos))}${e.train ? " (training)" : ""} · ${esc(st ? st.name : e.storeDesc || "no store")}</div></div><div class="certs">${ev.required ? `<span class="pill ${ev.compliant ? "ok" : "bad"}">${ev.counts.ok}/${ev.required} certs</span>` : '<span class="pill na">none required</span>'}</div></div>`; }); }
+    h += `<div class="res" onclick="jumpToEmp(${jsq(e.id)})"><div class="grow"><div class="t">${esc(e.name)} <span class="sub">${esc(e.eeCode || "")}</span></div><div class="d">${esc(posLabel(e.pos))}${e.train ? " (training)" : ""} · ${esc(st ? st.name : e.storeDesc || "no store")}</div></div><div class="certs">${ev.required ? `<span class="pill ${ev.compliant ? "ok" : "bad"}">${ev.counts.ok}/${ev.required} certs</span>` : '<span class="pill na">none required</span>'}</div></div>`; }); }
   if (!h) h = `<div class="empty">No matches for "${esc($("q").value)}".</div>`;
   box.innerHTML = h; box.style.display = "block"; $("tree").style.display = "none";
 }
@@ -2047,7 +2052,7 @@ function startFirestore() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="labor.js?v=20261221a"></script>
-<script src="staffing.js?v=20261221a" onerror="this.remove()"></script>
+<script src="labor.js?v=20261221b"></script>
+<script src="staffing.js?v=20261221b" onerror="this.remove()"></script>
 </body>
 </html>
