@@ -523,7 +523,7 @@
   <div class="hdr-actions" id="hdrActions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
     <span class="who" id="whoChip"></span>
-    <button class="hbtn admin-only" onclick="openImport()">⬆ Import roster</button>
+    <!-- Roster now comes from the RTI time punches; the HR roster import stays in the code but is off. -->
     <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn" onclick="exportReport()">⬇ Report</button>
     <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
@@ -1115,7 +1115,7 @@ function renderStrip() {
   const t = tone(a.pct);
   $("strip").innerHTML = `
     <div class="stat ${t}"><div class="l">Compliance</div><div class="v c-${t}">${a.pct == null ? "—" : a.pct + "%"}</div><div class="s">${a.compliant} of ${a.tracked} fully certified</div></div>
-    <div class="stat"><div class="l">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants · ${Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length} on roster</div></div>
+    <div class="stat"><div class="l">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants · ${window.LM && LM.people && Object.keys(LM.people).length ? "from RTI time punches" : Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length + " on roster"}</div></div>
     <div class="stat bad"><div class="l">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">required certs not on file</div></div>
     <div class="stat bad"><div class="l">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">past their expiry date</div></div>
     <div class="stat warn"><div class="l">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">within ${config.warnDays || 30} days</div></div>
