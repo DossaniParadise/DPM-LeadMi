@@ -649,6 +649,25 @@
     let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); }, 400); });   // punches loaded or changed
   }
   root.renderHome = renderHome;
+  // Last full week vs BK Ideal for each store, for the bench page. Reads only the month or two that week falls in.
+  const icache = {};
+  root.LMIdealWeek = async function (nums) {
+    if (!fsOK()) return {};
+    if (!INDEX) await loadMeta();
+    const vs = ((INDEX || {}).variance || {}).stores || {}, out = {};
+    await Promise.all(nums.map(async num => {
+      const last = vs[num]; if (!last) return;
+      const key = num + "|" + vstamp();
+      if (!(key in icache)) icache[key] = (async () => {
+        const docs = (await Promise.all(monthsSpan(addDays(last.to, -13).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, vstamp())))).filter(Boolean);
+        const V = new Map(); docs.forEach(d => Object.entries(d.days || {}).forEach(([dd, x]) => V.set(d.month + "-" + dd, x)));
+        const P = V.size ? variancePicture(V) : null, w = P && P.last;
+        return w && w.ih ? { from: w.from, to: w.to, pct: w.pct, ih: w.ih, ah: w.ah, dh: w.dh, dd: w.dd } : null;
+      })().catch(() => null);
+      const w = await icache[key]; if (w) out[num] = w;
+    }));
+    return out;
+  };
   const homeVisible = () => $("homeView") && $("homeView").style.display !== "none";
   root.addEventListener("firebase-ready", () => { if (homeVisible()) renderHome(); });
   root.addEventListener("leadmi-tree", () => { if (homeVisible()) renderHome(); });
