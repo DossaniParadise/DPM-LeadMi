@@ -12,6 +12,7 @@ service cloud.firestore {
     match /labor_payroll/{id}  { allow read, write: if true; }
     match /labor_people/{id}   { allow read, write: if true; }
     match /labor_imports/{id}  { allow read, write: if true; }
+    match /labor_hr/{id}       { allow read, write: if true; }   // HR report: start dates, salaries (one "roster" doc)
     // LeadMi sales history (Settings → Sales history)
     match /sales_hourly/{id}   { allow read, write: if true; }
     match /sales_daily/{id}    { allow read, write: if true; }
