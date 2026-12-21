@@ -30,8 +30,10 @@
   const normName = s => {
     s = String(s || "").trim();
     if (s.includes(",")) { const [l, f] = s.split(","); s = f + " " + l; }
-    return s.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+    return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   };
+  // Doc ids for FindMi-only people keep the original key (accents dropped to a space) so saved bench notes stay attached.
+  const idName = s => { s = String(s || "").trim(); if (s.includes(",")) { const [l, f] = s.split(","); s = f + " " + l; } return s.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); };
   // Same person if first and last tokens match (handles middle names, "Last, First" and nicknames sharing a last name + first initial)
   const samePerson = (a, b) => {
     const x = normName(a).split(" "), y = normName(b).split(" ");
@@ -39,7 +41,7 @@
     const lx = x[x.length - 1], ly = y[y.length - 1];
     return lx === ly && (x[0] === y[0] || x[0][0] === y[0][0]);
   };
-  const titleName = s => { s = String(s || "").trim(); if (s.includes(",")) { const [l, f] = s.split(","); s = f.trim() + " " + l.trim(); } return s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()); };
+  const titleName = s => window.cleanName ? window.cleanName(s) : String(s || "").trim();
   const parseTs = s => { const d = new Date(s); return isNaN(d) ? null : d.getTime(); };
   const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const fmtDay = iso => { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
@@ -542,7 +544,7 @@
       if (!lmS && !fmS && !pool.length) return;
       const take = name => { const i = pool.findIndex(p => samePerson(p.name, name)); return i >= 0 ? pool.splice(i, 1)[0] : null; };
       const gm = [], agm = [], shift = [], hipo = [], tm = [];
-      const ghostId = name => "fm_" + num + "_" + normName(name).replace(/ /g, "_");
+      const ghostId = name => "fm_" + num + "_" + idName(name).replace(/ /g, "_");
       (fmS ? fmS.managers : []).forEach(m => {
         const t = String(m.title || "").toUpperCase(), hit = take(m.name);
         const rec = hit ? Object.assign({}, hit, { fmName: m.name }) : { eid: ghostId(m.name), name: titleName(m.name), role: "Mgmt Salary", ghost: true };

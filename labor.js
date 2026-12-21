@@ -98,7 +98,7 @@
   function hhmm(t) { const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i); if (!m) return ""; let h = +m[1]; const ap = (m[3] || "").toUpperCase(); if (ap === "PM" && h < 12) h += 12; if (ap === "AM" && h === 12) h = 0; return String(h).padStart(2, "0") + ":" + m[2]; }
   function dayLabel(iso, long) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "numeric", day: "numeric" }); }
   function weekStart(iso) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() - OT_WEEK_START + 7) % 7); return d.toISOString().slice(0, 10); }
-  function niceName(last, first) { const t = w => w ? w.toLowerCase().replace(/(^|[\s'-])\w/g, c => c.toUpperCase()) : ""; return (t(first) + " " + t(last)).trim(); }
+  function niceName(last, first) { return window.cleanName(((first || "") + " " + (last || "")).trim()); }
   function payName(n) { const p = String(n || "").split(","); return p.length > 1 ? niceName(p[0].trim(), p.slice(1).join(",").trim()) : niceName(n, ""); }
   const otClass = p => p >= OT_BAD_PCT ? "bad" : p >= OT_WARN_PCT ? "warn" : "ok";
 
@@ -219,7 +219,7 @@
       const pay = payIdx[p.empId];
       const role = pay ? pay.role : p.role, rate = pay ? pay.rate : 0, salaried = role === "Mgmt Salary" || !pay;
       s.hours += p.hours; if (p.adj) s.adj++;
-      const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: pay ? payName(pay.name) : niceName(p.last, p.first), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
+      const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: niceName(p.last, p.first) || (pay ? payName(pay.name) : ""), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
       e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
       const wk = weekStart(p.date); e.weeks[wk] = (e.weeks[wk] || 0) + p.hours;
       const d = s.days[p.date] || (s.days[p.date] = {}); d[role] = (d[role] || 0) + p.hours;
