@@ -535,6 +535,33 @@
       .map(([, d]) => ({ name: titleName(d.name), code: d.code }));
   }
 
+  // Last full week vs BK Ideal per store (from the Labor Variance report; home.js loads it).
+  const IDEAL = { key: "", data: {}, busy: false };
+  function loadIdeal(nums) {
+    const key = nums.join(",") + "|" + ((((window.LeadMiSalesIndex || {}).varianceImport) || {}).at || "");
+    if (IDEAL.key === key || IDEAL.busy || typeof window.LMIdealWeek !== "function") return;
+    IDEAL.busy = true;
+    window.LMIdealWeek(nums).then(d => { IDEAL.data = d || {}; IDEAL.key = ((((window.LeadMiSalesIndex || {}).varianceImport) || {}).at) ? nums.join(",") + "|" + window.LeadMiSalesIndex.varianceImport.at : key; IDEAL.busy = false; rerenderLast(); })
+      .catch(() => { IDEAL.busy = false; IDEAL.key = key; });
+  }
+  window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
+  const idealFmt = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+  // Words, not just color: "5% over", "4% under", "on Ideal".
+  function idealCell(w, who) {
+    if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
+    const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
+    const t = `${who ? who + ", w" : "W"}eek of ${idealFmt(w.from)} to ${idealFmt(w.to)}: ${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours (${h} hours ${w.dh >= 0 ? "over" : "under"}).`;
+    if (p > 3) return `<b style="color:var(--bad,#b91c1c)" title="${esc(t)}">▲ ${p}% over</b>`;
+    if (p < -3) return `<b title="${esc(t)}">▼ ${-p}% under</b>`;
+    return `<b style="color:var(--ok,#15803d)" title="${esc(t)}">✓ on Ideal</b>`;
+  }
+  function idealSum(list) {
+    const ws = list.map(s => IDEAL.data[s.num]).filter(Boolean);
+    if (!ws.length) return null;
+    const ih = ws.reduce((a, w) => a + w.ih, 0), ah = ws.reduce((a, w) => a + w.ah, 0);
+    return { from: ws[0].from, to: ws[0].to, ih, ah, dh: ah - ih, pct: ih ? ah / ih - 1 : null, n: ws.length };
+  }
+
   function rerenderLast() {
     if (!lastMount) return;
     if (DRAG.on) { pendingRender = true; return; }
@@ -703,14 +730,14 @@
     const cell = (v, bad) => v ? `<b${bad ? ' style="color:var(--bad,#b91c1c)"' : ""}>${bad ? "⚠ " : ""}${v}</b>` : '<span class="stf-muted">✓ 0</span>';
     const line = r => `<tr class="stf-row stf-dmrow ${state.bdm === r.dm ? "sel" : ""}" data-dmpick="${esc(r.dm)}" title="Show only ${esc(r.dm)}'s stores">
         <td><b>${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
-        <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td>
+        <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td><td class="n">${idealCell(idealSum(r.list), r.list.filter(s => IDEAL.data[s.num]).length + " of " + r.n + " stores")}</td>
         <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
     let body = "";
     if (byDo) {
       const dos = [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort();
-      dos.forEach(d => { body += `<tr class="stf-dm"><td colspan="8">Director of Operations: ${esc(d)}</td></tr>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(line).join(""); });
+      dos.forEach(d => { body += `<tr class="stf-dm"><td colspan="9">Director of Operations: ${esc(d)}</td></tr>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(line).join(""); });
     } else body = rows.map(line).join("");
-    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to see their stores</span></h4></div><div class="stf-scroll"><table><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to see their stores</span></h4></div><div class="stf-scroll"><table><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Last full week, all of the DM's stores together: hours worked vs BK Ideal hours">Labor vs BK Ideal</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
@@ -744,19 +771,20 @@
     if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? (state.bf ? `No stores with ${esc(BF[state.bf].txt)}${state.bdm || q ? " match" : ""}.` : "No stores match.") : "Import time punches on the Labor tab to build the bench plan."}</div>`;
     const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
     const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
-    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n" title="Last full week: hours worked vs BK Ideal hours, from the BK Labor Variance report">Labor vs BK Ideal</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
     let last = null;
     rows.forEach(s => {
       if (s.dm !== last) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
         const v = sum(g, x => x.variance);
-        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="14">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
       }
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
         <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
         <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
         <td class="n"><b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
         <td class="n">${gapCell(s.variance, varianceTip(s))}</td>
+        <td class="n">${idealCell(IDEAL.data[s.num])}</td>
         <td class="n"><b>${s.tm.length}</b>${tgt(s.T, "team")}</td>
         ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
         <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
@@ -823,6 +851,7 @@
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")}</div></div>
         <span class="stf-note">To hire: ${gapCell(s.variance, varianceTip(s))}</span>
+        ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div></div>
       ${targetPanel}
       <div class="stf-board">
@@ -985,6 +1014,7 @@
     if (state.bdm && !dms.includes(state.bdm)) state.bdm = "";
     if (!state.bdm && dms.length === 1) state.bdm = dms[0];
     const who = viewer();
+    loadIdeal(M.stores.map(s => s.num));
     // A GM lands right on their own store's bench sheet.
     const S = G.session(), me = S ? (S.refId || S.email || S.role || "") : "";
     if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
