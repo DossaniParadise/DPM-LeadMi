@@ -1475,7 +1475,9 @@ window.saveEmployee = async function () {
                  storeDesc: st ? st.fullName : (employees[id0] || {}).storeDesc || "", phone: fmtPhone($("ePhone").value), email: $("eEmail").value.trim(),
                  persEmail: $("ePers").value.trim(), status: $("eStatus").value, source: id0 ? (employees[id0].source || "manual") : "manual" };
   if (!id0) data.createdAt = Date.now();
+  const moved = id0 && digits(employees[id0].storeNum) !== digits(data.storeNum);
   await saveEmp(id, data);
+  if (moved) FSync.markMoved("employees");   // the old store's managers drop them
   closeModal("empModal"); selectedId = id; toast("Saved");
 };
 window.deleteEmployee = async function () {
@@ -1599,6 +1601,7 @@ window.applyImport = async function () {
       await b.commit();
     }
     if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); await FSync.markDeleted("employees", dels); }
+    if (ops.length) await FSync.markMoved("employees");
     toast("Imported " + ops.length + " records");
     closeModal("impModal");
   } catch (e) { alert("Import failed: " + e.message); }
@@ -1798,6 +1801,7 @@ function applySession(sess) {
   setTab("staffing");
   render();
   if (window.labWeeklyPrompt) labWeeklyPrompt();
+  syncEmployeeWatch();
 }
 window.saveAuthSetup = async function (px) {
   const fromSettings = px === "sp"; px = px || "su";
@@ -2448,23 +2452,32 @@ function fillGateStores() {
   if (cur) sel.value = cur;
 }
 let selfId = null;
-window.submitSelf = function () {
+window.submitSelf = async function () {
   const last = normName($("gLast").value), code = $("gCode").value.trim().toUpperCase(), storeNum = $("gStore").value;
   const err = $("gateErrEmp"); err.textContent = "";
   if (!last || !code || !storeNum) { err.textContent = "Enter your last name, your Paycom code, and pick your store."; return; }
-  if (!Object.keys(employees).length) { err.textContent = "Still loading the roster — try again in a moment."; return; }
-  const e = employees["ee_" + code] || Object.values(employees).find(x => (x.eeCode || "").toUpperCase() === code);
+  if (!window.FS || !FS.db) { err.textContent = "Still connecting — try again in a moment."; return; }
+  // only this person's record is read (1–2 reads), never the whole roster
+  let e = null;
+  try {
+    const d = await FS.getDoc(FS.doc(FS.db, "employees", "ee_" + code));
+    if (d.exists()) e = Object.assign({ id: d.id }, d.data());
+    else {
+      const q = await FS.getDocs(FS.query(FS.collection(FS.db, "employees"), FS.where("eeCode", "in", [...new Set([code, code.toLowerCase()])])));
+      q.forEach(x => { if (!e) e = Object.assign({ id: x.id }, x.data()); });
+    }
+  } catch (x) { err.textContent = "Couldn't reach the roster (" + (x.code || x.message) + "). Try again in a moment."; return; }
   if (!e || e.status === "T") { err.textContent = "No active employee with that code. Check the code on your Paycom profile."; return; }
   const empLast = normName(e.name).split(" ").pop();
   const rawLast = String(e.name).includes(",") ? normName(String(e.name).split(",")[0]) : empLast;
   if (last !== empLast && last !== rawLast && !normName(e.name).includes(last)) { err.textContent = "That last name doesn't match this code."; return; }
   const st = resolveStore(e);
   if (!st || st.num !== storeNum) { err.textContent = "That's not the store we have you at. Pick the store on your Paycom profile, or ask your GM."; return; }
-  selfId = e.id;
+  selfId = e.id; employees = { [e.id]: e };
   try { sessionStorage.setItem("leadmiSelf", e.id); } catch (x) {}
-  $("gate").classList.add("hidden"); renderSelf();
+  $("gate").classList.add("hidden"); renderSelf(); syncEmployeeWatch();
 };
-window.exitSelf = function () { selfId = null; try { sessionStorage.removeItem("leadmiSelf"); } catch (x) {} $("selfView").style.display = "none"; $("gate").classList.remove("hidden"); gateMode("emp"); };
+window.exitSelf = function () { selfId = null; try { sessionStorage.removeItem("leadmiSelf"); } catch (x) {} syncEmployeeWatch(); $("selfView").style.display = "none"; $("gate").classList.remove("hidden"); gateMode("emp"); };
 function renderSelf() {
   const box = $("selfView");
   if (!selfId) { box.style.display = "none"; return; }
@@ -2498,7 +2511,7 @@ window.signOut = function () {
   try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
-  SESSION = null; REAL_SESSION = null; { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; selfId = null; focusId = null; clearSearch();
@@ -2661,6 +2674,7 @@ window.applySync = async function () {
     await b.commit();
     const migrated = picked.filter(a => a.type === "migrate").map(a => a.id);
     if (migrated.length) await FSync.markDeleted("employees", migrated);
+    if (picked.some(a => a.type === "move")) await FSync.markMoved("employees");
     fmSnapshot = snap;
     toast(picked.length ? picked.length + " roster update" + (picked.length === 1 ? "" : "s") + " applied" : "Snapshot saved");
     closeModal("syncModal");
@@ -2686,13 +2700,48 @@ function startFirestore() {
     e => { console.warn("auth", e); AUTH = null; authDone(); });
   FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
-    autoAlias = {}; applyEditAccess(); render(); renderSelf();
+    autoAlias = {}; applyEditAccess(); render(); renderSelf(); syncEmployeeWatch();
   }, e => console.warn("config", e));
+  syncEmployeeWatch();
+}
+/* ---------- What this browser downloads ----------
+   Admins, support and viewers read every store. Store managers, DMs and DOs read only their own stores
+   (plus records with no store, such as DM and DO cert records), so a GM's visit costs a store's worth of
+   reads at most. An admin "viewing as" someone keeps their own scope. Before anyone signs in nothing is
+   downloaded; a crew member checking their certs reads only their own record. */
+function readScope() {   // undefined = not signed in, null = every store, else store numbers
+  const s = REAL_SESSION || SESSION;
+  if (!s) return undefined;
+  if (s.scope === "all" || !s.stores) return null;
+  const nums = new Set([...s.stores].map(String));
+  // Settings aliases: payroll/RTI numbers that stand for one of these FindMi stores
+  Object.entries(config.storeAliases || {}).forEach(([k, v]) => { if (nums.has(digits(v))) { nums.add(String(k)); nums.add(digits(k)); } });
+  nums.delete("");
+  return [...nums].sort();
+}
+window.LeadMiReadScope = readScope;
+let empStop = null, empKey = null;
+function gotEmployees(docs) {
+  const next = {}; Object.entries(docs).forEach(([id, d]) => next[id] = Object.assign({ id }, d));
+  employees = next; autoAlias = {}; render(); renderSelf(); if (searchQ) renderSearch();
+}
+function syncEmployeeWatch() {
+  if (!window.FS || !FS.db || !window.FSync) return;
+  const sc = readScope();
+  const spec = sc ? { field: "storeNum", values: sc.concat([""]) } : null;
+  const key = sc === undefined ? (selfId ? "self:" + selfId : "none") : sc === null ? "all" : "stores:" + spec.values.join(",");
+  if (key === empKey) return;
+  empKey = key; if (empStop) { empStop(); empStop = null; }
+  window.dispatchEvent(new Event("leadmi-scope"));   // labor.js reloads for the new scope
+  const onErr = e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; };
+  if (key === "none") { if (Object.keys(employees).length) gotEmployees({}); return; }
+  if (key.startsWith("self:")) {
+    const id = selfId;
+    empStop = FS.onSnapshot(FS.doc(FS.db, "employees", id), snap => gotEmployees(snap.exists() ? { [id]: snap.data() } : {}), onErr);
+    return;
+  }
   // cached in this browser; Firestore is only asked for what changed since the last visit (fsync.js)
-  FSync.watch("employees", docs => {
-    const next = {}; Object.entries(docs).forEach(([id, d]) => next[id] = Object.assign({ id }, d));
-    employees = next; autoAlias = {}; render(); renderSelf(); if (searchQ) renderSearch();
-  }, e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; });
+  empStop = FSync.watch("employees", gotEmployees, onErr, spec);
 }
 (function init() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
@@ -2703,10 +2752,10 @@ function startFirestore() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="fsync.js?v=20261221b"></script>
-<script src="labor.js?v=20261221r"></script>
+<script src="fsync.js?v=20261221c"></script>
+<script src="labor.js?v=20261221s"></script>
 <script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261221r" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261221s" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221f"></script>
 <script src="home.js?v=20261221r"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->

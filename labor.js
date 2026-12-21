@@ -463,25 +463,42 @@
   const packR = r => ({ store: r.store, e: r.empId, tc: r.timecard || "", n: r.name, r: r.role, rate: r.rate, reg: r.reg, ot: r.ot, prem: r.prem, tot: r.total });
   const unpackR = x => ({ store: x.store, empId: x.e, timecard: x.tc, name: x.n, role: x.r, rate: x.rate, reg: x.reg, ot: x.ot, prem: x.prem, total: x.tot });
   const fsReady = () => window.FS && FS.db && FS.getDocs;
-  async function getAll(col, ...cons) { const snap = await FS.getDocs(cons.length ? FS.query(FS.collection(FS.db, col), ...cons) : FS.collection(FS.db, col)); const out = []; snap.forEach(d => out.push(Object.assign({ _id: d.id }, d.data()))); return out; }
 
   let dayDocs = {};   // docId -> {store, month, group, punches:[packed]}
   async function loadMonths(months) {
     const need = months.filter(m => !loadedMonths.has(m)); if (!need.length) return;
     for (let i = 0; i < need.length; i += 10) {
       // cached in this browser; only changed months are re-read (fsync.js)
-      const docs = await FSync.loadWhere("labor_days", "month", need.slice(i, i + 10));
+      const docs = await FSync.loadWhere("labor_days", "month", need.slice(i, i + 10), loadScope);
       Object.entries(docs).forEach(([id, d]) => dayDocs[id] = Object.assign({ _id: id }, d));
     }
     need.forEach(m => loadedMonths.add(m));
     LM.punches = [];
     Object.values(dayDocs).forEach(d => (d.punches || []).forEach(x => LM.punches.push(unpackP(d.store, d.group || "", x))));
   }
+  // Only the signed-in person's stores are downloaded (index.html readScope): admins get every store,
+  // a GM their store, a DM or DO theirs. Nothing is read before sign-in.
+  let loadScope = null, loadedKey = null;
+  function scopeNow() {
+    const sc = window.LeadMiReadScope ? window.LeadMiReadScope() : undefined;
+    return sc === undefined ? undefined : sc === null ? null : { field: "store", values: sc };
+  }
+  const scopeKey = sc => sc === undefined ? "none" : sc === null ? "all" : sc.values.join(",");
+  window.addEventListener("leadmi-scope", () => {
+    const sc = scopeNow(); if (scopeKey(sc) === loadedKey) return;
+    loadedMonths = new Set(); dayDocs = {};
+    LM.people = {}; LM.punches = []; LM.payroll = []; LM.payrollPeriods = []; LM.imports = []; LM.available = null; LM._all = null;
+    loadData();
+  });
   async function loadData() {
     if (!fsReady()) { window.addEventListener("firebase-ready", loadData, { once: true }); return; }
+    const sc = scopeNow(); loadedKey = scopeKey(sc);
+    if (sc === undefined) return;   // not signed in yet: the sign-in fires leadmi-scope
+    loadScope = sc;
     $("labNote").textContent = "Loading labor data…";
     try {
-      const [peopleById, pays, imps, hr, hrl] = await Promise.all([FSync.load("labor_people"), getAll("labor_payroll"), getAll("labor_imports"), FS.getDoc(FS.doc(FS.db, "labor_hr", "roster")).catch(() => null), FS.getDoc(FS.doc(FS.db, "labor_hr", "links")).catch(() => null)]);
+      const rows = o => Object.entries(o).map(([id, d]) => Object.assign({ _id: id }, d));
+      const [peopleById, pays, imps, hr, hrl] = await Promise.all([FSync.load("labor_people", sc), FSync.load("labor_payroll").then(rows), FSync.load("labor_imports").then(rows), FS.getDoc(FS.doc(FS.db, "labor_hr", "roster")).catch(() => null), FS.getDoc(FS.doc(FS.db, "labor_hr", "links")).catch(() => null)]);
       LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
       LM.people = {}; Object.entries(peopleById).forEach(([id, p]) => LM.people[id] = Object.assign({ _id: id }, p));
@@ -782,7 +799,7 @@
       if (R) {
         const pf = ($("labPayFrom") || {}).value || plan.payFrom, pt = ($("labPayTo") || {}).value || plan.payTo;
         payRows = R.rows;
-        ops.push(["labor_payroll", pf + "_" + pt, { from: pf, to: pt, rows: R.rows.map(packR), importedAt: now, by: who, file: R.name }]);
+        ops.push(["labor_payroll", pf + "_" + pt, { from: pf, to: pt, rows: R.rows.map(packR), importedAt: now, by: who, file: R.name, updatedAt: now }]);
       }
       // people
       const people = Object.assign({}, LM.people || {});
@@ -810,7 +827,7 @@
         plan.terms.forEach(t => touch(t._id, p => { p.status = "inactive"; p.events.push({ t: "term", d: plan.from, last: t.lastSeen, store: t.store, role: t.role, auto: true }); }));
       }
       if (payRows) payRows.forEach(r => touch(r.empId, p => { p.rate = r.rate; p.payRole = r.role; if (!p.name) p.name = payName(r.name); if (!p.store) p.store = r.store; if (!p.status) p.status = "active"; }));
-      if (P) ops.push(["labor_imports", String(now), { at: now, by: who, from: plan.from, to: plan.to, files: [P && P.name, R && R.name].filter(Boolean), counts: { punches: P.rows.length, people: Object.keys(plan.seen).length, hires: plan.hires.length, rehires: plan.rehires.length, transfers: plan.transfers.length, checks: plan.checks.length, terms: plan.terms.length }, baseline: plan.baseline }]);
+      if (P) ops.push(["labor_imports", String(now), { updatedAt: now, at: now, by: who, from: plan.from, to: plan.to, files: [P && P.name, R && R.name].filter(Boolean), counts: { punches: P.rows.length, people: Object.keys(plan.seen).length, hires: plan.hires.length, rehires: plan.rehires.length, transfers: plan.transfers.length, checks: plan.checks.length, terms: plan.terms.length }, baseline: plan.baseline }]);
       if (pending.hr) ops.push(["labor_hr", "roster", { rows: pending.hr.rows, at: now, by: who, file: pending.hr.name, updatedAt: now }]);
       const boxes = [...document.querySelectorAll("#labImpList .hr-link")];
       if (boxes.length) {
@@ -853,6 +870,7 @@
       toast(P ? `Imported ${dayLabel(plan.from, true)} – ${dayLabel(plan.to, true)}` : R ? "Payroll imported" : "HR report imported: start dates and salaries");
       $("labImpModal").classList.remove("active");
       loadedMonths = new Set(); dayDocs = {}; if (FSync.refresh) FSync.refresh("labor_days");
+      if (P && FSync.markMoved) await FSync.markMoved("labor_people");   // someone may have changed store: GMs' copies reload once
       await loadData();
     } catch (e) {
       console.warn("import", e);

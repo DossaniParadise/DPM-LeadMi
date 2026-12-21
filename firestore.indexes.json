@@ -1,0 +1,8 @@
+{
+  "indexes": [
+    { "collectionGroup": "employees", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "labor_people", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "labor_days", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}
