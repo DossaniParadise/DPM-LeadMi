@@ -1263,7 +1263,7 @@ function empLeaf(e, showStore) {
   return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp(${jsq(e.id)})">
     <div class="nm">${esc(e.name)}</div>
     <div class="pos">${esc(e.eeCode || "")}${e.eeCode ? " · " : ""}${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
-    <div class="certs">${talentPill(e)}${yearsTag(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager but there is no roster row">Not on roster</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
+    <div class="certs">${talentPill(e)}${yearsTag(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager, but they have no time punches at this store">No punches</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
   </div>`;
 }
 window.setView = function (v) { view = v; document.querySelectorAll("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); render(); };
@@ -2437,7 +2437,12 @@ function planRosterSync() {
     (node.managers || []).forEach(m => {
       const title = String(m.title || "").toUpperCase(); if (!/^(GM|AGM)$/.test(title) || !(m.name || "").trim()) return;
       const rec = findByName(m.name, title);
-      if (!rec) { acts.push({ type: "missing", name: personName(m.name), pos: title, store: node, phone: m.phone || "" }); return; }
+      if (!rec) {
+        // the roster comes from RTI punches: a FindMi GM/AGM who punches at this store (salaried managers punch as "Mgmt Salary") is already on it
+        const pp = punchPeopleAt(node.num) || [];
+        if (pp.some(([, p]) => samePerson(p.name, m.name))) return;
+        acts.push({ type: "missing", name: personName(m.name), pos: title, store: node, phone: m.phone || "" }); return;
+      }
       if (claimed.has(rec.id)) { acts.push({ type: "info", text: `${rec.name} is also listed as ${title} at ${node.name} — kept at the first store found.` }); return; }
       claimed.add(rec.id);
       const cur = resolveStore(rec);
@@ -2477,7 +2482,7 @@ window.syncFindMi = async function () {
 };
 function renderSyncPlan() {
   const { cur, hier, acts } = syncPlan;
-  const tagTxt = { move: "Moved", promote: "Promoted", demote: "Position change", missing: "Not on roster", migrate: "New FindMi record", gone: "No longer in FindMi", add: "New", rem: "Removed", chg: "Changed" };
+  const tagTxt = { move: "Moved", promote: "Promoted", demote: "Position change", missing: "No punches", migrate: "New FindMi record", gone: "No longer in FindMi", add: "New", rem: "Removed", chg: "Changed" };
   let h = "";
   h += `<div class="sync-sect"><h4>Hierarchy changes since last sync <span class="n">${hier.length}</span></h4>`;
   if (!fmSnapshot) h += `<div class="sy info"><div class="d">First sync — no previous snapshot to compare against. The current FindMi hierarchy will be saved as the baseline; next time you'll see what changed.</div></div>`;
@@ -2488,11 +2493,11 @@ function renderSyncPlan() {
   h += `<div class="sync-sect"><h4>Roster updates to apply <span class="n">${actionable.length}</span></h4>`;
   if (!actionable.length) h += `<div class="sync-ok">✓ Every GM/AGM in FindMi is already on the roster at the right store with the right position.</div>`;
   acts.forEach((a, i) => {
-    const cb = (a.type === "info" || a.type === "gone") ? "" : `<input type="checkbox" data-i="${i}" ${a.type === "missing" ? "" : "checked"} onchange="syncCount()">`;
+    const cb = (a.type === "info" || a.type === "gone") ? "" : `<input type="checkbox" data-i="${i}" checked onchange="syncCount()">`;
     let t = "", d = "";
     if (a.type === "move") { t = `${esc(a.name)} — ${esc(a.from)} → <b>${esc(a.to)}</b>`; d = `${a.certs} certificate${a.certs === 1 ? "" : "s"} on file move with them (certs belong to the person, not the store).`; }
     else if (a.type === "promote" || a.type === "demote") { t = `${esc(a.name)} — ${esc(posLabel(a.from))} → <b>${esc(posLabel(a.to))}</b>${a.store ? " at " + esc(a.store) : ""}`; d = `Keeps all ${a.certs} existing certificate${a.certs === 1 ? "" : "s"}.` + (a.newReq && a.newReq.length ? ` Now also needs: <b>${esc(a.newReq.join(", "))}</b>.` : " All requirements for the new position are already on file."); }
-    else if (a.type === "missing") { t = `${esc(a.name)} — ${esc(a.pos)} at ${esc(a.store.name)} per FindMi, but not on the roster`; d = `Tick to create a roster record now (certs can be uploaded right away). When the HR sheet is imported later, the EE code row with the same name is linked to this record so nothing is duplicated or lost.`; }
+    else if (a.type === "missing") { t = `${esc(a.name)} — ${esc(a.pos)} at ${esc(a.store.name)} per FindMi, with no time punches at this store`; d = `LeadMi's roster comes from the RTI time punches. This manager doesn't punch there (or punches under a different name), so they'll be added from FindMi to show on the roster and hold certs. If they start punching under a matching name, it's the same person.`; }
     else if (a.type === "migrate") { t = `${esc(a.name)} — ${esc(posLabel(a.from))} → <b>${esc(posLabel(a.to))}</b> (new FindMi record)`; d = `Their ${a.certs} certificate${a.certs === 1 ? "" : "s"} move to the new record.`; }
     else if (a.type === "gone") { t = `${esc(a.name)} (${esc(posLabel(a.pos))}) is no longer in FindMi`; d = `Record and ${a.certs} certificate${a.certs === 1 ? "" : "s"} are kept; nothing changes. Delete or terminate them manually if they left.`; }
     else { t = esc(a.text); }
