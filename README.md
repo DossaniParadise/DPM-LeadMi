@@ -17,13 +17,15 @@ Until step 3 is done, the server says it isn't ready and LeadMi keeps the older 
 
 **Older sign-in (until codes are set up):** same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
 
+**Who can edit:** everyone is view only except Overwatch admins. An admin ticks individual people as editors in Settings → **People & access** (saved in `config/app` as `editors`). An editor can change certificates, talent notes and bench plans for the stores they can see.
+
 | Who | Sees | Can change |
 |---|---|---|
 | Overwatch admins (itsupport@, rahim@, or an `admins` entry in FindMi) | every store | everything: roster import, FindMi sync, settings, labor imports |
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
-| Director | their stores | certificates and talent notes in their stores |
-| District Manager | their stores | certificates and talent notes in their stores |
-| General Manager (store email + store password) | their store | certificates and talent notes in their store |
+| Director | their stores | nothing, unless ticked as an editor |
+| District Manager | their stores | nothing, unless ticked as an editor |
+| General Manager (store email) | their store | nothing, unless ticked as an editor |
 
 Talent and notes are only shown for people below your own level.
 

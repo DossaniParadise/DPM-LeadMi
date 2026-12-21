@@ -197,6 +197,13 @@
   .modal .mb { padding: 14px; overflow-y: auto; }
   .modal .mf { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); }
   .x { background: none; border: none; font-size: 1.2rem; color: var(--muted); }
+  .set-tabs { margin: 10px 18px 2px; flex: none; align-self: flex-start; }
+  .set-pane { display: none; } .set-pane.on { display: block; }
+  .ed-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 8px; }
+  .ed-group { position: sticky; top: 0; background: var(--tint, #f3f2fb); font-size: .66rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 10px; }
+  .ed-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: .8rem; cursor: pointer; }
+  .ed-row input { width: 16px; height: 16px; flex: none; } .ed-row .edw { flex: 1; min-width: 0; } .ed-row .edw span { display: block; font-size: .7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .ed-row .tagx { font-size: .68rem; font-weight: 700; color: var(--muted); } .ed-row input:checked ~ .tagx { color: var(--ok, #047857); }
   .fg { margin-bottom: 10px; } .fg label { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
   .fg input, .fg select { width: 100%; }
   .err { color: var(--bad); font-size: .76rem; margin-top: 6px; min-height: 1em; }
@@ -675,7 +682,14 @@
 <div class="backdrop" id="setModal">
   <div class="modal wide">
     <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
+    <div class="set-tabs seg" id="setTabs">
+      <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
+      <button data-pane="certs" onclick="setPane('certs')">Certificates</button>
+      <button data-pane="stores" onclick="setPane('stores')">Stores</button>
+      <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
+    </div>
     <div class="mb">
+      <div class="set-pane" data-pane="certs">
       <div class="sect" style="margin-top:0;">Certificate catalog</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Each certificate has a name and how long it stays valid (months; blank = never expires). Deleting one removes the requirement — already-uploaded files stay attached under "Other certificates".</p>
       <div id="certRows"></div>
@@ -692,12 +706,20 @@
         <label>Amber at ≥ <input id="sAmber" type="number" style="width:60px;padding:4px 6px;">%</label>
       </div>
 
-      <div class="sect">Store number aliases</div>
+      </div>
+      <div class="set-pane" data-pane="stores">
+      <div class="sect" style="margin-top:0;">Store number aliases</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">When payroll's store number differs from FindMi's, map it here. Name matches are applied automatically and listed below so you can confirm them; unmatched roster stores are pre-filled for you to pick a FindMi store.</p>
       <div id="aliasRows"></div>
       <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
 
+      </div>
+      <div class="set-pane" data-pane="access">
       <input type="hidden" id="sView"><input type="hidden" id="sEdit">
+      <div class="sect" style="margin-top:0;">Who can edit</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Everyone is view only unless you tick them here. Overwatch admins can always edit. Editors can change certificates, talent notes and bench plans for the stores they can see. Changes apply when you click <b>Save settings</b>.</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;"><input type="search" id="edSearch" placeholder="Search people or stores" oninput="filterEditors(this.value)" style="flex:1;min-width:180px;"><span class="sub" id="edCount" style="font-size:.74rem;"></span></div>
+      <div id="edList" class="ed-list"></div>
       <div id="pwSection"><div class="sect">Sign-in passwords</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Change a role's password here when FixMi's changes. Leave a box blank to keep it. Only a hash is saved.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -725,6 +747,8 @@
         <button class="btn xs primary" onclick="sendLoginEmail()">✉ Open in email</button>
         <button class="btn xs" onclick="copyLoginEmail()">Copy message</button>
       </div>
+      </div>
+      <div class="set-pane" data-pane="sales" id="setPaneSales"></div>
       <div class="err" id="setErr"></div>
     </div>
     <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
@@ -1661,7 +1685,7 @@ function applySession(sess) {
   buildTree();
   focusId = seesAll() ? null : (findNode(sess.refId) ? sess.refId : null);
   if (!focusId && !seesAll()) { const first = Object.values(storeIndex)[0]; if (first && SESSION.stores.size === 1) focusId = first.id; }
-  setLock(!!sess._sim || !["admin", "director", "coach", "manager"].includes(sess.role));
+  setLock(!canEditSession(sess));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
   setTab("staffing");
@@ -1972,6 +1996,8 @@ window.openSettings = function () {
   $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
   renderAliasRows();
   renderLoginPicker();
+  renderEditors();
+  setPane(setPaneNow);
   $("setErr").textContent = "";
   $("setModal").classList.add("active");
 };
@@ -2133,14 +2159,50 @@ window.saveSettings = async function () {
   const clean = bag => { const o = {}; Object.keys(bag).forEach(p => { const a = (bag[p] || []).filter(k => certs[k]); if (a.length) o[p] = a; }); return o; };
   const next = { certs, requirements: clean(reqDraft.r), trainingRequirements: clean(reqDraft.t),
                  warnDays: Number($("sWarnDays").value) || 30, greenPct: Number($("sGreen").value) || 90, amberPct: Number($("sAmber").value) || 70,
-                 storeAliases: readAliasRows(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
-  try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
+                 storeAliases: readAliasRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
+  try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); config = Object.assign({}, config, next); applyEditAccess(); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
   catch (e) { $("setErr").textContent = "Couldn't save: " + e.message; }
 };
 
 /* ============================================================
    ACCESS
    ============================================================ */
+/* Editing is per person: Overwatch admins always, everyone else only when an admin ticks them in
+   Settings → People & access (config/app editors: { email: true }). Viewing as someone never edits. */
+function canEditSession(s) { return !!s && !s._sim && (s.role === "admin" || !!(config.editors || {})[String(s.email || "").toLowerCase()]); }
+function applyEditAccess() { if (SESSION && !SESSION._sim && canEditSession(SESSION) !== unlocked) setLock(!canEditSession(SESSION)); }
+let setPaneNow = "access";
+window.setPane = function (k) {
+  setPaneNow = k;
+  document.querySelectorAll("#setModal .set-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
+  document.querySelectorAll("#setTabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === k));
+  // Save/Cancel only matter for panes with saved fields
+  document.querySelector("#setModal .mf").style.display = k === "sales" ? "none" : "";
+};
+let edDraft = null;
+function renderEditors() {
+  edDraft = Object.assign({}, config.editors || {});
+  const people = loginDirectory().filter(p => p.role !== "admin");
+  const groups = [["director", "Directors"], ["coach", "District Managers"], ["manager", "Stores (General Manager)"], ["support", "Support staff"], ["viewer", "Viewers"]];
+  $("edList").innerHTML = groups.map(([r, l]) => {
+    const rows = people.filter(p => p.role === r);
+    if (!rows.length) return "";
+    return `<div class="ed-group">${esc(l)}</div>` + rows.map(p => `<label class="ed-row" data-s="${esc((p.name + " " + p.email).toLowerCase())}"><input type="checkbox" data-email="${esc(p.email)}" ${edDraft[p.email] ? "checked" : ""} onchange="toggleEditor(this)"><span class="edw">${esc(p.name)}<span>${esc(p.email)}</span></span><span class="tagx">${edDraft[p.email] ? "Editor" : "View only"}</span></label>`).join("");
+  }).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
+  $("edSearch").value = ""; edCount();
+}
+window.toggleEditor = function (cb) {
+  const e = cb.dataset.email;
+  if (cb.checked) edDraft[e] = true; else delete edDraft[e];
+  cb.parentNode.querySelector(".tagx").textContent = cb.checked ? "Editor" : "View only";
+  edCount();
+};
+function edCount() { const n = Object.keys(edDraft || {}).length; $("edCount").textContent = n ? n + " editor" + (n === 1 ? "" : "s") + " (plus Overwatch admins)" : "Everyone is view only (except Overwatch admins)"; }
+window.filterEditors = function (q) {
+  q = (q || "").toLowerCase().trim();
+  document.querySelectorAll("#edList .ed-row").forEach(r => r.style.display = r.dataset.s.includes(q) ? "" : "none");
+};
+function readEditors() { return Object.assign({}, edDraft || config.editors || {}); }
 window.closeModal = id => { $(id).classList.remove("active"); if (id === "setModal") reqDraft = null; };
 function openPw() { $("pwInput").value = ""; $("pwErr").textContent = ""; $("pwModal").classList.add("active"); setTimeout(() => $("pwInput").focus(), 80); }
 window.toggleLock = function () { if (unlocked) setLock(true); else openPw(); };
@@ -2402,7 +2464,7 @@ function startFirestore() {
     e => { console.warn("auth", e); AUTH = null; authDone(); });
   FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
-    autoAlias = {}; render(); renderSelf();
+    autoAlias = {}; applyEditAccess(); render(); renderSelf();
   }, e => console.warn("config", e));
   FS.onSnapshot(FS.collection(FS.db, "employees"), snap => {
     const next = {}; snap.forEach(d => next[d.id] = Object.assign({ id: d.id }, d.data()));
@@ -2419,7 +2481,7 @@ function startFirestore() {
 })();
 </script>
 <script src="labor.js?v=20261221b"></script>
-<script src="staffing.js?v=20261221b" onerror="this.remove()"></script>
-<script src="sales.js?v=20261221b"></script>
+<script src="staffing.js?v=20261221c" onerror="this.remove()"></script>
+<script src="sales.js?v=20261221c"></script>
 </body>
 </html>

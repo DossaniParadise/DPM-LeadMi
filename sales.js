@@ -321,8 +321,10 @@
   function init() {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     document.body.insertAdjacentHTML("beforeend", modal);
-    const sm = document.querySelector("#setModal .mb"), anchor = $("setErr");
-    if (sm) { const box = document.createElement("div"); box.innerHTML = section; anchor && anchor.parentNode === sm ? sm.insertBefore(box, anchor) : sm.appendChild(box); }
+    const pane = $("setPaneSales"), sm = document.querySelector("#setModal .mb"), anchor = $("setErr");
+    const box = document.createElement("div"); box.innerHTML = section.replace('<div class="sect">', '<div class="sect" style="margin-top:0;">');
+    if (pane) pane.appendChild(box);
+    else if (sm) anchor && anchor.parentNode === sm ? sm.insertBefore(box, anchor) : sm.appendChild(box);
     const dz = $("salesImpDrop"), inp = $("salesImpInput");
     dz.addEventListener("click", () => inp.click());
     inp.addEventListener("change", () => { if (inp.files[0]) takeFile(inp.files[0]); });
