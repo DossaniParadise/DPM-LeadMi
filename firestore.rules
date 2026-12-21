@@ -18,5 +18,7 @@ service cloud.firestore {
     match /sales_imports/{id}  { allow read, write: if true; }
     // LeadMi bench plan
     match /bench/{id}          { allow read, write: if true; }
+    // Sign-in codes: only the fixmi-notify server (service account) touches these. Never open to browsers.
+    match /login_codes/{id}    { allow read, write: if false; }
   }
 }
