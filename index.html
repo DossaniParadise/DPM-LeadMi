@@ -1759,6 +1759,10 @@ function restoreSession() {
    sign-in on this device. Until the server is set up (status.ready false), the old flow stays on. */
 const LOGIN_API = "https://dpm-leadmi.vercel.app/api/leadmi-login";
 let CODE_MODE = null;       // null = still asking the server, true = codes, false = passwords
+/* Switch for emailed-code sign-in. false = everyone uses the older email (+ password) sign-in.
+   Add ?codes=1 to the address to try code sign-in on this browser while it's off for everyone
+   (?codes=0 clears that). Set back to true to turn it on for everyone. */
+const CODE_SIGNIN_ON = false;
 async function loginApi(body) {
   const r = await fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -1829,6 +1833,13 @@ function restoreCodeSession() {
 }
 function startCodeAuth() {
   FA.onAuthStateChanged(FA.auth, u => { fbUser = u; if (u && CODE_MODE !== false) restoreCodeSession(); });
+  let tryCodes = false;
+  try {
+    const q = new URLSearchParams(location.search).get("codes");
+    if (q === "1") localStorage.setItem("leadmi_try_codes", "1"); else if (q === "0") localStorage.removeItem("leadmi_try_codes");
+    tryCodes = localStorage.getItem("leadmi_try_codes") === "1";
+  } catch (e) {}
+  if (!CODE_SIGNIN_ON && !tryCodes) { setCodeMode(false); return; }
   loginApi({ action: "status" }).then(j => setCodeMode(!!j.ready)).catch(() => setCodeMode(false));
 }
 
