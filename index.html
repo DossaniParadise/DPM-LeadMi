@@ -703,6 +703,21 @@
       </div>
       <div class="err" id="spErr"></div>
       <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button>
+
+      <div class="sect">Email someone their login</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Pick anyone in FindMi. LeadMi fills in the app link, their username (the email FindMi has for them) and their password, then opens the message in your email app or copies it.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="fg"><label>Who</label><select id="lgWho" onchange="pickLogin()"></select></div>
+        <div class="fg" id="lgPwBox" style="display:none;"><label id="lgPwLabel">Role password</label><input type="password" id="lgPw" autocomplete="off" placeholder="Type it once; it isn't saved" oninput="composeLogin()"></div>
+      </div>
+      <div class="sub" id="lgInfo" style="font-size:.74rem;margin-bottom:8px;"></div>
+      <div class="fg"><label>To</label><input id="lgTo" autocomplete="off"></div>
+      <div class="fg"><label>Subject</label><input id="lgSubj" autocomplete="off"></div>
+      <div class="fg"><label>Message</label><textarea id="lgBody" rows="11" style="width:100%;resize:vertical;font-size:.82rem;"></textarea></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn xs primary" onclick="sendLoginEmail()">✉ Open in email</button>
+        <button class="btn xs" onclick="copyLoginEmail()">Copy message</button>
+      </div>
       <div class="err" id="setErr"></div>
     </div>
     <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
@@ -1862,8 +1877,100 @@ window.openSettings = function () {
   $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
   $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
   renderAliasRows();
+  renderLoginPicker();
   $("setErr").textContent = "";
   $("setModal").classList.add("active");
+};
+/* ---------- Email someone their login (Settings, admins) ----------
+   Username = the email FindMi has for them. Password:
+     passwords not switched on yet (no config/auth) -> email alone signs in
+     store (GM)   -> computed from the store-password prefix/suffix, like FixMi
+     role people  -> only a hash is saved, so the admin types the role password once; it's checked
+                     against the hash and kept only in this tab (never saved). */
+const ADMIN_NAMES = { "rahim@dossaniparadise.com": "Rahim Virani", "itsupport@dossaniparadise.com": "IT Support" };
+const loginPwTyped = {};   // role -> password typed this session, in memory only
+function loginDirectory() {
+  const M = findmi || {}, list = [], seen = new Set();
+  // One entry per email, added in the order sign-in checks roles, so the role shown is the one they get.
+  const add = (role, name, email, extra) => { const lc = String(email || "").trim().toLowerCase(); if (!lc || seen.has(lc)) return; seen.add(lc); list.push(Object.assign({ role, name: name || lc, email: lc }, extra || {})); };
+  const tier = t => Object.values(M.admins || {}).filter(a => a && String(a.tier || "").toLowerCase() === t);
+  Object.values(M.viewers || {}).concat(tier("viewer")).forEach(v => add("viewer", v.name, v.email));
+  Object.entries(VIEWER_STAFF).forEach(([e, n]) => add("viewer", n, e));
+  Object.values(M.supportStaff || M.support || {}).concat(tier("support")).forEach(v => add("support", v.name, v.email));
+  Object.entries(SUPPORT_STAFF).forEach(([e, n]) => add("support", n, e));
+  ADMIN_EMAILS.forEach(e => { if (!tier("viewer").concat(tier("support")).some(x => (x.email || "").toLowerCase() === e)) add("admin", ADMIN_NAMES[e], e); });
+  Object.values(M.admins || {}).forEach(a => add("admin", a.name, a.email));
+  Object.values(M.directors || {}).forEach(d => add("director", d.name, d.email));
+  Object.values(M.areaCoaches || {}).forEach(c => add("coach", c.name, c.email));
+  Object.values(M.restaurants || {}).filter(isRestaurant).forEach(r => add("manager", storeShort(r), r.email, { store: r, k: (digits(r.storeNumber) || "").padStart(6, "0") }));
+  return list.sort((a, b) => (a.k || a.name).localeCompare(b.k || b.name, undefined, { numeric: true }));
+}
+let loginList = [];
+function renderLoginPicker() {
+  loginList = loginDirectory();
+  const groups = [["admin", "Overwatch (admin)"], ["support", "Support"], ["viewer", "Viewer"], ["director", "Directors"], ["coach", "District Managers"], ["manager", "Stores (General Manager)"]];
+  $("lgWho").innerHTML = `<option value="">— pick a person or store —</option>` + groups.map(([r, l]) => {
+    const rows = loginList.map((p, i) => [p, i]).filter(([p]) => p.role === r);
+    return rows.length ? `<optgroup label="${esc(l)}">${rows.map(([p, i]) => `<option value="${i}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</optgroup>` : "";
+  }).join("");
+  ["lgTo", "lgSubj", "lgBody", "lgPw"].forEach(id => $(id).value = "");
+  $("lgPwBox").style.display = "none"; $("lgInfo").innerHTML = "";
+}
+function loginAppUrl() { return location.origin + location.pathname.replace(/index\.html$/, ""); }
+window.pickLogin = function () {
+  const p = loginList[$("lgWho").value];
+  $("lgPw").value = (p && loginPwTyped[p.role]) || "";
+  composeLogin();
+};
+window.composeLogin = async function () {
+  const p = loginList[$("lgWho").value];
+  const info = $("lgInfo"), pwBox = $("lgPwBox");
+  if (!p) { pwBox.style.display = "none"; info.innerHTML = ""; return; }
+  let pw = "", note = "";
+  const required = p.role === "manager" ? !!storePassword(p.store) : !!(AUTH && AUTH[p.role]);
+  if (p.role === "manager") {
+    pwBox.style.display = "none";
+    pw = storePassword(p.store) || "";
+    note = pw ? "Store password: the FixMi store password (prefix + store number + suffix)." : "Store passwords aren't switched on yet, so this store signs in with its email alone. Set the store prefix / suffix under Sign-in passwords above.";
+  } else if (!AUTH || !AUTH[p.role]) {
+    pwBox.style.display = "none";
+    note = `The ${esc(ROLE_NAME[p.role] || p.role)} password isn't switched on yet, so they sign in with their email alone. Set it under Sign-in passwords above.`;
+  } else {
+    pwBox.style.display = "";
+    $("lgPwLabel").textContent = (ROLE_NAME[p.role] || p.role) + " password";
+    const v = $("lgPw").value;
+    if (!v) note = `Only a hash of the ${esc(ROLE_NAME[p.role] || p.role)} password is saved, so type it once (it's the same as FixMi's). LeadMi checks it and doesn't save it.`;
+    else if ((await sha(v)) === AUTH[p.role]) { pw = v; loginPwTyped[p.role] = v; note = `<span class="c-ok">✓ That's the ${esc(ROLE_NAME[p.role] || p.role)} password.</span>`; }
+    else note = `<span class="c-bad">That doesn't match the saved ${esc(ROLE_NAME[p.role] || p.role)} password.</span>`;
+    if (loginList[$("lgWho").value] !== p) return;   // picker changed while hashing
+  }
+  info.innerHTML = `<b>${esc(ROLE_NAME[p.role] || p.role)}</b>${p.role === "manager" ? "" : " · " + esc(p.name)}. ${note}`;
+  const first = p.role === "manager" ? "" : " " + String(personName(p.name) || "").split(/\s+/)[0];
+  const what = { admin: "every store, with full admin access", support: "every store (view only)", viewer: "every store (view only)", director: "the stores in your region", coach: "the stores in your district", manager: "your store" }[p.role];
+  $("lgTo").value = p.email;
+  $("lgSubj").value = "Your DPM LeadMi login";
+  $("lgBody").value = `Hi${first},
+
+You now have access to DPM LeadMi. It shows staffing, labor and certifications for ${what}.
+
+Link: ${loginAppUrl()}
+Username: ${p.email}
+Password: ${pw || (required ? "[password]" : "none needed for now, just sign in with your email")}
+
+Bookmark the link so it's easy to find. If you have trouble signing in, reply to this email.
+
+Thanks,
+${(SESSION && (ADMIN_NAMES[SESSION.email] || SESSION.name)) || "IT Support"}`;
+};
+window.sendLoginEmail = function () {
+  const to = $("lgTo").value.trim(); if (!to) { toast("Pick someone first"); return; }
+  if (/\[password\]/.test($("lgBody").value)) { toast("Fill in the password first"); return; }
+  location.href = "mailto:" + encodeURI(to) + "?subject=" + encodeURIComponent($("lgSubj").value) + "&body=" + encodeURIComponent($("lgBody").value);
+};
+window.copyLoginEmail = function () {
+  if (!$("lgTo").value.trim()) { toast("Pick someone first"); return; }
+  const t = "To: " + $("lgTo").value + "\nSubject: " + $("lgSubj").value + "\n\n" + $("lgBody").value;
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Copied"), () => toast("Couldn't copy. Select the message and copy it."));
 };
 function renderAliasRows() {
   const box = $("aliasRows"); box.innerHTML = "";
