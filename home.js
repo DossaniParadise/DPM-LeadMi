@@ -247,6 +247,13 @@
     // this week (Mon–Sun): actual where loaded, forecast for the rest
     const wk = mondayOf(today), week = Array.from({ length: 7 }, (_, i) => addDays(wk, i)).map(d => { const a = d <= asOf ? tot(S, d) : 0; const f = a ? null : fc(d); return { iso: d, actual: a, f, val: a || (f && !f.closed ? f.total : 0) }; });
     const weekVal = week.reduce((a, x) => a + x.val, 0);
+    // suggested staffing for each day of this week: forecast days use the forecast; days already
+    // loaded use the actual sales spread over the usual hourly shape
+    week.forEach(x => {
+      const f = x.f || fc(x.iso), g = x.actual ? Object.assign({}, f, { total: x.actual, closed: false }) : f;
+      const st = g.closed || !g.shape ? HOURS.map(() => 0) : staffPlan(num, x.iso, hourly(g));
+      x.closed = !x.actual && f.closed; x.hours = st.reduce((a, v) => a + v, 0); x.peak = Math.max(0, ...st); x.open = st.filter(Boolean).length; x.holiday = holidayOf(x.iso);
+    });
     // vs last year: only days that have a last-year number (new or acquired stores have none)
     // holidays fall on different weekdays each year, so they're left out of the comparison on both sides
     let weekCmp = 0, weekLY = 0; week.forEach(x => { const ly = addDays(x.iso, -364), l = tot(S, ly); if (l && !holidayOf(x.iso) && !holidayOf(ly)) { weekLY += l; weekCmp += x.val; } });
@@ -319,6 +326,10 @@
   .home .hhtab { width: 100%; border-collapse: collapse; font-size: .74rem; margin-top: 8px; font-variant-numeric: tabular-nums; }
   .home .hhtab td, .home .hhtab th { padding: 3px 4px; text-align: center; border-bottom: 1px solid var(--line); }
   .home .hhtab th { color: var(--muted); font-weight: 700; }
+  .home .hwk td, .home .hwk th { padding: 5px 6px; } .home .hwk tr > th:first-child { text-align: left; }
+  .home .hwk th.htoday { color: var(--ink, inherit); border-bottom: 2px solid var(--accent, #3b3bb3); }
+  .home .hneed { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-top: 10px; cursor: help; }
+  .home .hneed b { font-size: 1.15rem; }
   .home .hhtab td:first-child, .home .hhtab th:first-child { text-align: left; color: var(--muted); font-weight: 700; white-space: nowrap; }
   .home .htbl { overflow-x: auto; }`;
 
@@ -366,11 +377,58 @@
     if (p.ot && p.ot.length) A.push({ c: p.ot.some(e => e.hours >= 40) ? "bad" : "up", lab: 1, t: `<b>Overtime watch (week of ${dlab(p.ot.weekStart, { month: "short", day: "numeric" })}, punches through ${dlab(p.ot.through, { month: "short", day: "numeric" })}):</b> ${p.ot.slice(0, 5).map(e => `${esc(e.name)} ${e.hours.toFixed(1)} h`).join(", ")}${p.ot.length > 5 ? ` and ${p.ot.length - 5} more` : ""}.` });
     return A;
   }
+  // People the store needs this week, from the week's suggested hours. Managers on the clock per open
+  // hour come from punches (company average; 1.5 until punches are loaded); the GM and AGM cover their usual hours,
+  // shift managers the rest; crew cover the remaining hours. Hours per person come from the store's
+  // punches, else 35 per shift manager and 25 per crew member.
+  let rosterCache = { at: 0, rows: null };
+  function rosterRow(num) {
+    const SM = root.LeadMiStaffing; if (!SM || !SM.compute || !root.LM) return null;
+    if (!rosterCache.rows || Date.now() - rosterCache.at > 60e3) { try { rosterCache = { at: Date.now(), rows: SM.compute(root.LM).rows }; } catch (e) { rosterCache = { at: Date.now(), rows: [] }; } }
+    return rosterCache.rows.find(r => r.num === num) || null;
+  }
+  function weekNeed(p) {
+    const hours = p.week.reduce((a, x) => a + x.hours, 0), open = p.week.reduce((a, x) => a + x.open, 0);
+    if (!hours) return null;
+    const R = rosterRow(p.num), H = R && R.targets && R.targets.hist;
+    const ratio = (H && H.ratio) || 1.5, avgShift = (H && H.avgShift) || 35, avgCrew = (H && H.avgCrew) || 25;
+    const salaried = R ? R.gm.length + R.agm.length : 2, sal = H && H.sal ? H.sal : salaried * 45;
+    const mgrHours = Math.min(hours, open * ratio), crewHours = Math.max(0, hours - mgrHours);
+    const shift = Math.max(0, Math.ceil((mgrHours - sal) / avgShift)), crew = Math.ceil(crewHours / avgCrew);
+    return { hours, open, mgrHours, crewHours, sal, ratio, avgShift, avgCrew, shift, crew, fromPunches: !!H,
+             have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : null };
+  }
+  const attr = t => esc(t).replace(/"/g, "&quot;");
+  function needWhy(N) {
+    return `This week's plan adds up to ${nf0.format(N.hours)} labor hours across ${nf0.format(N.open)} open hours. ` +
+      `At ${N.ratio} managers on the clock per open hour${N.fromPunches ? " (company average from punches)" : " (company default)"}, that's ${nf0.format(N.mgrHours)} manager hours. ` +
+      `The GM and AGM cover about ${nf0.format(N.sal)}, so shift managers need ${nf0.format(Math.max(0, N.mgrHours - N.sal))} hours at ~${N.avgShift} each = ${N.shift}. ` +
+      `Crew cover the other ${nf0.format(N.crewHours)} hours at ~${N.avgCrew} each = ${N.crew}. ` +
+      `${N.fromPunches ? "Hours per person come from this store's punches." : "Hours per person are company defaults until punches are loaded."} People working this week only: no extra for call-outs or training.`;
+  }
+  function weekCard(p, N) {
+    const W = p.week, tot = W.reduce((a, x) => a + x.val, 0), hrs = W.reduce((a, x) => a + x.hours, 0);
+    const cell = (x, v) => x.closed ? `<td class="hmuted">Closed</td>` : `<td>${v}</td>`;
+    const day = x => `<th${x.iso === p.today ? ' class="htoday"' : ""}>${DOWS[dowOf(x.iso)]} ${x.iso.slice(8).replace(/^0/, "")}${x.holiday ? `<div class="hmuted" style="font-weight:500">${esc(x.holiday)}</div>` : ""}</th>`;
+    const lwChg = p.lw.ly ? p.lw.cmp / p.lw.ly - 1 : null;
+    let h = `<div class="hcard hweek"><h3>This week<span class="hr">${dlab(p.wk, { month: "short", day: "numeric" })} – ${dlab(addDays(p.wk, 6), { month: "short", day: "numeric" })}</span></h3>
+      <div class="htbl"><table class="hhtab hwk"><tr><th></th>${W.map(day).join("")}<th>Week</th></tr>
+      <tr><th>Sales</th>${W.map(x => cell(x, `<span title="${attr(x.actual ? "Actual sales from the last import." : x.f ? `Forecast: ${x.f.method}.` : "")}">${usdK(x.val)}</span>${x.actual ? '<div class="hmuted">actual</div>' : ""}`)).join("")}<td><b>${usdK(tot)}</b></td></tr>
+      <tr><th>Labor hrs</th>${W.map(x => cell(x, `<span title="${attr(`Sum of suggested people each open hour: ${GUIDE.min} minimum, ${GUIDE.base} + 1 per ${usd(GUIDE.per)} in that hour's sales.`)}">${nf0.format(x.hours)}</span>`)).join("")}<td><b>${nf0.format(hrs)}</b></td></tr>
+      <tr><th>Peak people</th>${W.map(x => cell(x, x.peak)).join("")}<td>${Math.max(0, ...W.map(x => x.peak))}</td></tr></table></div>`;
+    if (N) {
+      const hv = N.have, gap = (need, have) => have == null ? "" : have >= need ? ` <span class="pill ok">have ${have}</span>` : ` <span class="pill warn">have ${have}, short ${need - have}</span>`;
+      h += `<div class="hneed" title="${attr(needWhy(N))}"><div><b>${N.crew}</b> crew${gap(N.crew, hv && hv.crew)}</div><div><b>${N.shift}</b> shift managers${gap(N.shift, hv && hv.shift)}</div><div class="hmuted">plus the GM and AGM${hv ? ` (have ${hv.gm} GM, ${hv.agm} AGM)` : ""}</div></div>
+      <div class="hnote">People needed to work this week's plan. Hover for how it's figured.${hv ? " “Have” counts the roster in People &amp; Certs." : ""}</div>`;
+    }
+    h += `<div class="hnote" style="margin-top:4px;">Last week (${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}): ${usd(p.lw.sales)}${lwChg == null ? "" : `, ${pctS(lwChg)} vs last year`}.</div></div>`;
+    return h;
+  }
   function storeView(p) {
     const f = p.days[ui.day] || p.days[0], t = p.days[0], st = t.closed ? HOURS.map(() => 0) : staffPlan(p.num, t.iso, hourly(t));
     const peak = Math.max(0, ...st), todayHours = st.reduce((a, v) => a + v, 0);
     const wkChg = p.weekLY ? p.weekCmp / p.weekLY - 1 : null, wkCls = wkChg == null ? "" : wkChg >= 0 ? "ok" : "warn";
-    const lwChg = p.lw.ly ? p.lw.cmp / p.lw.ly - 1 : null;
+    const N = weekNeed(p);
     const L = p.lab, labCls = L ? (L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok") : "";
     const stale = Math.round((Date.parse(p.today) - Date.parse(p.asOf)) / DAY);
     const A = alertsFor(p);
@@ -378,12 +436,13 @@
       <button class="hvt" data-go="day0"><div class="hk">Today · ${DOWS[dowOf(t.iso)]}</div><div class="hv">${t.closed ? "Closed" : usd(t.total)}</div><div class="hs">${t.closed ? esc(t.method) : `forecast sales${t.typical && t.A ? ` · ${pctS(t.total / t.typical - 1)} vs a normal ${DOWS[dowOf(t.iso)]}` : ""}`}</div></button>
       <button class="hvt" data-go="day0"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(todayHours)} hrs</div><div class="hs">peak ${peak} people · ${t.total && todayHours ? usd(t.total / todayHours) + " sales per labor hour" : ""}</div></button>
       <button class="hvt ${wkCls}" data-go="week"><div class="hk">This week</div><div class="hv">${usd(p.weekVal)}</div><div class="hs">${wkChg != null ? `${pctS(wkChg)} vs same week last year` : "no last-year sales to compare"}${p.week.some(x => x.actual) ? " · includes actual days" : " · forecast"}</div></button>
-      <button class="hvt ${lwChg == null ? "" : lwChg >= 0 ? "ok" : "warn"}" data-go="labor"><div class="hk">Last week's sales</div><div class="hv">${usd(p.lw.sales)}</div><div class="hs">${lwChg == null ? "" : `${pctS(lwChg)} vs last year · `}${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}</div></button>
+      <button class="hvt ${N && N.have && (N.have.crew < N.crew || N.have.shift < N.shift) ? "warn" : N && N.have ? "ok" : ""}" data-go="week" title="${N ? attr(needWhy(N)) : ""}"><div class="hk">People needed this week</div><div class="hv">${N ? N.crew + N.shift : "–"}</div><div class="hs">${N ? `${N.crew} crew + ${N.shift} shift mgrs${N.have ? ` · roster ${N.have.crew} + ${N.have.shift}` : ""}` : "no forecast yet"}</div></button>
       <button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>
     </div>`;
     h += `<div class="hgrid2"><div>
       <div class="hcard"><h3>${f.iso === p.today ? "Today's plan" : dlab(f.iso, { weekday: "long", month: "short", day: "numeric" }) + " plan"}<span class="hr">bars = forecast sales · line = suggested people</span></h3>${f.closed ? `<div class="hnote">Likely closed: ${esc(f.method)}.</div>` : f.shape ? chart(p, ui.day) + hourTable(p, ui.day) : `<div class="hnote">Not enough hourly history yet for this day.</div>`}
         <div class="hnote" style="margin-top:6px;">${f.closed ? "" : `Forecast ${usd(f.total)} from ${esc(f.method)}${f.trend ? ` (store trend ${pctS(f.trend - 1)} vs last year)` : ""}.`} Suggested people = ${GUIDE.min} minimum, ${GUIDE.base} + 1 per ${usd(GUIDE.per)} in hourly sales${(() => { const l = f.closed ? "" : staffPlan(p.num, f.iso, hourly(f)).hoursLabel; return l ? `, during store hours from FindMi (${esc(l)})` : ""; })()}. A guide, not a schedule.</div></div>
+      ${weekCard(p, N)}
       <div class="hcard"><h3>Next 7 days</h3><div class="hdays">${p.days.map((d, i) => { const hs = d.closed ? 0 : staffPlan(p.num, d.iso, hourly(d)).reduce((a, v) => a + v, 0); return `<div class="hdy ${i === ui.day ? "on" : ""}" data-day="${i}"><div class="hdd">${i ? DOWS[dowOf(d.iso)] + " " + d.iso.slice(8).replace(/^0/, "") : "Today"}</div><div class="hdm">${d.closed ? "Closed" : usdK(d.total)}</div><div class="hdx">${d.closed ? "" : nf0.format(hs) + " hrs"}${d.holiday ? " · " + esc(d.holiday) : d.typical && d.A && !d.closed ? " · " + pctS(d.total / d.typical - 1) : ""}</div></div>`; }).join("")}</div></div>
     </div><div>
       <div class="hcard"><h3>Heads up<span class="hr">${A.length} item${A.length === 1 ? "" : "s"}</span></h3><div class="halerts">${A.length ? A.map(a => `<div class="hal ${a.c}" ${a.i != null ? `data-day="${a.i}"` : a.lab ? `data-go="labor"` : ""}>${a.t}</div>`).join("") : `<div class="hnote">Nothing unusual coming up.</div>`}</div></div>
@@ -446,7 +505,7 @@
     const go = g.dataset.go, num = ui.lastPic && ui.lastPic.num;
     if (go === "day0" && ui.lastPic) { ui.day = 0; $("homeBody").innerHTML = storeView(ui.lastPic); }
     else if (go === "labor") { if (num && root.openLaborStore) openLaborStore(num); else if (root.setTab) setTab("labor"); }
-    else if (go === "week" && ui.lastPic) { const c = $("homeBody").querySelector(".hdays"); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    else if (go === "week" && ui.lastPic) { const c = $("homeBody").querySelector(".hweek"); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
   }
 
   /* ---------- Settings: staffing guide ---------- */
