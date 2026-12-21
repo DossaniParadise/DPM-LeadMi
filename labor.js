@@ -33,6 +33,14 @@
   /* ---------- styles (scoped under .lab) ---------- */
   const css = `
   :root { --r-crew: #257de0; --r-hmgt: #f47230; --r-mgr: #00b894; --r-sal: #f2a600; }
+  .implog { margin-top: 10px; font-size: .76rem; border: 1px solid var(--line, #e2e8f0); border-radius: 8px; padding: 6px 10px; }
+  .implog summary { cursor: pointer; font-weight: 700; }
+  .implog-body { max-height: 220px; overflow: auto; margin: 6px 0; }
+  .implog .il { display: flex; gap: 8px; padding: 3px 0; border-top: 1px dashed var(--line, #e2e8f0); }
+  .implog .il .ic { width: 14px; flex: none; text-align: center; font-weight: 800; }
+  .implog .il.ok .ic { color: var(--ok, #15803d); } .implog .il.warn .ic { color: var(--warn, #b45309); } .implog .il.error .ic { color: var(--bad, #b91c1c); }
+  .implog .il.error > div > div:first-child { color: var(--bad, #b91c1c); font-weight: 700; }
+  .implog .dt { color: var(--muted); white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: .7rem; }
   .lab .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
   .lab .filters .fg { display: flex; flex-direction: column; gap: 3px; margin: 0; }
   .lab .filters label { font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -453,7 +461,7 @@
   let pending = {}, plan = null;
   window.openLaborImport = function () {
     if (typeof isAdmin === "function" && !isAdmin()) { toast("Only admins can import labor files"); return; }
-    pending = {}; plan = null; $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
+    pending = {}; plan = null; IL.lines = []; logRender(); $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
   };
   const serialDay = v => {   // Excel serial number or M/D/YYYY text -> YYYY-MM-DD ("00/00/0000" -> "")
     if (typeof v === "number" && v > 0) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
@@ -461,6 +469,38 @@
     const m = String(v || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m || +m[3] < 1900) return "";
     return m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0");
   };
+  /* ---------- import log: every step, warning and error in plain words, copyable for support ---------- */
+  const IL = { lines: [], t0: 0 };
+  function logReset() { IL.lines = []; IL.t0 = Date.now(); logRender(); }
+  function log(level, msg, detail) { IL.lines.push({ level, msg, detail: detail || "", at: Date.now() }); logRender(); }
+  function logText() { return [`LeadMi import log · ${new Date(IL.t0 || Date.now()).toLocaleString()} · ${navigator.userAgent}`].concat(IL.lines.map(l => `[+${((l.at - IL.t0) / 1000).toFixed(1)}s] ${l.level.toUpperCase()} ${l.msg}${l.detail ? "\n    " + String(l.detail).replace(/\n/g, "\n    ") : ""}`)).join("\n"); }
+  function logRender() {
+    const box = $("labImpLog"); if (!box) return;
+    if (!IL.lines.length) { box.innerHTML = ""; return; }
+    const bad = IL.lines.filter(l => l.level === "error").length, warn = IL.lines.filter(l => l.level === "warn").length;
+    const icon = { ok: "✓", info: "·", warn: "⚠", error: "✕" };
+    box.innerHTML = `<details ${bad ? "open" : ""} class="implog"><summary>Import log · ${IL.lines.length} steps${warn ? ` · <span style="color:var(--warn,#b45309)">${warn} warning${warn === 1 ? "" : "s"}</span>` : ""}${bad ? ` · <span style="color:var(--bad,#b91c1c)">${bad} error${bad === 1 ? "" : "s"}</span>` : ""}</summary>
+      <div class="implog-body">${IL.lines.map(l => `<div class="il ${l.level}"><span class="ic">${icon[l.level] || "·"}</span><div><div>${esc(l.msg)}</div>${l.detail ? `<div class="dt">${esc(l.detail)}</div>` : ""}</div></div>`).join("")}</div>
+      <button class="btn xs" type="button" id="labImpLogCopy">Copy details</button></details>`;
+    const c = $("labImpLogCopy"); if (c) c.onclick = () => { const t = logText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Import log copied")).catch(() => { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Import log copied"); }); };
+  }
+  // What a Firestore error means, and what to do about it
+  function explainFs(e, ctx) {
+    const code = String((e && e.code) || "").replace(/^firestore\//, ""), raw = String((e && e.message) || e || "");
+    const why = {
+      "invalid-argument": /payload size|request.*too large|exceeds/i.test(raw) ? "The save was too big for one request (the database takes at most about 10 MB at a time)." : /longer than 1048487 bytes|exceeds the maximum allowed size/i.test(raw) ? "One record is over the database's 1 MB limit per record." : /undefined/i.test(raw) ? "A value in the file was empty where the database needs one." : "The database rejected the data as invalid.",
+      "permission-denied": "The database rules don't allow this write. See README → Database rules.",
+      "resource-exhausted": "Firebase's daily free quota is used up. It resets at midnight Pacific; try again after that, or upgrade the Firebase plan.",
+      "unavailable": "Couldn't reach the database (network or Firebase outage). Check the connection and try again.",
+      "deadline-exceeded": "The database took too long to answer. Try again; a smaller file also helps.",
+      "unauthenticated": "You're not signed in to the database. Sign out and back in.",
+      "failed-precondition": "The database needs an index or setting for this. Send the copied log to IT."
+    }[code] || "Unexpected error.";
+    return { short: `${ctx}: ${why}`, detail: `code: ${code || "none"}\nmessage: ${raw}` };
+  }
+  const clean = v => JSON.parse(JSON.stringify(v, (k, x) => x === undefined ? null : (typeof x === "number" && !isFinite(x) ? 0 : x)));   // no undefined/NaN in saved docs
+  const sizeOf = d => new Blob([JSON.stringify(d)]).size;
+
   async function readHrReport(f) {
     if (!window.XLSX) throw new Error("the spreadsheet reader didn't load");
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
@@ -479,23 +519,30 @@
     return out;
   }
   async function takeFiles(files) {
-    $("labImpErr").textContent = "";
+    $("labImpErr").textContent = ""; logReset();
     for (const f of files) {
       try {
+        log("info", `Reading ${f.name}`, `${(f.size / 1048576).toFixed(1)} MB`);
         if (/\.xlsx?$/i.test(f.name)) {
           const rows = await readHrReport(f);
-          if (!rows) { $("labImpErr").textContent += `${f.name}: columns don't look like the HR report (Legal_Lastname, Hire_Date, Seniority_Date). `; continue; }
+          if (!rows) { $("labImpErr").textContent += `${f.name}: columns don't look like the HR report (Legal_Lastname, Hire_Date, Seniority_Date). `; log("error", `${f.name} isn't the HR report`, "Needs columns Legal_Lastname, Legal_Firstname, Hire_Date, Seniority_Date."); continue; }
+          const noDate = rows.filter(r => !r.n).length;
+          log("ok", `HR report: ${rows.length} people`, noDate ? `${noDate} rows have no hire or seniority date` : "");
           pending.hr = { name: f.name, rows }; continue;
         }
         const rows = parseCSV(await f.text()); const kind = detectKind(rows);
-        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; continue; }
+        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; log("error", `${f.name}: couldn't tell what this file is`, "Columns found: " + Object.keys(rows[0] || {}).join(", ") + "\nTimePunches needs: Business Date, Punch In Time. Payroll needs: PayRate, RegularHours."); continue; }
         const norm = kind === "payroll" ? normPayroll(rows) : normPunches(rows);
+        const dropped = rows.length - norm.length, noId = norm.filter(r => !r.empId).length;
+        log("ok", `${f.name}: ${kind === "payroll" ? "Payroll" : "Time punches"} · ${norm.length.toLocaleString()} rows`, [dropped ? `${dropped} rows skipped (no store number${kind === "punches" ? " or business date" : ""})` : "", noId ? `${noId} rows have no employee ID` : ""].filter(Boolean).join("\n"));
+        if (dropped) log("warn", `${dropped} rows in ${f.name} were skipped`, kind === "punches" ? "Rows need a Store Number and a Business Date (M/D/YYYY)." : "Rows need a Store.");
+        if (noId) log("warn", `${noId} rows in ${f.name} have no employee ID`, "They can't be matched to a person; their hours still count for the store.");
         const ids = {}; for (const r of norm) { if (!(r.empId in ids)) ids[r.empId] = await hashId(r.empId); r.empId = ids[r.empId]; }
         pending[kind] = { name: f.name, rows: norm };
-      } catch (e) { $("labImpErr").textContent += `${f.name}: ${e.message}. `; }
+      } catch (e) { $("labImpErr").textContent += `${f.name}: ${e.message}. `; log("error", `Couldn't read ${f.name}`, String(e && e.stack || e)); }
     }
-    try { await buildPlan(); }
-    catch (e) { console.warn("plan", e); $("labImpErr").textContent = "Couldn't read what's already saved: " + (window.fsErrorText ? fsErrorText(e) : e.message); $("labImpApply").disabled = true; }
+    try { await buildPlan(); if (plan) log("ok", "Preview ready. Nothing is saved until you press Apply."); }
+    catch (e) { console.warn("plan", e); const x = explainFs(e, "Reading what's already saved"); $("labImpErr").textContent = x.short; log("error", x.short, x.detail); $("labImpApply").disabled = true; }
   }
   async function buildPlan() {
     const P = pending.punches, R = pending.payroll, HR = pending.hr;
@@ -633,13 +680,42 @@
       if (pending.hr) ops.push(["labor_hr", "roster", { rows: pending.hr.rows, at: now, by: who, file: pending.hr.name, updatedAt: now }]);
       // dedupe ops (last write wins) and commit in batches
       const final = new Map(); ops.forEach(([c, id, d]) => final.set(c + "/" + id, [c, id, d]));
-      const all = [...final.values()];
-      for (let i = 0; i < all.length; i += 400) { const b = FS.writeBatch(FS.db); all.slice(i, i + 400).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d)); await b.commit(); btn.textContent = `Saving… ${Math.min(100, Math.round((i + 400) / all.length * 100))}%`; }
+      const all = [...final.values()].map(([c, id, d]) => { const x = clean(d); return [c, id, x, sizeOf(x)]; });
+      const big = all.filter(o => o[3] > 1000000);
+      if (big.length) {
+        const list = big.map(([c, id, , n]) => `${c}/${id}: ${(n / 1048576).toFixed(2)} MB`).join("\n");
+        log("error", `${big.length} record${big.length === 1 ? " is" : "s are"} over the database's 1 MB limit, so nothing was saved`, list + "\nSend the copied log to IT.");
+        throw Object.assign(new Error("record over 1 MB"), { code: "invalid-argument", handled: true });
+      }
+      // batches of ≤450 writes and ≤4 MB, well under Firestore's 500-write / 10 MB request limits
+      const batches = []; let cur = [], bytes = 0;
+      all.forEach(o => { if (cur.length && (cur.length >= 450 || bytes + o[3] > 4e6)) { batches.push(cur); cur = []; bytes = 0; } cur.push(o); bytes += o[3]; });
+      if (cur.length) batches.push(cur);
+      const kinds = all.reduce((m, o) => (m[o[0]] = (m[o[0]] || 0) + 1, m), {});
+      log("info", `Saving ${all.length.toLocaleString()} records in ${batches.length} step${batches.length === 1 ? "" : "s"}`, Object.entries(kinds).map(([k, n]) => `${k}: ${n}`).join(" · ") + ` · ${(all.reduce((a, o) => a + o[3], 0) / 1048576).toFixed(1)} MB`);
+      for (let i = 0; i < batches.length; i++) {
+        const bt = batches[i], b = FS.writeBatch(FS.db); bt.forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d));
+        try { await b.commit(); }
+        catch (e) {
+          const x = explainFs(e, `Saving step ${i + 1} of ${batches.length}`);
+          const what = bt.map(o => `${o[0]}/${o[1]} (${(o[3] / 1024).toFixed(0)} KB)`);
+          log("error", x.short, x.detail + `\nsteps already saved: ${i} of ${batches.length}\nrecords in the failed step (${bt.length}, ${(bt.reduce((a, o) => a + o[3], 0) / 1048576).toFixed(2)} MB):\n` + what.slice(0, 40).join("\n") + (what.length > 40 ? `\n… and ${what.length - 40} more` : ""));
+          if (i) log("info", "Importing the same file again is safe", "Saved dates are replaced, not doubled.");
+          throw Object.assign(e, { handled: true, short: x.short });
+        }
+        log("ok", `Saved step ${i + 1} of ${batches.length}`, `${bt.length} records`);
+        btn.textContent = `Saving… ${Math.round((i + 1) / batches.length * 100)}%`;
+      }
+      log("ok", "Import finished");
       toast(P ? `Imported ${dayLabel(plan.from, true)} – ${dayLabel(plan.to, true)}` : R ? "Payroll imported" : "HR report imported: start dates and salaries");
       $("labImpModal").classList.remove("active");
       loadedMonths = new Set(); dayDocs = {};
       await loadData();
-    } catch (e) { $("labImpErr").textContent = "Import failed: " + (window.fsErrorText ? fsErrorText(e) : e.message); }
+    } catch (e) {
+      console.warn("import", e);
+      if (!e.handled) { const x = explainFs(e, "Import"); log("error", x.short, x.detail + "\n" + String(e && e.stack || "")); e.short = x.short; }
+      $("labImpErr").textContent = "Import failed. " + (e.short || "See the import log below for details.");
+    }
     btn.textContent = "Apply to database"; btn.disabled = false;
   }
 
