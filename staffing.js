@@ -803,25 +803,6 @@
     </div>`;
   }
 
-  function promosView(M) {
-    const edit = G.canEdit();
-    const scopeNums = new Set(M.stores.map(s => s.num));
-    const list = Object.entries(BENCH.docs).filter(([id, d]) => id.startsWith("promo_") && d && (!d.fmStore || scopeNums.has(d.fmStore) || !G.session() || G.session().scope !== "stores"))
-      .map(([id, d]) => Object.assign({ id }, d)).sort((a, b) => String(b.effective || "").localeCompare(String(a.effective || "")) || (b.at || 0) - (a.at || 0));
-    const storeName = n => { const s = M.stores.find(x => x.num === n); return s ? s.name + " #" + n : (n ? "#" + n : ""); };
-    const form = edit ? `<div class="stf-sec"><h4><span>Log a promotion</span></h4><div class="stf-bar" style="align-items:flex-end">
-        <label class="stf-note">Store<br><select data-pf="store"><option value="">Choose…</option>${M.stores.map(s => `<option value="${esc(s.num)}" ${state.pStore === s.num ? "selected" : ""}>${esc(s.name)} #${esc(s.num)}</option>`).join("")}</select></label>
-        <label class="stf-note">Person<br><select data-pf="person"><option value="">Choose…</option>${(M.stores.find(s => s.num === state.pStore) || { people: [] }).people.map(p => `<option value="${esc(p.eid)}">${esc(p.name)} · ${esc(p.title || "")}</option>`).join("")}</select></label>
-        <label class="stf-note">Previous title<br><input data-pf="prevTitle" style="width:140px"></label>
-        <label class="stf-note">Previous rate<br><input data-pf="prevRate" type="number" step="0.01" style="width:80px"></label>
-        <label class="stf-note">New title<br><select data-pf="newTitle"><option>Shift Manager</option><option>Assistant General Manager</option><option>General Manager</option><option>Manager in Training</option><option>Other</option></select></label>
-        <label class="stf-note">New rate<br><input data-pf="newRate" type="number" step="0.01" style="width:80px"></label>
-        <label class="stf-note">Effective<br><input data-pf="effective" type="date" value="${esc(isoDay(Date.now()))}"></label>
-        <button class="btn primary" data-act="psave">Save promotion</button></div><div class="stf-note" data-pf="msg"></div></div>` : "";
-    const rows = list.length ? list.map(p => { const mo = monthsSince(p.hired); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(storeName(p.fmStore) || p.location || "")}</td><td>${esc(fmtLong(p.hired))}</td><td class="n">${mo != null ? mo.toFixed(0) : ""}</td><td>${esc(p.prevTitle || "")}</td><td class="n">${esc(payTxt(p.prevRate))}</td><td><b>${esc(p.newTitle || "")}</b></td><td class="n">${esc(payTxt(p.newRate))}</td><td>${esc(fmtLong(p.effective))}</td><td class="stf-muted">${esc(p.by || "")}</td><td>${edit ? `<button class="btn xs danger" data-pdel="${esc(p.id)}">Remove</button>` : ""}</td></tr>`; }).join("")
-      : `<tr><td colspan="11" class="stf-muted" style="text-align:center;padding:18px">No promotions logged yet.</td></tr>`;
-    return `<div class="stf-panel">${form}<div class="stf-scroll"><table><thead><tr><th>Name</th><th>Location</th><th>Date of hire</th><th class="n">Tenure (mo)</th><th>Previous title</th><th class="n">Previous rate</th><th>New title</th><th class="n">New rate</th><th>Effective</th><th>By</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-  }
 
   // One-time seed from the District Managers' Bench Planning Template files
   async function seedFromTemplates(parsedFiles, LM) {
@@ -1028,25 +1009,6 @@
     if (sel) bindBenchBoard(el, sel);
   }
 
-  function bindPromos(el, LM) {
-    const M = benchModel(LM);
-    const g = k => el.querySelector(`[data-pf="${k}"]`);
-    const st = g("store"); if (st) st.addEventListener("change", () => { state.pStore = st.value; renderNow(st); });
-    const pe = g("person"); if (pe) pe.addEventListener("change", () => {
-      const s = M.stores.find(x => x.num === state.pStore), p = s && s.people.find(x => x.eid === pe.value);
-      if (!p) return;
-      g("prevTitle").value = p.title === "GM" ? "General Manager" : p.title === "AGM" ? "Assistant General Manager" : p.title || "";
-      g("prevRate").value = p.rate || "";
-      g("newTitle").value = p.title === "Team Member" ? "Shift Manager" : p.title === "Shift Manager" ? "Assistant General Manager" : "General Manager";
-    });
-    const sv = el.querySelector('[data-act="psave"]'); if (sv) sv.addEventListener("click", async () => {
-      const s = M.stores.find(x => x.num === state.pStore), p = s && s.people.find(x => x.eid === g("person").value);
-      if (!s || !p) { g("msg").textContent = "Pick a store and a person first."; return; }
-      await saveDoc("promo_" + Date.now(), { eid: p.eid, name: p.name, fmStore: s.num, location: s.name + " #" + s.num, hired: p.doc.hired || p.firstSeen || "", prevTitle: g("prevTitle").value.trim(), prevRate: +g("prevRate").value || null, newTitle: g("newTitle").value, newRate: +g("newRate").value || null, effective: g("effective").value, ...stamp() });
-      rerenderLast();
-    });
-    el.querySelectorAll("[data-pdel]").forEach(b => b.addEventListener("click", () => saveDoc(b.dataset.pdel, null, true).then(rerenderLast)));
-  }
 
   /* ---------- rendering ---------- */
   const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", bsel: "", bpick: "", pStore: "" };
@@ -1216,7 +1178,7 @@
     lastMount = { container, LM }; pendingRender = false;
     startBench();
     const edit = G.canEdit();
-    const tabs = [["bench", "Bench plan"], ["coverage", "Staffing & coverage"], ["promos", "Promotions"]];
+    const tabs = [["bench", "Bench plan"], ["coverage", "Staffing & coverage"]];
     container.innerHTML = `<div class="stf">
       <div class="stf-bar"><h2 class="stf-title">Bench &amp; Staffing</h2>
         <div class="seg">${tabs.map(([k, l]) => `<button data-view="${k}" class="${state.view === k ? "on" : ""}">${l}</button>`).join("")}</div>
@@ -1229,7 +1191,6 @@
     </div>`;
     const sub = container.querySelector("[data-sub]");
     if (state.view === "coverage") renderCoverage(sub, LM);
-    else if (state.view === "promos") { sub.innerHTML = promosView(benchModel(LM)); bindPromos(sub, LM); }
     else renderBench(sub, LM);
     container.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => { state.view = b.dataset.view; state.msg = ""; rerenderLast(); }));
     const seed = container.querySelector('[data-act="seed"]');
