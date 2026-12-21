@@ -1752,11 +1752,11 @@ function restoreSession() {
 }
 
 /* ---------- Sign in with an emailed code ----------
-   The fixmi-notify server checks the email against FindMi, emails a 6-digit code (Postmark), checks
+   The LeadMi server (api/leadmi-login.js on Vercel, project dpm-leadmi) checks the email against FindMi, emails a 6-digit code (Postmark), checks
    it, and hands back a Firebase custom token for dpm-trainmi. Signing in with that token makes
    Firestore see a signed-in user, so the database rules can require one. Firebase keeps the
    sign-in on this device. Until the server is set up (status.ready false), the old flow stays on. */
-const LOGIN_API = "https://fixmi-notify.vercel.app/api/leadmi-login";
+const LOGIN_API = "https://dpm-leadmi.vercel.app/api/leadmi-login";
 let CODE_MODE = null;       // null = still asking the server, true = codes, false = passwords
 async function loginApi(body) {
   const r = await fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
