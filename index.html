@@ -1674,7 +1674,10 @@ function viewAsRoster() {
   Object.entries(M.areaCoaches || {}).forEach(([id, c]) => list.push({ kind: "coach", id, main: "District Manager · " + c.name, sub: "", k: "2" + c.name }));
   Object.entries(M.restaurants || {}).filter(([, r]) => isRestaurant(r)).forEach(([id, r]) => {
     const dm = coachIds(r).map(c => (M.areaCoaches || {})[c]).filter(Boolean).map(c => c.name).join(", ");
-    list.push({ kind: "manager", id, main: "Store · " + storeShort(r), sub: dm ? "District Manager: " + dm : "", k: "3" + (digits(r.storeNumber) || "").padStart(6, "0") });
+    const n = digits(r.storeNumber), mgrs = managersOf(r), gm = mgrs.find(m => /^gm$|general|store manager/i.test(m.title || "")) || mgrs[0];
+    const full = String(r.storeName || "").replace(/\s+/g, " ").trim() || storeShort(r);
+    const sub = [full, gm && gm.name ? cleanName(gm.name) : "", dm ? "DM " + dm : ""].filter(Boolean).join(" · ");
+    list.push({ kind: "manager", id, main: "Manager · #" + (n ? n.padStart(5, "0") : "?"), sub, k: "3" + (n || "").padStart(6, "0") });
   });
   return list.sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
 }
