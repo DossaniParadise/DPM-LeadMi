@@ -543,7 +543,7 @@
       <input type="text" id="gCode" placeholder="Paycom employee code (e.g. A8G3)" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSelf();}">
       <select id="gStore"><option value="">Loading stores…</option></select>
       <div class="err" id="gateErrEmp"></div>
-      <button class="btn primary" onclick="submitSelf()">See my certifications</button>
+      <button class="btn primary" id="gSelfBtn" onclick="submitSelf()">See my certifications</button>
     </div>
     <div id="gateMgr">
       <input type="email" id="gEmail" placeholder="Work email (you@dossaniparadise.com)" autocomplete="username" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();$('gPw').focus();}">
@@ -1790,6 +1790,7 @@ function renderSimBanner() {
 }
 function applySession(sess) {
   SESSION = sess;
+  if (CODE_MODE) startConfig();
   document.body.classList.toggle("is-admin", isAdmin());
   $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}</small>`;
   buildTree();
@@ -1865,13 +1866,15 @@ function restoreSession() {
 /* ---------- Sign in with an emailed code ----------
    The LeadMi server (api/leadmi-login.js on Vercel, project dpm-leadmi) checks the email against FindMi, emails a 6-digit code (Postmark), checks
    it, and hands back a Firebase custom token for dpm-trainmi. Signing in with that token makes
-   Firestore see a signed-in user, so the database rules can require one. Firebase keeps the
-   sign-in on this device. Until the server is set up (status.ready false), the old flow stays on. */
+   Firestore see a signed-in user. The token carries the person's role and store numbers, decided by the
+   server from FindMi, and firestore.rules lets them read only those stores. Firebase keeps the sign-in on
+   this device; the page renews it (renewAccess) so FindMi changes reach it and it doesn't lapse. */
 const LOGIN_API = "https://dpm-leadmi.vercel.app/api/leadmi-login";
-let CODE_MODE = null;       // null = still asking the server, true = codes, false = passwords
-/* Switch for emailed-code sign-in. false = everyone uses the older email (+ password) sign-in,
-   true = everyone signs in with an emailed code (once the server reports ready). */
-const CODE_SIGNIN_ON = false;
+/* Switch for emailed-code sign-in. true = everyone signs in with an emailed code. false = the older email
+   (+ password) sign-in, which only works while the database rules are open: firestore.rules needs the
+   signed token, so don't turn this off without publishing open rules first. */
+const CODE_SIGNIN_ON = true;
+let CODE_MODE = CODE_SIGNIN_ON ? true : null;   // true = codes, false = passwords
 async function loginApi(body) {
   const r = await fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -1918,7 +1921,7 @@ window.verifyCode = async function () {
   const btn = $("gVerifyBtn"); if (btn.disabled) return; btn.disabled = true; btn.textContent = "Checking…";
   try {
     const r = await loginApi({ action: "verify", email, code });
-    await FA.signInWithCustomToken(FA.auth, r.token);
+    await useToken(r.token);
     if (!findmi) await loadFindMi();
     const s = resolveSession(email, { code: true });
     if (s.error) throw new Error(s.error);
@@ -1929,10 +1932,42 @@ window.verifyCode = async function () {
   finally { btn.disabled = false; btn.textContent = "Sign in"; }
 };
 let fbUser = undefined;     // undefined until Firebase reports, then a user or null
+let CLAIMS = null;          // what the server signed for this person: lmEmail, lmRole, lmStores, lmExp
+async function useToken(token) {
+  const c = await FA.signInWithCustomToken(FA.auth, token);
+  fbUser = c.user; CLAIMS = (await c.user.getIdTokenResult(true)).claims;
+}
+/* Ask the server to look the person up in FindMi again and sign fresh claims. Runs when the page opens and
+   every few hours while it stays open. Throws {gone:true} when they're no longer allowed in. */
+const ACCESS_RENEW_S = 3600, ACCESS_TTL_S = 24 * 3600;
+const accessAge = () => CLAIMS && CLAIMS.lmExp ? Date.now() / 1000 - (CLAIMS.lmExp - ACCESS_TTL_S) : Infinity;
+let renewing = null;
+function renewAccess() {
+  return renewing || (renewing = (async () => {
+    const r = await fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "refresh", idToken: await fbUser.getIdToken() }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) throw Object.assign(new Error(j.message || "Sign in again."), { gone: true });
+    if (!r.ok || !j.token) throw new Error(j.message || "Couldn't reach the sign-in server.");
+    await useToken(j.token);
+  })().finally(() => { renewing = null; }));
+}
+async function keepAccessFresh() {
+  if (!SESSION || !fbUser || !CLAIMS || document.hidden || accessAge() < 6 * 3600) return;
+  try { await renewAccess(); syncEmployeeWatch(); }   // a changed store list reloads the data
+  catch (e) { if (e.gone) { signOut(); $("gateErr").textContent = e.message; } else console.warn("renew access", e); }
+}
 function restoreCodeSession() {
   if (!fbUser || !findmi || SESSION) return false;
-  fbUser.getIdTokenResult().then(t => {
-    const email = String(t.claims.lmEmail || "").toLowerCase();
+  fbUser.getIdTokenResult().then(async t => {
+    CLAIMS = t.claims;
+    if (accessAge() > ACCESS_RENEW_S || !CLAIMS.lmRole) {
+      try { await renewAccess(); }
+      catch (e) {
+        if (e.gone) { FA.signOut(FA.auth).catch(() => {}); $("gateErr").textContent = e.message; return; }
+        if (accessAge() > ACCESS_TTL_S) { $("gateErr").textContent = "Couldn't reach the sign-in server. Reload in a moment."; return; }
+      }
+    }
+    const email = String(CLAIMS.lmEmail || "").toLowerCase();
     if (!email || SESSION) return;
     const s = resolveSession(email, { code: true });
     if (s.error) { FA.signOut(FA.auth).catch(() => {}); return; }
@@ -1941,10 +1976,11 @@ function restoreCodeSession() {
   return true;
 }
 function startCodeAuth() {
-  FA.onAuthStateChanged(FA.auth, u => { fbUser = u; if (u && CODE_MODE !== false) restoreCodeSession(); });
+  FA.onAuthStateChanged(FA.auth, u => { fbUser = u; if (!u) CLAIMS = null; if (u && CODE_MODE !== false) restoreCodeSession(); });
   try { localStorage.removeItem("leadmi_try_codes"); } catch (e) {}   // left over from the old ?codes=1 test switch
-  if (!CODE_SIGNIN_ON) { setCodeMode(false); return; }
-  loginApi({ action: "status" }).then(j => setCodeMode(!!j.ready)).catch(() => setCodeMode(false));
+  setCodeMode(CODE_SIGNIN_ON);
+  setInterval(keepAccessFresh, 15 * 60 * 1000);
+  document.addEventListener("visibilitychange", keepAccessFresh);
 }
 
 /* ============================================================
@@ -2456,6 +2492,13 @@ window.submitSelf = async function () {
   const last = normName($("gLast").value), code = $("gCode").value.trim().toUpperCase(), storeNum = $("gStore").value;
   const err = $("gateErrEmp"); err.textContent = "";
   if (!last || !code || !storeNum) { err.textContent = "Enter your last name, your Paycom code, and pick your store."; return; }
+  if (CODE_MODE) {   // the server checks the name, code and store, and sends back only this person's certificates
+    const btn = $("gSelfBtn"); if (btn.disabled) return; btn.disabled = true;
+    try { showSelf(await loginApi({ action: "self", last: $("gLast").value, code, store: storeNum })); }
+    catch (x) { err.textContent = x.message || "Something went wrong. Try again in a moment."; }
+    finally { btn.disabled = false; }
+    return;
+  }
   if (!window.FS || !FS.db) { err.textContent = "Still connecting — try again in a moment."; return; }
   // only this person's record is read (1–2 reads), never the whole roster
   let e = null;
@@ -2477,7 +2520,13 @@ window.submitSelf = async function () {
   try { sessionStorage.setItem("leadmiSelf", e.id); } catch (x) {}
   $("gate").classList.add("hidden"); renderSelf(); syncEmployeeWatch();
 };
-window.exitSelf = function () { selfId = null; try { sessionStorage.removeItem("leadmiSelf"); } catch (x) {} syncEmployeeWatch(); $("selfView").style.display = "none"; $("gate").classList.remove("hidden"); gateMode("emp"); };
+function showSelf(r) {   // r = the server's {employee, config}, kept for this browser tab so a reload still shows it
+  selfId = r.employee.id; employees = { [selfId]: r.employee };
+  config = Object.assign({}, config, r.config);
+  try { sessionStorage.setItem("leadmiSelf", selfId); sessionStorage.setItem("leadmiSelfData", JSON.stringify(r)); } catch (x) {}
+  $("gate").classList.add("hidden"); renderSelf();
+}
+window.exitSelf = function () { selfId = null; try { sessionStorage.removeItem("leadmiSelf"); sessionStorage.removeItem("leadmiSelfData"); } catch (x) {} syncEmployeeWatch(); $("selfView").style.display = "none"; $("gate").classList.remove("hidden"); gateMode("emp"); };
 function renderSelf() {
   const box = $("selfView");
   if (!selfId) { box.style.display = "none"; return; }
@@ -2508,7 +2557,8 @@ function renderSelf() {
 }
 
 window.signOut = function () {
-  try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
+  try { sessionStorage.removeItem("leadmiSelf"); sessionStorage.removeItem("leadmiSelfData"); localStorage.removeItem("leadmi_session"); } catch (e) {}
+  CLAIMS = null; if (configStop) { configStop(); configStop = null; }
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
   SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
@@ -2696,13 +2746,19 @@ async function loadFindMi() {
 }
 function startFirestore() {
   const authDone = () => { const first = !AUTH_LOADED; AUTH_LOADED = true; $("gNoPw").style.display = AUTH ? "none" : ""; if (first) { window.dispatchEvent(new Event("leadmi-auth")); if (!SESSION) restoreSession(); } };
+  if (CODE_SIGNIN_ON) { AUTH_LOADED = true; syncEmployeeWatch(); return; }   // settings load after sign-in (startConfig); role passwords aren't used
   FS.onSnapshot(FS.doc(FS.db, "config", "auth"), snap => { AUTH = snap.exists() ? snap.data() : null; authDone(); },
     e => { console.warn("auth", e); AUTH = null; authDone(); });
-  FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
+  startConfig();
+  syncEmployeeWatch();
+}
+let configStop = null;
+function startConfig() {
+  if (configStop || !window.FS || !FS.db) return;
+  configStop = FS.onSnapshot(FS.doc(FS.db, "config", "app"), snap => {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
     autoAlias = {}; applyEditAccess(); render(); renderSelf(); syncEmployeeWatch();
-  }, e => console.warn("config", e));
-  syncEmployeeWatch();
+  }, e => { console.warn("config", e); configStop = null; });
 }
 /* ---------- What this browser downloads ----------
    Admins, support and viewers read every store. Store managers, DMs and DOs read only their own stores
@@ -2713,6 +2769,7 @@ function readScope() {   // undefined = not signed in, null = every store, else 
   const s = REAL_SESSION || SESSION;
   if (!s) return undefined;
   if (s.scope === "all" || !s.stores) return null;
+  if (CODE_MODE) return ((CLAIMS && CLAIMS.lmStores) || []).filter(Boolean).sort();   // exactly the stores the database will allow
   const nums = new Set([...s.stores].map(String));
   // Settings aliases: payroll/RTI numbers that stand for one of these FindMi stores
   Object.entries(config.storeAliases || {}).forEach(([k, v]) => { if (nums.has(digits(v))) { nums.add(String(k)); nums.add(digits(k)); } });
@@ -2728,7 +2785,8 @@ function gotEmployees(docs) {
 function syncEmployeeWatch() {
   if (!window.FS || !FS.db || !window.FSync) return;
   const sc = readScope();
-  const spec = sc ? { field: "storeNum", values: sc.concat([""]) } : null;
+  // directors and District Managers also read records with no store (their own certificates); a store login doesn't
+  const spec = sc ? { field: "storeNum", values: CODE_MODE && !(CLAIMS && CLAIMS.lmStores || []).includes("") ? sc : sc.concat([""]) } : null;
   const key = sc === undefined ? (selfId ? "self:" + selfId : "none") : sc === null ? "all" : "stores:" + spec.values.join(",");
   if (key === empKey) return;
   empKey = key; if (empStop) { empStop(); empStop = null; }
@@ -2736,15 +2794,18 @@ function syncEmployeeWatch() {
   const onErr = e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; };
   if (key === "none") { if (Object.keys(employees).length) gotEmployees({}); return; }
   if (key.startsWith("self:")) {
+    if (CODE_MODE) return;   // their record came from the server (submitSelf)
     const id = selfId;
     empStop = FS.onSnapshot(FS.doc(FS.db, "employees", id), snap => gotEmployees(snap.exists() ? { [id]: snap.data() } : {}), onErr);
     return;
   }
   // cached in this browser; Firestore is only asked for what changed since the last visit (fsync.js)
+  if (spec) FSync.keepOnly("employees", spec);   // drop a wider copy left by someone else on this computer
   empStop = FSync.watch("employees", gotEmployees, onErr, spec);
 }
 (function init() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
+  if (selfId && CODE_SIGNIN_ON) { let d = null; try { d = JSON.parse(sessionStorage.getItem("leadmiSelfData") || "null"); } catch (e) {} if (d && d.employee) showSelf(d); else selfId = null; }
   if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
   setTab("staffing");
   if (window.FS) { startFirestore(); startCodeAuth(); } else window.addEventListener("firebase-ready", () => { startFirestore(); startCodeAuth(); }, { once: true });
@@ -2752,16 +2813,16 @@ function syncEmployeeWatch() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="fsync.js?v=20261221c"></script>
-<script src="labor.js?v=20261221s"></script>
+<script src="fsync.js?v=20261221d"></script>
+<script src="labor.js?v=20261221t"></script>
 <script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261221u" onerror="this.remove()"></script>
-<script src="sales.js?v=20261221f"></script>
+<script src="staffing.js?v=20261221v" onerror="this.remove()"></script>
+<script src="sales.js?v=20261221g"></script>
 <script src="home.js?v=20261221r"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "65";
+window.LEADMI_VERSION = "67";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

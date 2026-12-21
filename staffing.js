@@ -600,10 +600,40 @@
       return;
     }
     // cached in this browser; Firestore only sends what changed (fsync.js)
+    // people limited to some stores read only those stores' bench docs (fmStore)
+    const sc = global.LeadMiReadScope ? global.LeadMiReadScope() : null;
+    BENCH.scopeKey = sc ? sc.join(",") : "all";
+    if (!BENCH.onScope) { BENCH.onScope = true; global.addEventListener("leadmi-scope", () => {   // someone else signed in, or their stores changed
+      const s = global.LeadMiReadScope ? global.LeadMiReadScope() : null, k = s === undefined ? "none" : s ? s.join(",") : "all";
+      if (!BENCH.unsub || k === BENCH.scopeKey) return;
+      BENCH.unsub(); BENCH.unsub = null; BENCH.docs = {}; BENCH.loaded = false; benchChanged();
+      startBench();
+    }); }
     BENCH.unsub = global.FSync.watch("bench", d => {
       BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); rerenderLast();
-    }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); });
+      realignBench();
+    }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); }, sc ? { field: "fmStore", values: sc } : null);
   }
+  /* A bench doc says which store it belongs to (fmStore), and that decides who can read it. When someone changes
+     store, an admin's browser moves their doc along, so the new store's managers see it and the old store's don't. */
+  let realigning = false;
+  async function realignBench() {
+    const LM = global.LM, FS = global.FS;
+    if (realigning || !FS || BENCH.local || !BENCH.loaded || !(typeof isAdmin === "function" && isAdmin()) || !LM || !LM.people || !Object.keys(LM.people).length) return;
+    const moves = Object.entries(BENCH.docs).filter(([id, d]) => {
+      const p = LM.people[id]; if (!p || p.status === "inactive" || !p.store) return false;
+      const s = fmNumOf(p.store); return s && LM.stores && LM.stores[s] && s !== String(d.fmStore || "");
+    });
+    if (!moves.length) return;
+    realigning = true;
+    try {
+      for (let i = 0; i < moves.length; i += 400) {
+        const b = FS.writeBatch(FS.db); moves.slice(i, i + 400).forEach(([id]) => b.set(FS.doc(FS.db, "bench", id), { fmStore: fmNumOf(LM.people[id].store), updatedAt: Date.now() }, { merge: true })); await b.commit();
+      }
+      await global.FSync.markMoved("bench");
+    } catch (e) { console.warn("bench stores", e); } finally { realigning = false; }
+  }
+  global.addEventListener("leadmi-data", realignBench);
   // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
   function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
   // High potential is one flag shared with People & Certs: hipo true/false, or the older section "hipo" / an R–MIT code.

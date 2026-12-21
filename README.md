@@ -6,18 +6,18 @@ It's plain static files with no build step: `index.html`, `labor.js`, `staffing.
 
 ## Sign in
 
-**Email code (once the server is set up):** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by [`api/leadmi-login.js`](api/leadmi-login.js), which runs on Vercel in the **dpm-leadmi** project (it deploys this repository on every push to `main`; the page itself stays on GitHub Pages) and hands back a Firebase custom token for `dpm-trainmi`. Tests: `node --test tests/leadmi-login.test.js`.
+**Email code:** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by [`api/leadmi-login.js`](api/leadmi-login.js), which runs on Vercel in the **dpm-leadmi** project (it deploys this repository on every push to `main`; the page itself stays on GitHub Pages) and hands back a Firebase custom token for `dpm-trainmi`. Tests: `node --test tests/leadmi-login.test.js`.
+
+**What the token says:** the server looks the person up in FindMi and signs their role and store numbers into the token (`lmRole`, `lmStores`). [`firestore.rules`](firestore.rules) reads those, so the database itself limits each person to their stores. Access lapses after 24 hours (`lmExp`) unless the page renews it, which it does on opening and every 6 hours. Each renewal checks FindMi again, so a store change shows up at the next renewal and someone removed from FindMi loses access within a day.
+
+**My certifications (crew):** crew members don't sign in. The server checks last name, Paycom code and store, and returns only that person's certificates, with no contact details, notes or talent. Twenty wrong tries an hour from one internet connection, then it stops answering for an hour.
 
 One-time setup:
 1. Firebase console → **dpm-trainmi** → **Authentication** → **Get started** (no sign-in provider needs to be turned on; custom tokens just need Authentication enabled).
 2. Firebase console → **dpm-trainmi** → Project settings → **Service accounts** → **Generate new private key**. It downloads a JSON file.
 3. Vercel → **dpm-leadmi** → Settings → Environment Variables → add `LEADMI_SERVICE_ACCOUNT` (Production) with the whole contents of that JSON file, and `POSTMARK_TOKEN` (Production) with the Postmark server API token. Then redeploy. Delete the downloaded key file afterwards.
 
-Until step 3 is done, the server says it isn't ready and LeadMi keeps the older sign-in below.
-
-**On/off switch:** `CODE_SIGNIN_ON` near the top of the sign-in code in `index.html`. While it's `false` (as now), everyone gets the older sign-in.
-
-**Older sign-in (until codes are set up):** same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
+**Older sign-in:** `CODE_SIGNIN_ON` near the sign-in code in `index.html` still switches back to email + role password, but that sign-in only works while the database rules are open. Publish open rules first if you ever need it.
 
 **Who can edit:** everyone is view only except Overwatch admins. An admin ticks individual people as editors in Settings → **People & access** (saved in `config/app` as `editors`). An editor can change certificates, talent notes and bench plans for the stores they can see.
 
@@ -35,7 +35,7 @@ Talent and notes are only shown for people below your own level.
 
 **Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link and how to sign in (with codes on, there's no password to send; before that, their password), then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
 
-Like FixMi, this is screen-level access: the page decides what each person sees.
+The database enforces the store limits (see Database rules). Two finer limits are still only on screen: a person's talent notes are hidden from people at or below their level, and individual pay is hidden from non-admins, but both are in the store records that the store's own GM, DM and DO can read.
 
 ## Tabs
 
@@ -77,6 +77,7 @@ Load the full history once, then add the latest week whenever you like. Days alr
 | `employees` | roster, certificates (shared with TrainMi), plus `talent` and `notes` |
 | `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
 | `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
+| `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}` | per-store copies of `labor_payroll` and `labor_hr/roster` (without home ZIPs), for people limited to their own stores. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
 | `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; no hourly pay rates, which come from RTI payroll) |
@@ -87,7 +88,7 @@ Load the full history once, then add the latest week whenever you like. Days alr
 
 **Read budget.** The free plan allows 50,000 document reads a day. `fsync.js` keeps a copy of `employees`, `bench`, `labor_people` and `labor_days` in each browser (IndexedDB) and asks Firestore only for documents whose `updatedAt` is newer than that browser's last visit. A repeat visit costs a handful of reads instead of thousands. Every write to those collections must set `updatedAt: Date.now()`, and code that deletes documents must call `FSync.markDeleted(collection, ids)`, which bumps `config/sync` so other browsers reload that collection once. Each browser also reloads everything in full after 7 days.
 
-**Each person downloads only their own stores.** Admins, support and viewers read every store. A GM, DM or DO reads only `employees` (by `storeNum`, plus records with no store), `labor_people` and `labor_days` (by `store`) for their own stores, including any Settings store aliases that point at them. Nothing is read before sign-in, and a crew member checking their certs reads only their own record. A scoped copy asks for changes with "store in … and updatedAt >", which needs the three composite indexes in `firestore.indexes.json` (Firebase console → Firestore → Indexes → Composite → Add index, or `firebase deploy --only firestore:indexes`). Without them LeadMi still works but reads the person's stores in full on each visit, and logs a console warning. Code that moves documents to another store must call `FSync.markMoved(collection)` so scoped copies reload. `labor_payroll` and `labor_imports` are cached the same way and new docs carry `updatedAt`. This limits cost, not access: the database rules still allow any read.
+**Each person downloads only their own stores.** Admins, support and viewers read every store. A GM, DM or DO reads only `employees` (by `storeNum`, plus records with no store), `labor_people` and `labor_days` (by `store`) for their own stores, including any Settings store aliases that point at them. Nothing is read before sign-in, and a crew member checking their certs reads only their own record. A scoped copy asks for changes with "store in … and updatedAt >", which needs the composite indexes in `firestore.indexes.json` (Firebase console → Firestore → Indexes → Composite → Add index, or `firebase deploy --only firestore:indexes`). Without them LeadMi still works but reads the person's stores in full on each visit, and logs a console warning. Code that moves documents to another store must call `FSync.markMoved(collection)` so scoped copies reload. `labor_payroll` and `labor_imports` are cached the same way and new docs carry `updatedAt`. The store list comes from the signed token, so it always matches what the rules allow. Bench plans are scoped the same way by `fmStore`.
 
 The Today tab (`home.js`) keeps the `sales_hourly` months it reads in a separate IndexedDB store (`leadmi-sales`), stamped with `config/sales_index.lastImport.at`. Opening Today again costs no sales reads until someone imports new sales history. The first view in a browser reads about 13 month docs per store. `labor_variance` months are cached the same way, stamped with `config/sales_index.varianceImport.at`, so a weekly Labor Variance import doesn't make browsers re-read sales.
 
@@ -97,7 +98,18 @@ Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selecte
 
 ## Database rules
 
-LeadMi writes collections TrainMi never used (`labor_*`, `sales_*`, `bench`, `config/auth`). Firestore denies them until the rules allow them. Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. They keep today's open access (like TrainMi); tighten them when sign-in moves to Firebase Auth.
+Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. Nothing in this repository publishes them.
+
+| Who | Can read |
+|---|---|
+| Not signed in | nothing |
+| GM, District Manager, Director | their own stores' people, certificates, punches, payroll, sales and bench plans, plus shared settings |
+| Support, Viewer | every store, except the HR report |
+| Admin | everything except sign-in codes |
+
+Only ticked editors (in their own stores) and admins can change people or bench plans; only admins can import or change settings. The TrainMi page has no sign-in, so it can't read the database under these rules.
+
+A new collection needs its own rule, and anything covering several stores in one document can't be shared with a GM. Tests, against the Firestore emulator with made-up data: see the top of [`tests/firestore.rules.test.js`](tests/firestore.rules.test.js).
 
 ## Shared data contract (`window.LM`)
 

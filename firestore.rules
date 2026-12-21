@@ -1,26 +1,61 @@
 rules_version = '2';
-// Firestore rules for project dpm-trainmi (shared by LeadMi and the retiring TrainMi).
+// Firestore rules for project dpm-trainmi (LeadMi).
 // Paste into Firebase console → Firestore Database → Rules → Publish.
-// Open access for now, matching how TrainMi already runs; tighten when sign-in moves to Firebase Auth.
+//
+// Everyone signs in with an emailed code. api/leadmi-login.js checks FindMi and signs a token that says who they are:
+//   lmRole    admin | support | viewer | director | coach (District Manager) | manager (store login)
+//   lmStores  the store numbers a director, District Manager or store login may read ("" = records with no store)
+//   lmExp     when that access lapses; LeadMi renews it while the person is still in FindMi
+// The browser can't change any of these. People not signed in can't read or write anything: the
+// "My certifications" lookup goes through the server, which uses a service account and isn't subject to these rules.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // TrainMi / LeadMi roster and certificates
-    match /employees/{id}      { allow read, write: if true; }
-    match /config/{doc}        { allow read, write: if true; }   // app, findmi_snapshot, auth
-    // LeadMi labor history
-    match /labor_days/{id}     { allow read, write: if true; }
-    match /labor_payroll/{id}  { allow read, write: if true; }
-    match /labor_people/{id}   { allow read, write: if true; }
-    match /labor_imports/{id}  { allow read, write: if true; }
-    match /labor_hr/{id}       { allow read, write: if true; }   // HR report: start dates, salaries (one "roster" doc)
-    // LeadMi sales history (Settings → Sales history)
-    match /sales_hourly/{id}   { allow read, write: if true; }
-    match /sales_daily/{id}    { allow read, write: if true; }
-    match /sales_imports/{id}  { allow read, write: if true; }
-    match /labor_variance/{id} { allow read, write: if true; }   // BK Labor Variance report, store-day totals
-    // LeadMi bench plan
-    match /bench/{id}          { allow read, write: if true; }
-    // Sign-in codes: only the fixmi-notify server (service account) touches these. Never open to browsers.
-    match /login_codes/{id}    { allow read, write: if false; }
+    function claims()    { return request.auth.token; }
+    function signedIn()  { return request.auth != null && claims().lmRole is string && claims().lmExp * 1000 > request.time.toMillis(); }
+    function admin()     { return signedIn() && claims().lmRole == 'admin'; }
+    function everyStore(){ return signedIn() && claims().lmRole in ['admin', 'support', 'viewer']; }
+    function myStore(n)  { return signedIn() && n in claims().lmStores; }
+    // ticked by an admin in Settings → People & access
+    function editor()    { return admin() || (signedIn() && get(/databases/$(database)/documents/config/app).data.editors[claims().lmEmail] == true); }
+
+    // Roster, certificates, talent notes
+    match /employees/{id} {
+      allow read:   if (everyStore() || myStore(resource.data.storeNum));
+      allow create: if (everyStore() || myStore(request.resource.data.storeNum)) && editor();
+      allow update: if (everyStore() || (myStore(resource.data.storeNum) && myStore(request.resource.data.storeNum))) && editor();
+      allow delete: if (everyStore() || myStore(resource.data.storeNum)) && editor();
+    }
+    // Bench plan
+    match /bench/{id} {
+      allow read:   if (everyStore() || myStore(resource.data.fmStore));
+      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && editor();
+      allow update: if (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore))) && editor();
+      allow delete: if (everyStore() || myStore(resource.data.fmStore)) && editor();
+    }
+
+    // Settings. app: certificates, store aliases, editors. sync: "reload this list" stamps, also set by editors.
+    match /config/auth            { allow read, write: if admin(); }
+    match /config/findmi_snapshot { allow read, write: if admin(); }
+    match /config/sync            { allow read: if signedIn(); allow create, update: if editor(); }
+    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin(); }
+
+    // Labor, one store per document. Only admins import.
+    match /labor_days/{id}      { allow read: if everyStore() || myStore(resource.data.store); allow write: if admin(); }
+    match /labor_people/{id}    { allow read: if everyStore() || myStore(resource.data.store); allow write: if admin(); }
+    match /labor_pay_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow write: if admin(); }
+    match /labor_hr_store/{id}  { allow read: if everyStore() || myStore(resource.data.store); allow write: if admin(); }
+    // Labor, every store in one document
+    match /labor_payroll/{id}   { allow read: if everyStore(); allow write: if admin(); }
+    match /labor_hr/{id}        { allow read, write: if admin(); }      // start dates, salaries, home ZIPs
+    match /labor_imports/{id}   { allow read: if signedIn(); allow write: if admin(); }   // dates and counts only
+
+    // Sales and BK Labor Variance: the id starts with the store number
+    match /sales_hourly/{id}    { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
+    match /sales_daily/{id}     { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
+    match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
+    match /sales_imports/{id}   { allow read, write: if admin(); }
+
+    // Sign-in codes: only the server touches these. Never open to browsers.
+    match /login_codes/{id}     { allow read, write: if false; }
   }
 }
