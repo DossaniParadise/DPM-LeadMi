@@ -454,8 +454,7 @@
     return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, by: d.by || "", at: d.at || 0 };
   }
   function canSetTargets() {
-    const S = G.session();
-    return G.canEdit() && (!S || ["admin", "director", "coach", "manager"].includes(S.role));
+    return G.canEdit();   // who may edit is set per person in Settings → People & access
   }
   // "/6" for a set target, "/~5" in the suggestion color otherwise
   function tgt(v, src) { return src === "set" ? `<span class="stf-muted">/${v}</span>` : `<span class="stf-sug" title="${src === "suggested" ? "Suggested from punch history. No target set for this store yet." : "Company default. No target set yet."}">/~${v}</span>`; }
