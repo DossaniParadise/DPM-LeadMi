@@ -332,15 +332,45 @@
   .stf .stf-pip.over{background:#7c74d6}
   .stf .stf-detail{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:12px;align-items:start}
   @media (max-width:900px){.stf .stf-detail{grid-template-columns:1fr}}
-  .stf td.stf-grip-c{width:30px;padding:4px 2px 4px 6px}
-  .stf .stf-grip{display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;border:0;border-radius:6px;background:transparent;color:var(--muted,#64748b);font-size:1.05rem;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-  .stf .stf-grip:hover,.stf .stf-grip:focus-visible{background:var(--surface-2,#f1f3f8);color:var(--navy,#251d7f)}
-  @media (pointer:coarse){.stf .stf-grip{width:40px;height:44px;font-size:1.3rem}.stf td.stf-grip-c{width:42px}}
-  .stf tr.stf-dragging td{opacity:.35}
-  .stf tr.stf-drop-before td{box-shadow:inset 0 3px 0 var(--navy,#251d7f)}
-  .stf tr.stf-drop-after td{box-shadow:inset 0 -3px 0 var(--navy,#251d7f)}
-  .stf tr.stf-drop-into td{background:var(--tint-2,#e0e7ff);box-shadow:inset 0 0 0 2px var(--navy,#251d7f)}
-  .stf-ghost{position:fixed;z-index:9999;pointer-events:none;padding:8px 12px;border-radius:8px;background:var(--navy,#251d7f);color:#fff;font-weight:700;font-size:.85rem;box-shadow:0 8px 24px rgba(0,0,0,.25);transform:translate(-50%,-120%);white-space:nowrap}
+  .stf .stf-board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 14px;align-items:start;background:var(--bg,#eaecf2)}
+  .stf .stf-bk{grid-column:span 12;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm);transition:box-shadow .12s,border-color .12s}
+  .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 6}.stf .stf-bk.hipo{grid-column:span 5}.stf .stf-bk.tm{grid-column:span 7}
+  .stf .stf-bk>header{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line,#dee1e8);background:var(--tint,#eef0fb);border-radius:12px 12px 0 0}
+  .stf .stf-bk>header .n{flex:1;font-weight:800;color:var(--navy-800,#1b1660)}
+  .stf .stf-bk>header .c{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .stf .stf-bk.over-drop{border-color:var(--navy,#251d7f);box-shadow:0 0 0 3px var(--tint-2,#e0e7ff)}
+  .stf .stf-bk.over-drop .stf-tiles{background:var(--surface-2,#f7f8fb)}
+  .stf .stf-tiles{display:flex;flex-wrap:wrap;gap:10px;padding:12px;min-height:80px;align-content:flex-start;border-radius:0 0 12px 12px}
+  .stf .stf-tile{width:200px;background:var(--surface,#fff);border:1px solid var(--line-2,#cbd5e1);border-left:4px solid var(--line-2,#cbd5e1);border-radius:9px;padding:8px 10px;box-shadow:var(--shadow-sm);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;cursor:pointer}
+  .stf .stf-tile.can{cursor:grab}
+  .stf .stf-tile:hover,.stf .stf-tile:focus-visible{border-color:var(--navy,#251d7f);outline:none}
+  .stf .stf-tile.pick{outline:2px solid var(--navy,#251d7f);outline-offset:1px}
+  .stf .stf-tile .nm{display:flex;justify-content:space-between;gap:6px;align-items:center;font-weight:800}
+  .stf .stf-tile .sub{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:2px;font-size:.74rem;color:var(--muted,#64748b)}
+  .stf .stf-tile .mt{margin-top:4px;font-size:.74rem;color:var(--ink-2,#334155);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stf .stf-tile.c-R,.stf .stf-tile.c-R1{border-left-color:var(--ok,#15803d)}.stf .stf-tile.c-R2{border-left-color:var(--info,#1d4ed8)}.stf .stf-tile.c-MIT{border-left-color:#7c3aed}.stf .stf-tile.c-AR{border-left-color:var(--bad,#b91c1c)}
+  .stf .stf-tile.held{transform:scale(1.04);box-shadow:var(--shadow-md)}
+  .stf .stf-tile.ghosted{opacity:.3}
+  .stf-tile.lift{position:fixed;z-index:9999;pointer-events:none;margin:0;box-shadow:0 10px 26px rgba(20,16,74,.25);transform:rotate(-2deg);cursor:grabbing}
+  .stf .stf-seat{width:200px;min-height:58px;border:2px dashed var(--line-2,#cbd5e1);border-radius:9px;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;font-size:.78rem;font-weight:700;color:var(--muted,#64748b)}
+  .stf .stf-seat.need{border-color:#f4b4b4;color:var(--bad,#b91c1c);background:#fff7f7}
+  .stf .stf-ph{width:4px;align-self:stretch;min-height:50px;background:var(--navy,#251d7f);border-radius:2px;margin:0 -7px}
+  .stf .stf-badge{font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .stf .stf-badge.bad{background:var(--bad-bg,#fee2e2);color:var(--bad,#b91c1c)}.stf .stf-badge.ok{background:var(--ok-bg,#dcfce7);color:var(--ok,#15803d)}.stf .stf-badge.over{background:var(--info-bg,#eff6ff);color:var(--info,#1d4ed8)}
+  .stf .stf-drawer{position:fixed;right:16px;top:76px;width:340px;max-height:calc(100vh - 96px);overflow:auto;z-index:40;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--navy,#251d7f);border-radius:12px;box-shadow:0 10px 30px rgba(20,16,74,.22);padding:14px}
+  .stf .stf-drawer h3{margin:0;font-size:1.05rem}
+  .stf .stf-drawer .lbl{display:block;font-size:.66rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b);margin:10px 0 3px}
+  .stf .stf-drawer input,.stf .stf-drawer select,.stf .stf-drawer textarea{width:100%;box-sizing:border-box}
+  .stf .stf-drawer .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stf .stf-moveto{display:flex;flex-wrap:wrap;gap:6px}
+  .stf .stf-moveto .btn.on{background:var(--tint-2,#e0e7ff);border-color:var(--navy,#251d7f);color:var(--navy,#251d7f)}
+  @media (max-width:760px){
+    .stf .stf-board{padding:10px;gap:10px}
+    .stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
+    .stf .stf-tile,.stf .stf-seat{width:calc(50% - 5px)}
+    .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
+    .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+  }
   body.stf-drag-on{cursor:grabbing;user-select:none;-webkit-user-select:none}
   .stf .stf-sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
   .stf .stf-sec:last-child{border-bottom:0}
@@ -641,23 +671,43 @@
     const edit = G.canEdit();
     const mgrNames = [...s.gm, ...s.agm, ...s.shift].map(p => p.name);
     const listId = "stf-mentors-" + s.num;
-    const row = (p, sec) => {
-      const d = p.doc, tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : ""].join(" ");
-      const mo = monthsSince(d.hired || "");
-      const hire = edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || "")}" title="Date of hire${p.firstSeen ? " (first punch on file: " + fmtLong(p.firstSeen) + ")" : ""}" style="width:132px">${!d.hired && p.firstSeen ? `<div class="stf-who" style="margin:0">${hireCell(p, M.trackFrom)}</div>` : ""}` : hireCell(p, M.trackFrom) + (mo != null ? ` <span class="stf-muted">· ${mo.toFixed(0)} mo</span>` : "");
-      const code = edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code);
-      const comments = edit ? `<input type="text" data-bf="comments" data-eid="${esc(p.eid)}" value="${esc(d.comments || "")}" placeholder="Comments" style="width:100%">` : esc(d.comments || "");
-      const mentor = edit ? `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor" style="width:100%">` : esc(d.mentor || "");
-      const hp = (sec === "hipo" || sec === "tm") ? (edit ? `<label class="chk" title="High Potential Team Member"><input type="checkbox" data-bf="section" data-eid="${esc(p.eid)}" ${sec === "hipo" ? "checked" : ""}> HiPo</label>` : "") : "";
-      const grip = edit ? `<td class="stf-grip-c"><button type="button" class="stf-grip" data-grip aria-label="Drag ${esc(p.name)} to another spot" title="Drag to move">⠿</button></td>` : "";
-      const moved = p.moved ? ` <span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>${edit ? ` <button type="button" class="btn xs" data-unslot="${esc(p.eid)}" title="Put back in ${esc(SLOT_NAME[p.moved])}">Undo</button>` : ""}` : "";
-      return `<tr class="stf-brow-p" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}">${grip}
-        <td><b>${esc(p.name)}</b> ${tags}${moved}${d.at ? `<div class="stf-who" style="margin:0" title="Last edit">${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}</td>
-        <td>${hire}</td><td class="n">${esc(money(p.rate)) || '<span class="stf-muted">—</span>'}</td><td>${code}</td><td style="min-width:180px">${comments}</td><td style="min-width:130px">${mentor}</td><td>${hp}</td></tr>`;
+    const tenure = p => { const h = p.doc.hired || p.firstSeen || "", mo = monthsSince(h); return mo == null ? "" : (p.doc.hired ? "" : "~") + mo.toFixed(0) + " mo"; };
+    const tile = (p, sec) => {
+      const d = p.doc, sub = [tenure(p), money(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
+      const tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join("");
+      return `<div class="stf-tile ${edit ? "can" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}">
+        <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
+        <div class="sub">${sub}${tags}</div>
+        ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
-    const cols = edit ? 8 : 7;
-    const section = (title, list, sec, extra) => `<tr class="stf-dm" data-sec="${sec}" data-drop-head><td colspan="${cols}">${title} <span class="stf-muted" style="font-weight:600">· ${list.length}${extra || ""}</span></td></tr>` +
-      (list.length ? list.map(p => row(p, sec)).join("") : `<tr data-sec="${sec}" data-drop-head><td colspan="${cols}" class="stf-muted" style="${/GM/.test(title) ? "color:var(--bad,#b91c1c);font-weight:700" : ""}">${/GM/.test(title) ? "Open seat" : "Nobody here yet"}</td></tr>`);
+    // One box per spot. Open seats (dashed) show how many people the box is short of its target.
+    const team = s.hipo.length + s.tm.length;
+    const bucket = (k, title, list, have, target, src, note) => {
+      const v = target == null ? null : have - target;
+      const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">${v} to fill</span>` : v > 0 ? `<span class="stf-badge over">+${v} over</span>` : `<span class="stf-badge ok">On target</span>`;
+      const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
+      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? "Drag someone here" : "Nobody here yet"}</div>` : "";
+      return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
+        <span class="c">${have}${target == null ? "" : src === "set" ? `<span class="stf-muted">/${target}</span>` : `<span class="stf-sug">/~${target}</span>`}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}</header>
+        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
+    };
+    const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
+    const secOf = p => ["gm", "agm", "shift", "hipo", "tm"].find(k => s[k].includes(p));
+    const drawer = p => {
+      const d = p.doc, sec = secOf(p), box = { gm: "GM", agm: "AGM", shift: "Shift", hipo: "HiPo", tm: "Team" };
+      const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
+      return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
+        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), money(p.rate) && money(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
+        ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}</div>
+          ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
+        <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
+          <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || "")}">` : hireCell(p, M.trackFrom)}</div></div>
+        ${edit && !d.hired && p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : ""}
+        <span class="lbl">Mentor</span>${val("mentor", `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor">`)}
+        <span class="lbl">Comments</span>${val("comments", `<textarea rows="3" data-bf="comments" data-eid="${esc(p.eid)}" placeholder="Comments">${esc(d.comments || "")}</textarea>`)}
+        ${d.at ? `<div class="stf-note" style="margin-top:8px">Last edit: ${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}
+      </div>`;
+    };
     const T = s.T, H = T.hist, canT = canSetTargets();
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">of</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T.src[k] === "set" ? T[k] : `<span class="stf-sug">~${T[k]}</span>`}</b>`}</div>
@@ -671,11 +721,14 @@
         <span class="stf-note">Variance to fill <b style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
         <button class="btn xs" data-act="bclose">Close</button></div></div>
       ${targetPanel}
-      <div class="stf-scroll" style="max-height:none"><table><thead><tr>${edit ? "<th></th>" : ""}<th>Name</th><th>Date of hire</th><th class="n">Pay rate</th><th>Code</th><th>Comments</th><th>Mentor</th><th></th></tr></thead><tbody>
-        ${section("GM", s.gm, "gm")}${section("AGM", s.agm, "agm")}${section("Shift Managers", s.shift, "shift", ` of ${s.target} ${T.src.shift === "set" ? "target" : "suggested"}`)}${section("High Potential Team Members", s.hipo, "hipo")}${section("Team Members", s.tm, "tm")}
-      </tbody></table></div>
+      <div class="stf-board">
+        ${bucket("gm", "General Manager", s.gm, s.gm.length, T.gm, T.src.gm)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, T.agm, T.src.agm)}
+        ${bucket("shift", "Shift Managers", s.shift, s.shift.length, s.target, T.src.shift)}
+        ${bucket("hipo", "High Potential Team Members", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, T.team, T.src.team, s.hipo.length ? "incl. HiPo" : "")}
+      </div>
+      ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      ${edit ? `<div class="stf-sec stf-note">Drag the ⠿ handle to move someone to another spot or reorder a section. It saves right away.</div>` : `<div class="stf-sec stf-note">Unlock editing to set codes, comments and mentors, and to drag people into spots.</div>`}
+      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors."}</div>
     </div>`;
   }
 
@@ -725,89 +778,96 @@
     return { codes, targets, promos, unmatched, noStore: [...new Set(noStore)] };
   }
 
-  /* Drag a person by the handle into another section (GM, AGM, Shift Managers, HiPo, Team Members) or another place in
-     the same section. Pointer events, so it works the same with a mouse, a finger or a pen. */
-  function bindBenchDrag(el, sel) {
-    const body = el.querySelector(".stf-panel.accent tbody");
-    if (!body) return;
-    body.querySelectorAll("[data-grip]").forEach(h => h.addEventListener("pointerdown", e => {
-      if (e.button > 0) return;
-      e.preventDefault();
-      const src = h.closest("tr"), id = e.pointerId;
-      let ghost = null, drop = null, mark = null, raf = 0, lastY = e.clientY, started = false;
-      const x0 = e.clientX, y0 = e.clientY;
-      try { h.setPointerCapture(id); } catch (err) {}
-      const clear = () => { if (mark) mark.classList.remove("stf-drop-before", "stf-drop-after", "stf-drop-into"); mark = null; };
-      const begin = () => {
-        started = true; DRAG.on = true;
-        src.classList.add("stf-dragging"); document.body.classList.add("stf-drag-on");
-        ghost = document.createElement("div"); ghost.className = "stf-ghost"; ghost.textContent = src.dataset.name;
-        document.body.appendChild(ghost);
-        const tick = () => {   // scroll the page while the finger or mouse is near the top or bottom edge
-          const edge = 70, H = window.innerHeight;
-          if (lastY < edge) window.scrollBy(0, -Math.ceil((edge - lastY) / 4));
-          else if (lastY > H - edge) window.scrollBy(0, Math.ceil((lastY - (H - edge)) / 4));
+  /* Bench sheet boxes: drag a tile into another box (GM, AGM, Shift Managers, HiPo, Team Members) or between two tiles.
+     Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
+  function bindBenchBoard(el, sel) {
+    const board = el.querySelector(".stf-board");
+    if (!board) return;
+    const edit = G.canEdit();
+    const openPick = eid => { state.bpick = state.bpick === eid ? "" : eid; rerenderLast(); };
+    board.querySelectorAll(".stf-tile").forEach(t => {
+      t.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPick(t.dataset.eid); return; }
+        if (edit && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); keyMove(board, sel, t, e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 1); }
+      });
+      t.addEventListener("contextmenu", e => { if (e.pointerType !== "mouse") e.preventDefault(); });
+      t.addEventListener("pointerdown", e => {
+        if (e.button > 0) return;
+        const id = e.pointerId, touch = e.pointerType !== "mouse", x0 = e.clientX, y0 = e.clientY, r = t.getBoundingClientRect();
+        let armed = edit && !touch, started = false, lift = null, drop = null, ph = null, raf = 0, lastY = y0, hold = 0;
+        if (edit && touch) hold = setTimeout(() => { armed = true; t.classList.add("held"); if (navigator.vibrate) navigator.vibrate(12); }, 300);
+        const block = ev => { if (armed) ev.preventDefault(); };   // once held, the finger drags the tile instead of scrolling
+        const clearMarks = () => { board.querySelectorAll(".over-drop").forEach(x => x.classList.remove("over-drop")); if (ph) { ph.remove(); ph = null; } };
+        const begin = () => {
+          started = true; DRAG.on = true;
+          lift = t.cloneNode(true); lift.classList.add("lift"); lift.classList.remove("held", "pick"); lift.style.width = r.width + "px";
+          board.closest(".stf").appendChild(lift); t.classList.add("ghosted"); t.classList.remove("held");
+          document.body.classList.add("stf-drag-on");
+          const tick = () => { const edge = 70, H = window.innerHeight; if (lastY < edge) window.scrollBy(0, -Math.ceil((edge - lastY) / 4)); else if (lastY > H - edge) window.scrollBy(0, Math.ceil((lastY - (H - edge)) / 4)); raf = requestAnimationFrame(tick); };
           raf = requestAnimationFrame(tick);
         };
-        raf = requestAnimationFrame(tick);
-      };
-      const move = ev => {
-        if (ev.pointerId !== id) return;
-        lastY = ev.clientY;
-        if (!started) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; begin(); }
-        ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
-        const at = document.elementFromPoint(ev.clientX, ev.clientY), tr = at && at.closest && at.closest("tr[data-sec]");
-        clear(); drop = null;
-        if (!tr || !body.contains(tr)) return;
-        if (tr.hasAttribute("data-drop-head")) { drop = { sec: tr.dataset.sec, before: null, head: true }; mark = tr; tr.classList.add("stf-drop-into"); return; }
-        if (tr === src) { drop = { sec: tr.dataset.sec, same: true }; return; }
-        const r = tr.getBoundingClientRect(), after = ev.clientY > r.top + r.height / 2;
-        drop = { sec: tr.dataset.sec, ref: tr, after }; mark = tr; tr.classList.add(after ? "stf-drop-after" : "stf-drop-before");
-      };
-      const end = ev => {
-        if (ev.pointerId !== id) return;
-        h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", end); h.removeEventListener("pointercancel", end);
-        cancelAnimationFrame(raf); clear();
-        if (ghost) ghost.remove();
-        src.classList.remove("stf-dragging"); document.body.classList.remove("stf-drag-on");
-        DRAG.on = false;
-        if (!started || ev.type === "pointercancel" || !drop || drop.same) { if (pendingRender) { pendingRender = false; rerenderLast(); } return; }
-        placeInSlot(body, sel, src, drop);
-      };
-      h.addEventListener("pointermove", move); h.addEventListener("pointerup", end); h.addEventListener("pointercancel", end);
-    }));
-    // Keyboard: focus the handle and press Alt + Up / Down to move one place (at the ends of a section it crosses into the next one).
-    body.querySelectorAll("[data-grip]").forEach(h => h.addEventListener("keydown", e => {
-      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-      e.preventDefault();
-      const src = h.closest("tr"), order = Object.keys(SLOT_NAME);
-      const people = sec => [...body.querySelectorAll(`tr[data-eid][data-sec="${sec}"]`)];
-      const mine = people(src.dataset.sec), i = mine.indexOf(src), si = order.indexOf(src.dataset.sec);
-      let drop = null;
-      if (e.key === "ArrowUp") {
-        if (i > 0) drop = { sec: src.dataset.sec, ref: mine[i - 1], after: false };
-        else if (si > 0) drop = { sec: order[si - 1], head: true };
-      } else {
-        if (i < mine.length - 1) drop = { sec: src.dataset.sec, ref: mine[i + 1], after: true };
-        else if (si < order.length - 1) { const nx = people(order[si + 1]); drop = nx.length ? { sec: order[si + 1], ref: nx[0], after: false } : { sec: order[si + 1], head: true }; }
-      }
-      if (!drop) return;
-      const eid = src.dataset.eid;
-      placeInSlot(body, sel, src, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`tr[data-eid="${global.CSS.escape(eid)}"] [data-grip]`); if (g) g.focus(); });
-    }));
+        const move = ev => {
+          if (ev.pointerId !== id) return;
+          const dist = Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0);
+          lastY = ev.clientY;
+          if (!started) {
+            if (!armed) { if (dist > 8) finish(ev, true); return; }
+            if (dist < 6) return;
+            begin();
+          }
+          ev.preventDefault();
+          lift.style.left = (ev.clientX - (x0 - r.left)) + "px"; lift.style.top = (ev.clientY - (y0 - r.top)) + "px";
+          clearMarks(); drop = null;
+          const at = document.elementFromPoint(ev.clientX, ev.clientY), bk = at && at.closest && at.closest(".stf-bk");
+          if (!bk || !board.contains(bk)) return;
+          bk.classList.add("over-drop");
+          const tiles = [...bk.querySelectorAll(".stf-tile")].filter(x => x !== t);
+          const hit = tiles.find(x => { const q = x.getBoundingClientRect(); return ev.clientY < q.top || (ev.clientY < q.bottom && ev.clientX < q.left + q.width / 2); });
+          drop = { sec: bk.dataset.bk, before: hit ? hit.dataset.eid : null };
+          ph = document.createElement("div"); ph.className = "stf-ph";
+          if (hit) hit.before(ph); else if (tiles.length) tiles[tiles.length - 1].after(ph); else bk.querySelector(".stf-tiles").prepend(ph);
+        };
+        const finish = (ev, abandon) => {
+          if (ev.pointerId !== id) return;
+          clearTimeout(hold); cancelAnimationFrame(raf);
+          window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel);
+          t.removeEventListener("touchmove", block);
+          t.classList.remove("held", "ghosted"); clearMarks(); if (lift) lift.remove();
+          document.body.classList.remove("stf-drag-on");
+          const was = started; DRAG.on = false;
+          if (abandon) { if (was && pendingRender) { pendingRender = false; rerenderLast(); } return; }
+          if (!was) { openPick(t.dataset.eid); return; }
+          if (drop && !(drop.sec === t.dataset.sec && drop.before === nextEid(t))) placeTile(board, sel, t, drop);
+          else if (pendingRender) { pendingRender = false; rerenderLast(); }
+        };
+        const up = ev => finish(ev, false), cancel = ev => finish(ev, true);
+        window.addEventListener("pointermove", move, { passive: false }); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
+        t.addEventListener("touchmove", block, { passive: false });
+      });
+    });
   }
-  // Save where a person was dropped: their spot ("slot") plus the order of everyone in that section.
-  async function placeInSlot(body, sel, src, drop) {
-    const eid = src.dataset.eid;
-    const list = [...body.querySelectorAll(`tr[data-eid][data-sec="${drop.sec}"]`)].filter(r => r !== src);
-    let at = list.length;
-    if (drop.ref) { const k = list.indexOf(drop.ref); if (k >= 0) at = k + (drop.after ? 1 : 0); }
-    else if (drop.head) at = list.length;
+  const BOX_ORDER = ["gm", "agm", "shift", "hipo", "tm"];
+  const tilesIn = (board, sec) => [...board.querySelectorAll(`.stf-tile[data-sec="${sec}"]`)];
+  function nextEid(t) { const l = tilesIn(t.closest(".stf-board"), t.dataset.sec), i = l.indexOf(t); return l[i + 1] ? l[i + 1].dataset.eid : null; }
+  // Keyboard: Alt + arrow moves a tile one place; past either end of a box it goes to the next box.
+  function keyMove(board, sel, t, step) {
+    const mine = tilesIn(board, t.dataset.sec), i = mine.indexOf(t), bi = BOX_ORDER.indexOf(t.dataset.sec);
+    let drop = null;
+    if (step < 0) drop = i > 0 ? { sec: t.dataset.sec, before: mine[i - 1].dataset.eid } : bi > 0 ? { sec: BOX_ORDER[bi - 1], before: null } : null;
+    else drop = i < mine.length - 1 ? { sec: t.dataset.sec, before: mine[i + 2] ? mine[i + 2].dataset.eid : null } : bi < BOX_ORDER.length - 1 ? { sec: BOX_ORDER[bi + 1], before: (tilesIn(board, BOX_ORDER[bi + 1])[0] || {}).dataset?.eid || null } : null;
+    if (!drop) return;
+    const eid = t.dataset.eid;
+    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-eid="${global.CSS.escape(eid)}"]`); if (g) g.focus(); });
+  }
+  // Save where a tile was dropped: its box ("slot") and the order of everyone in that box ("slotOrder").
+  async function placeTile(board, sel, src, drop) {
+    const list = tilesIn(board, drop.sec).filter(x => x !== src);
+    let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
+    if (at < 0) at = list.length;
     list.splice(at, 0, src);
     const jobs = [];
     list.forEach((r, i) => {
-      const d = BENCH.docs[r.dataset.eid] || {};
-      const isSrc = r === src;
+      const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
       if (!isSrc && d.slotOrder === i) return;
       const data = { fmStore: sel.num, name: r.dataset.name, role: r.dataset.role, slotOrder: i };
       if (isSrc) Object.assign(data, { slot: drop.sec }, drop.sec === "hipo" || drop.sec === "tm" ? { section: drop.sec } : {}, stamp());
@@ -847,22 +907,30 @@
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
     on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; renderNow(e.target); });
     on("bq", "input", e => { state.bq = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="bq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
-    on("bclose", "click", () => { state.bsel = ""; rerenderLast(); });
+    on("bclose", "click", () => { state.bsel = ""; state.bpick = ""; rerenderLast(); });
     el.querySelectorAll("[data-tk]").forEach(inp => inp.addEventListener("change", () => {
       if (!sel) return; const raw = inp.value.trim();
       saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
     }));
     on("usesug", "click", () => { if (!sel || !sel.T.hist) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: sel.T.hist.shift, team: sel.T.hist.team, ...stamp() }).then(rerenderLast); });
     el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
-      const tr = inp.closest("tr"), f = inp.dataset.bf, eid = inp.dataset.eid;
-      const val = f === "section" ? (inp.checked ? "hipo" : "tm") : inp.value.trim();
-      saveDoc(eid, Object.assign({ fmStore: sel.num, name: tr.dataset.name, role: tr.dataset.role, [f]: val, ...stamp() }, f === "section" ? { slot: null, slotOrder: null } : {})).then(() => { if (f === "section" || f === "code") rerenderLast(); });
+      const box = inp.closest("[data-name]"), f = inp.dataset.bf, eid = inp.dataset.eid;
+      saveDoc(eid, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, [f]: inp.value.trim(), ...stamp() }).then(rerenderLast);
     }));
     el.querySelectorAll("[data-unslot]").forEach(b => b.addEventListener("click", () => {
-      const tr = b.closest("tr");
-      saveDoc(b.dataset.unslot, { fmStore: sel.num, name: tr.dataset.name, role: tr.dataset.role, slot: null, slotOrder: null, ...stamp() }).then(rerenderLast);
+      const box = b.closest("[data-name]");
+      saveDoc(b.dataset.unslot, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, slot: null, slotOrder: null, ...stamp() }).then(rerenderLast);
     }));
-    if (sel && G.canEdit()) bindBenchDrag(el, sel);
+    const dr = el.querySelector(".stf-drawer");
+    if (dr) {
+      dr.querySelectorAll("[data-mv]").forEach(b => b.addEventListener("click", () => {
+        const t = el.querySelector(`.stf-tile[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
+        if (t && b.dataset.mv !== t.dataset.sec) placeTile(el.querySelector(".stf-board"), sel, t, { sec: b.dataset.mv, before: null });
+      }));
+      dr.addEventListener("keydown", e => { if (e.key === "Escape") { state.bpick = ""; renderNow(); } });
+    }
+    on("bpclose", "click", () => { state.bpick = ""; rerenderLast(); });
+    if (sel) bindBenchBoard(el, sel);
   }
 
   function bindPromos(el, LM) {
@@ -886,7 +954,7 @@
   }
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bsel: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bsel: "", bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
