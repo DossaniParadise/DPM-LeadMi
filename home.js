@@ -225,7 +225,7 @@
   }
   function punchRange(store) { let lo = "", hi = ""; ((root.LM || {}).punches || []).forEach(p => { if (p.store !== store) return; if (!lo || p.date < lo) lo = p.date; if (!hi || p.date > hi) hi = p.date; }); return hi ? { from: lo, to: hi } : null; }
   function weekHoursByPerson(store, from, to) {
-    const m = {}; ((root.LM || {}).punches || []).forEach(p => { if (p.store !== store || p.date < from || p.date > to) return; const e = m[p.empId] || (m[p.empId] = { name: [p.first, p.last].filter(Boolean).join(" "), hours: 0, role: p.role }); e.hours += p.hours; });
+    const m = {}; ((root.LM || {}).punches || []).forEach(p => { if (p.store !== store || p.date < from || p.date > to) return; const e = m[p.empId] || (m[p.empId] = { name: (root.cleanName || (x => x))([p.first, p.last].filter(Boolean).join(" ")), hours: 0, role: p.role }); e.hours += p.hours; });
     return Object.values(m);
   }
 
