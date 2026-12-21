@@ -158,11 +158,17 @@
   // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only).
   let hrIdx = {};
   const normN = v => String(v || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/-/g, " ").replace(/[^a-z\s]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
+  // Does an HR report store ("Burger King Plano-Coit", "Burger King 3714 Lakeshore") mean this store number?
+  // By number when it has one, else by name with punctuation and the brand dropped, against the FindMi name and RTI's accounting code.
+  const storeKey = v => String(v || "").toLowerCase().replace(/burger\s*king|subway|\bbk/g, " ").replace(/#?\d+/g, " ").replace(/[^a-z]/g, "");
+  const storeKeys = {};
   function hrStoreOk(desc, num) {
     const d = String(desc || "").toLowerCase(), n = String(+digits(num) || "");
-    if (n && (d.match(/\d{3,6}/g) || []).some(x => String(+x) === n)) return true;
-    const nm = String(storeInfo(num).name || "").replace(/\s*·\s*#\d+$/, "").toLowerCase().trim();
-    return !!nm && d.includes(nm);
+    const nums = d.match(/\d{3,6}/g) || [];
+    if (n && nums.some(x => String(+x) === n)) return true;
+    const dk = storeKey(d); if (dk.length < 4) return false;
+    if (!storeKeys[n]) { const si = storeInfo(num); storeKeys[n] = [si.name, si.node && si.node.fullName, groupIdx[num]].map(storeKey).filter(k => k.length >= 4); }
+    return storeKeys[n].some(k => k === dk || k.includes(dk) || dk.includes(k));
   }
   function hrIndex(rows) {
     const full = {}, first = {};
@@ -211,6 +217,9 @@
   }
   const relAny = (as, bs) => { let best = null; as.forEach(a => bs.forEach(b => { const r = wordRel(a, b); if (r && (!best || r === "same")) best = r; })); return best; };
   // best HR row for a punch name that the exact matcher missed. rows: HR rows; taken: Set of rows already matched to someone.
+  // first names that often come before the name someone goes by (Maria Magdalena → Magdalena, Jose Luis → Luis)
+  const GIVEN_LEAD = new Set(["maria", "ma", "jose", "juan", "juana", "ana", "luis", "jesus", "mary", "john", "james", "william", "joseph", "anna", "rosa", "jo"]);
+  const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
   function hrSuggest(rows, name, store, taken) {
     const t = fzTok(name); if (!t.length) return null;
     const score = r => {
@@ -226,12 +235,14 @@
     const here = rows.filter(r => !taken.has(r) && hrStoreOk(r.s, store));
     let c = here.map(r => ({ r, m: score(r) })).filter(x => x.m);
     if (!c.length) {
-      // only one person at the store shares the first name (married or changed last name) or the last name (goes by another first name)
-      const ft = t[0], lt = t[t.length - 1];
+      // only one person at the store shares the last name (goes by a middle name: "Magdalena" for Maria Magdalena) or the first name (married or changed last name)
+      const ft = t[0], lt = t.slice(1);
+      const byL = here.filter(r => fzTok(r.l).some(x => lt.some(y => x === y || wordRel(x, y) === "typo")));
       const byF = here.filter(r => fzTok(r.f).some(x => wordRel(ft, x) === "same" || wordRel(ft, x) === "typo"));
-      const byL = here.filter(r => fzTok(r.l).some(x => x === lt));
-      if (byF.length === 1 && byL.length === 0) c = [{ r: byF[0], m: { s: 0, why: "same first name at this store, different last name" } }];
-      else if (byL.length === 1 && byF.length === 0) c = [{ r: byL[0], m: { s: 0, why: "same last name at this store, different first name" } }];
+      if (byL.length === 1) {
+        const f = fzTok(byL[0].f), lead = GIVEN_LEAD.has(f[0]), init = f.some(x => x[0] === ft[0] && (x.startsWith(ft) || ft.startsWith(x) || lev(x, ft) <= Math.max(3, Math.floor(Math.max(x.length, ft.length) * 0.4))));
+        c = [{ r: byL[0], m: lead ? { s: 2, why: `same last name, only one at this store; ${cap(f[0])} is often a first name before the one used` } : init ? { s: 2, why: "same last name and a similar first name, only one at this store" } : { s: 0, why: "same last name, only one at this store, different first name" } }];
+      } else if (byF.length === 1) c = [{ r: byF[0], m: { s: 0, why: "same first name, only one at this store, different last name (married name?)" } }];
     }
     if (!c.length) c = rows.filter(r => !taken.has(r)).map(r => ({ r, m: score(r) })).filter(x => x.m && x.m.s >= 3).map(x => (x.m.why += ", at another store", x));
     if (!c.length) return null;
@@ -242,6 +253,7 @@
   // confirmed pairs (labor_hr/links): punch person (hashed id) -> HR row key; rejected guesses are remembered so they aren't offered again
   const hrKey = r => normN(r.l) + "|" + normN(r.f) + "|" + String(r.s || "").trim().toLowerCase();
   function rebuildHr() {
+    Object.keys(storeKeys).forEach(k => delete storeKeys[k]);
     hrIdx = {}; LM.hrIndex = null;
     if (!(LM.hrRows || []).length) return;
     const I = LM.hrIndex = hrIndex(LM.hrRows);
@@ -666,6 +678,7 @@
   }
   // exact name matches, confirmed links, then fuzzy guesses for the rest (an admin ticks the right ones; unticked guesses are remembered as "not them")
   function hrPlan(rows) {
+    Object.keys(storeKeys).forEach(k => delete storeKeys[k]);
     const I = hrIndex(rows), act = Object.entries((LM._all && LM._all.people) || LM.people || {}).filter(([, p]) => p.status !== "inactive");
     const L = LM.hrLinks || { links: {}, rejects: {} }, byKey = {}; rows.forEach(r => byKey[hrKey(r)] = r);
     const taken = new Set(), hit = [], rest = [];
