@@ -404,6 +404,11 @@
   .stf .stf-bar select,.stf .stf-bar input[type=date],.stf .stf-bar input[type=search]{font-size:.8rem;padding:6px 8px;border:1px solid var(--line-2,#cbd5e1);border-radius:7px;background:var(--surface,#fff);height:32px}
   .stf .stf-bar label.chk{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;color:var(--ink-2,#334155)}
   .stf .stf-scroll{max-height:62vh;overflow:auto}
+  .stf .stf-wide{overflow-x:auto}
+  .stf .stf-caret{display:inline-block;width:1em;color:var(--navy,#251d7f)}
+  .stf tr.stf-exp > td{padding:0 0 12px 22px;background:var(--tint,#eef0fb);border-bottom:2px solid var(--navy,#251d7f)}
+  .stf .stf-inl{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:8px;overflow-x:auto}
+  .stf .stf-inl th{position:static}
   .stf .stf-sug{color:var(--ink-2,#334155);font-weight:600}
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
@@ -728,16 +733,17 @@
     rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
     const byDo = viewer() === "all" && rows.some(r => r.doName);
     const cell = (v, bad) => v ? `<b${bad ? ' style="color:var(--bad,#b91c1c)"' : ""}>${bad ? "⚠ " : ""}${v}</b>` : '<span class="stf-muted">✓ 0</span>';
-    const line = r => `<tr class="stf-row stf-dmrow ${state.bdm === r.dm ? "sel" : ""}" data-dmpick="${esc(r.dm)}" title="Show only ${esc(r.dm)}'s stores">
-        <td><b>${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
+    const open = r => state.bdm === r.dm;
+    const line = r => `<tr class="stf-row stf-dmrow ${open(r) ? "sel" : ""}" data-dmpick="${esc(r.dm)}" aria-expanded="${open(r)}" title="${open(r) ? "Click to close" : `Click to see ${esc(r.dm)}'s stores`}">
+        <td><b><span class="stf-caret" aria-hidden="true">${open(r) ? "▾" : "▸"}</span> ${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
         <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td><td class="n">${idealCell(idealSum(r.list), r.list.filter(s => IDEAL.data[s.num]).length + " of " + r.n + " stores")}</td>
-        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
+        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>${open(r) ? `<tr class="stf-exp"><td colspan="9">${benchRollup(M, true)}</td></tr>` : ""}`;
     let body = "";
     if (byDo) {
       const dos = [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort();
       dos.forEach(d => { body += `<tr class="stf-dm"><td colspan="9">Director of Operations: ${esc(d)}</td></tr>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(line).join(""); });
     } else body = rows.map(line).join("");
-    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to see their stores</span></h4></div><div class="stf-scroll"><table><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Last full week, all of the DM's stores together: hours worked vs BK Ideal hours">Labor vs BK Ideal</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to open their stores</span></h4></div><div class="stf-wide"><table class="stf-dmt"><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Last full week, all of the DM's stores together: hours worked vs BK Ideal hours">Labor vs BK Ideal</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
@@ -763,7 +769,7 @@
     ready: { txt: "someone coded R or R1", fn: s => s.counts.R + s.counts.R1 > 0 },
     risk: { txt: "someone coded AR (at risk)", fn: s => s.counts.AR > 0 },
   };
-  function benchRollup(M) {
+  function benchRollup(M, inline) {
     let st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
     if (state.bf) st = st.filter(BF[state.bf].fn);
     const q = state.bq.toLowerCase();
@@ -771,10 +777,10 @@
     if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? (state.bf ? `No stores with ${esc(BF[state.bf].txt)}${state.bdm || q ? " match" : ""}.` : "No stores match.") : "Import time punches on the Labor tab to build the bench plan."}</div>`;
     const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
     const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
-    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n" title="Last full week: hours worked vs BK Ideal hours, from the BK Labor Variance report">Labor vs BK Ideal</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let h = `<div class="${inline ? "stf-inl" : "stf-scroll"}"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n" title="Last full week: hours worked vs BK Ideal hours, from the BK Labor Variance report">Labor vs BK Ideal</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
     let last = null;
     rows.forEach(s => {
-      if (s.dm !== last) {
+      if (s.dm !== last && !inline) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
         const v = sum(g, x => x.variance);
         h += `<tr class="stf-dm"><td colspan="14">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
@@ -1022,7 +1028,8 @@
     const scoped = M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
-    const solo = who === "gm" && M.stores.length === 1 && !!sel;   // a GM with one store just sees that store's sheet
+    const solo = who === "gm" && M.stores.length === 1 && !!sel;
+    const summary = who === "do" || who === "all" ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
     el.innerHTML = `
       ${solo ? "" : `<div class="stf-cards">
         ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
@@ -1040,8 +1047,8 @@
         <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
       ${sel ? benchSheet(sel, M) : ""}
-      ${(who === "do" || who === "all") && !sel ? dmSummary(M) : ""}
-      ${solo ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`}`;
+      ${summary}
+      ${solo || (summary && (state.bdm || !(state.bq || state.bf))) ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`}`;
     el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
