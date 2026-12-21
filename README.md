@@ -20,6 +20,8 @@ Talent and notes are only shown for people below your own level.
 
 **No passwords are in this repository.** On first run the sign-in card shows *First-time setup*: an Overwatch admin enters each role password and the store-password prefix/suffix. Only a SHA-256 of each role password is saved (Firestore `config/auth`), and the browser remembers only that hash. Change them later in Settings → Sign-in passwords.
 
+**Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link, their username (their FindMi email) and their password, then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
+
 Like FixMi, this is screen-level access: the page decides what each person sees.
 
 ## Tabs
