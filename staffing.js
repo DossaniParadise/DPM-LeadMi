@@ -534,18 +534,23 @@
     if (!FS) {
       // no Firestore on this page (or not ready yet): keep edits in this browser until it is
       try { BENCH.docs = JSON.parse(localStorage.getItem(LOCAL_BENCH)) || {}; } catch (e) { BENCH.docs = {}; }
-      BENCH.loaded = true; BENCH.local = true;
+      BENCH.loaded = true; BENCH.local = true; benchChanged();
       global.addEventListener("firebase-ready", () => { BENCH.local = false; startBench(); }, { once: true });
       return;
     }
     // cached in this browser; Firestore only sends what changed (fsync.js)
     BENCH.unsub = global.FSync.watch("bench", d => {
-      BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; rerenderLast();
+      BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); rerenderLast();
     }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); });
   }
+  // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
+  function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
+  // High potential is one flag shared with People & Certs: hipo true/false, or the older section "hipo" / an R–MIT code.
+  function isHipo(d) { d = d || {}; return d.hipo === true || (d.hipo !== false && (d.section === "hipo" || (!d.section && /^(R|R1|R2|MIT)$/.test(d.code || "")))); }
   async function saveDoc(id, data, del) {
     const prev = BENCH.docs[id];
     if (del) delete BENCH.docs[id]; else BENCH.docs[id] = Object.assign({}, prev || {}, data);
+    benchChanged();
     const FS = global.FS;
     if (!FS || BENCH.local) { try { localStorage.setItem(LOCAL_BENCH, JSON.stringify(BENCH.docs)); } catch (e) {} return; }
     try {
@@ -553,6 +558,7 @@
       else await FS.setDoc(FS.doc(FS.db, "bench", id), Object.assign({}, data, { updatedAt: Date.now() }), { merge: true });
     } catch (err) {
       if (prev) BENCH.docs[id] = prev; else delete BENCH.docs[id];
+      benchChanged();
       BENCH.err = "Couldn't save: " + (err && err.message || err) + (/permission/i.test(String(err && err.message)) ? " (publish firestore.rules so the bench collection is allowed)" : "");
       rerenderLast();
     }
@@ -617,7 +623,7 @@
       pool.forEach(p => {
         const d = BENCH.docs[p.eid] || {};
         if (MGR_ROLES[p.role]) { p.title = "Shift Manager"; if (MGR_ROLES[p.role] === "sal") p.salaried = true; shift.push(p); }
-        else if (d.section === "hipo" || (!d.section && /^(R|R1|R2|MIT)$/.test(d.code || ""))) { p.title = "Team Member"; hipo.push(p); }
+        else if (isHipo(d)) { p.title = "Team Member"; hipo.push(p); }
         else { p.title = "Team Member"; tm.push(p); }
       });
       const byName = (a, b) => a.name.localeCompare(b.name);
@@ -701,13 +707,14 @@
     };
     // One box per spot. Open seats (dashed) show how many people the box is short of its target.
     const team = s.hipo.length + s.tm.length;
-    const bucket = (k, title, list, have, target, src, note) => {
+    const bucket = (k, title, list, have, tk, note) => {
+      const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
       const v = target == null ? null : have - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">${v} to fill</span>` : v > 0 ? `<span class="stf-badge over">+${v} over</span>` : `<span class="stf-badge ok">On target</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? "Drag someone here" : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
-        <span class="c">${have}${target == null ? "" : src === "set" ? `<span class="stf-muted">/${target}</span>` : `<span class="stf-sug">/~${target}</span>`}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}</header>
+        <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}</header>
         <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
@@ -741,9 +748,9 @@
         <button class="btn xs" data-act="bclose">Close</button></div></div>
       ${targetPanel}
       <div class="stf-board">
-        ${bucket("gm", "General Manager", s.gm, s.gm.length, T.gm, T.src.gm)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, T.agm, T.src.agm)}
-        ${bucket("shift", "Shift Managers", s.shift, s.shift.length, s.target, T.src.shift)}
-        ${bucket("hipo", "High Potential Team Members", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, T.team, T.src.team, s.hipo.length ? "incl. HiPo" : "")}
+        ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
+        ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
+        ${bucket("hipo", "High Potential Team Members", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team", s.hipo.length ? "incl. HiPo" : "")}
       </div>
       ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
@@ -889,7 +896,7 @@
       const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
       if (!isSrc && d.slotOrder === i) return;
       const data = { fmStore: sel.num, name: r.dataset.name, role: r.dataset.role, slotOrder: i };
-      if (isSrc) Object.assign(data, { slot: drop.sec }, drop.sec === "hipo" || drop.sec === "tm" ? { section: drop.sec } : {}, stamp());
+      if (isSrc) Object.assign(data, { slot: drop.sec }, drop.sec === "hipo" || drop.sec === "tm" ? { section: drop.sec, hipo: drop.sec === "hipo" } : {}, stamp());
       jobs.push(saveDoc(r.dataset.eid, data));
     });
     rerenderLast();
@@ -1171,6 +1178,7 @@
   }
 
   global.renderStaffing = render;
+  global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   global.LeadMiStaffing = { compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);
