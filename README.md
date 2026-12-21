@@ -15,6 +15,8 @@ One-time setup:
 
 Until step 3 is done, the server says it isn't ready and LeadMi keeps the older sign-in below.
 
+**On/off switch:** `CODE_SIGNIN_ON` near the top of the sign-in code in `index.html`. While it's `false`, everyone gets the older sign-in; open LeadMi with `?codes=1` to try code sign-in on your own browser (`?codes=0` stops).
+
 **Older sign-in (until codes are set up):** same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
 
 **Who can edit:** everyone is view only except Overwatch admins. An admin ticks individual people as editors in Settings → **People & access** (saved in `config/app` as `editors`). An editor can change certificates, talent notes and bench plans for the stores they can see.
