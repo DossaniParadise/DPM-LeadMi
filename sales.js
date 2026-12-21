@@ -1,0 +1,337 @@
+/* ============================================================
+   LeadMi · Sales history import (Settings → Sales history)
+
+   Admins load sales history here so LeadMi can suggest labor from it.
+   Two kinds of file, recognized by their columns:
+     - Hourly sales (RTI "Hourlysales.csv", one row per store × date ×
+       quarter-hour × channel). Plain .csv or gzip-compressed .csv.gz.
+       Read as a stream, so a multi-GB file never sits in memory whole.
+     - Daily sales (RTI cash sheet .xlsx/.csv: one row per store × day).
+
+   Storage (Firestore, built to stay inside its limits):
+     sales_hourly/{store}_{YYYY-MM}  one doc per store per month; each day
+                                     holds 96 quarter-hour sales and customer
+                                     counts plus an hourly channel split,
+                                     packed as short strings (~40 KB a doc)
+     sales_daily/{store}_{YYYY}      one doc per store per year, a map of days
+     sales_imports/{timestamp}       import log
+     config/sales_index              what's loaded, for the preview
+
+   Duplicate protection: doc IDs are fixed (store + month / year) and each
+   day is written whole, so loading the same file again replaces those days
+   instead of adding them twice. Duplicate rows inside a file are counted and
+   only the last one is kept. Writes go out in small batches (≤ 100 docs and
+   ≤ 4 MB each); if the upload stops, "Resume" continues with the batches
+   not yet saved.
+
+   Depends on the core page: $, esc, toast, isAdmin, sessionName, storeIndex,
+   fsErrorText, FS, XLSX.
+   ============================================================ */
+(function (root) {
+  "use strict";
+
+  /* ---------- pure helpers (also used by the Node test) ---------- */
+  const QH = 96;
+  const UNTIMED_QH = 48;                 // 12:00 PM: where untimed daily totals get dumped
+  const UNTIMED_SHARE = 0.5;             // a day with over half its sales in that one block has no real hourly detail
+  const norm = s => String(s == null ? "" : s).replace(/^\uFEFF/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  function isoDate(v) {
+    if (v instanceof Date && !isNaN(v)) return v.getFullYear() + "-" + String(v.getMonth() + 1).padStart(2, "0") + "-" + String(v.getDate()).padStart(2, "0");
+    const s = String(v == null ? "" : v).trim();
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0");
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + "-" + m[2] + "-" + m[3];
+    return "";
+  }
+  function channelGroup(name) {
+    const n = String(name || "").toLowerCase();
+    if (/drive ?thru|drivethru|drive-thru/.test(n)) return 0;                       // drive-thru
+    if (/pick ?up/.test(n)) return 1;                                                // 3rd-party pickup = counter
+    if (/deliver|doordash|door dash|uber|grub/.test(n)) return 2;                    // delivery
+    return 1;                                                                        // dine in, take out, kiosk, front counter
+  }
+  const CH = ["dt", "ct", "dl"];
+  function splitCSVLine(line) {
+    if (line.indexOf('"') < 0) return line.split(",");
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true; else if (c === ",") { out.push(cur); cur = ""; } else cur += c;
+    }
+    out.push(cur); return out;
+  }
+  function hourlyColumns(header) {
+    const h = header.map(norm), find = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
+    const c = { store: find("store number", "store #", "store"), date: find("business date"), ch: find("point of purchasename", "point of purchase name"), qh: find("quarterhourid", "quarter hour id"), sales: find("sales"), cust: find("customercounts", "customer counts") };
+    return Object.values(c).every(i => i >= 0) ? c : null;
+  }
+  // Streams an hourly CSV (string chunks) into per store-day arrays.
+  function makeHourlyAggregator() {
+    const days = new Map();        // "store|iso" -> Float64Array(QH*2 + 24*3)
+    const seen = new Map();        // duplicate guard: "store|iso" -> one 32-bit mask per quarter-hour (a bit per channel)
+    const chId = new Map();
+    let cols = null, buf = "", rows = 0, dupes = 0, bad = 0, header = null;
+    const W = QH * 2 + 24 * 3;
+    function line(l) {
+      if (!l) return;
+      const f = splitCSVLine(l);
+      if (!cols) { header = f; cols = hourlyColumns(f); if (!cols) throw new Error("columns don't look like hourly sales (need Store Number, Business Date, Point Of PurchaseName, QuarterHourID, Sales, CustomerCounts)"); return; }
+      const store = String(f[cols.store] || "").replace(/\D/g, ""), iso = isoDate(f[cols.date]), qh = +f[cols.qh], s = +f[cols.sales] || 0, c = +f[cols.cust] || 0, chName = f[cols.ch];
+      if (!store || !iso || !(qh >= 0 && qh < QH)) { bad++; return; }
+      rows++;
+      if (s === 0 && c === 0) return;
+      const k = store + "|" + iso;
+      let a = days.get(k); if (!a) { a = new Float64Array(W); days.set(k, a); seen.set(k, new Uint32Array(QH)); }
+      let ci = chId.get(chName); if (ci === undefined) { ci = chId.size; chId.set(chName, ci); }
+      if (ci < 32) { const m = seen.get(k), bit = 1 << ci; if (m[qh] & bit) { dupes++; return; } m[qh] |= bit; }   // keep the first copy of a repeated row
+      a[qh] += s; a[QH + qh] += c; a[QH * 2 + channelGroup(chName) * 24 + (qh >> 2)] += s;
+    }
+    return {
+      push(text) { buf += text; let i; while ((i = buf.indexOf("\n")) >= 0) { line(buf.slice(0, i).replace(/\r$/, "")); buf = buf.slice(i + 1); } },
+      end() { if (buf) line(buf.replace(/\r$/, "")); buf = ""; seen.clear(); return { days, rows, dupes, bad }; }
+    };
+  }
+  const r2 = v => Math.round(v * 100) / 100;
+  const packArr = (a, from, n, dp) => { let s = ""; for (let i = 0; i < n; i++) { const v = a[from + i]; s += (i ? "," : "") + (v ? (dp ? String(r2(v)) : String(Math.round(v))) : ""); } return s; };
+  // Turns aggregated store-days into {docId: {store, month, days:{DD:{...}}}} plus a summary.
+  function hourlyDocs(days) {
+    const docs = {}, untimed = {}, stores = new Set(); let from = "", to = "";
+    days.forEach((a, k) => {
+      const [store, iso] = k.split("|"); let t = 0, c = 0;
+      for (let i = 0; i < QH; i++) { t += a[i]; c += a[QH + i]; }
+      if (t <= 0 && c <= 0) return;
+      const u = t > 0 && a[UNTIMED_QH] / t > UNTIMED_SHARE ? 1 : 0;
+      if (u) (untimed[store] = untimed[store] || []).push(iso);
+      const id = store + "_" + iso.slice(0, 7);
+      const d = docs[id] || (docs[id] = { store, month: iso.slice(0, 7), days: {} });
+      d.days[iso.slice(8)] = { t: r2(t), c: Math.round(c), u, q: packArr(a, 0, QH, true), k: packArr(a, QH, QH, false),
+                               dt: packArr(a, QH * 2, 24, true), ct: packArr(a, QH * 2 + 24, 24, true), dl: packArr(a, QH * 2 + 48, 24, true) };
+      stores.add(store); if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
+    });
+    return { docs, untimed, stores: [...stores], from, to };
+  }
+  // Daily cash sheet rows (array of arrays, header first) -> {docId: {store, year, days:{MM-DD:{...}}}}
+  function dailyDocs(rows) {
+    let hi = rows.findIndex(r => (r || []).some(v => norm(v) === "business date") && (r || []).some(v => /^store ?#?$|^store number$/.test(norm(v))));
+    if (hi < 0) return null;
+    const h = rows[hi].map(norm), find = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
+    const c = { store: find("store #", "store number"), name: find("store description"), date: find("business date"), net: find("net sales amount"), tnet: find("true net sales amount"),
+                tx: find("transactions amount"), dlv: find("delivery sales amount"), dtx: find("drive thru # amount"), disc: find("discount total amount"), kiosk: find("kiosk sales$ amount") };
+    if (c.store < 0 || c.date < 0 || (c.net < 0 && c.tnet < 0)) return null;
+    const num = v => { const x = typeof v === "number" ? v : parseFloat(String(v == null ? "" : v).replace(/[$,\s]/g, "")); return isFinite(x) ? x : null; };
+    const docs = {}, names = {}, blank = [], stores = new Set(), seen = new Map(), repeats = []; let from = "", to = "", dupes = 0;
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i] || []; const store = String(r[c.store] == null ? "" : r[c.store]).replace(/\D/g, ""), iso = isoDate(r[c.date]);
+      if (!store || !iso) continue;
+      const net = num(r[c.net]), tnet = c.tnet >= 0 ? num(r[c.tnet]) : null, sales = net || tnet;
+      if (c.name >= 0 && r[c.name]) names[store] = String(r[c.name]).trim();
+      if (!sales || sales <= 0) { blank.push(store + " " + iso); continue; }   // closed, or no data yet: not a slow day
+      const id = store + "_" + iso.slice(0, 4), key = store + "|" + iso;
+      if (seen.has(key)) dupes++;
+      seen.set(key, sales);
+      const d = docs[id] || (docs[id] = { store, year: iso.slice(0, 4), days: {} });
+      d.days[iso.slice(5)] = { n: net, tn: tnet, x: num(r[c.tx]), d: num(r[c.dlv]), dt: num(r[c.dtx]), dc: num(r[c.disc]), k: num(r[c.kiosk]) };
+      stores.add(store); if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
+    }
+    // the same sales to the cent as the day before is usually a re-polled day, flag it
+    Object.values(docs).forEach(d => { const ks = Object.keys(d.days).sort(); for (let i = 1; i < ks.length; i++) { const a = d.days[ks[i - 1]], b = d.days[ks[i]]; if (a.n != null && a.n === b.n && a.d === b.d) repeats.push(d.store + " " + d.year + "-" + ks[i]); } });
+    return { docs, names, blank, repeats, dupes, stores: [...stores], from, to };
+  }
+  // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
+  function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
+    const out = []; let cur = [], bytes = 0;
+    ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
+    if (cur.length) out.push(cur); return out;
+  }
+  const core = { makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
+  root.SalesCore = core;
+
+  /* ---------- browser UI ---------- */
+  const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+  const usd = v => "$" + nf0.format(v);
+  const fsReady = () => root.FS && FS.db && FS.writeBatch;
+  const storeName = (n, fallback) => { const s = (root.storeIndex || {})[n]; return s && s.name ? s.name : (fallback || "Store " + n); };
+  const dLabel = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+  const errText = e => (root.fsErrorText ? fsErrorText(e) : e.message);
+
+  const css = `
+  .simp-bar { height: 8px; background: var(--surface-2); border-radius: 6px; overflow: hidden; margin-top: 8px; }
+  .simp-bar i { display: block; height: 100%; width: 0; background: var(--navy); transition: width .2s; }
+  .simp-file { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .8rem; line-height: 1.45; }
+  .simp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
+  .simp-warn { color: var(--warn); font-size: .76rem; margin-top: 4px; }
+  .simp-status { font-size: .76rem; color: var(--ink-2); line-height: 1.5; }`;
+  const modal = `
+  <div class="backdrop" id="salesImpModal">
+    <div class="modal">
+      <div class="mh"><h3>Import sales history</h3><button class="x" onclick="closeModal('salesImpModal')">×</button></div>
+      <div class="mb">
+        <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
+          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx). Each file is recognized by its columns.
+          Days already saved are <b>replaced, never doubled</b>, so loading the same file twice is safe. Large files are read in pieces. A 2 GB hourly file takes a few minutes and should stay in this tab.
+          <b>Nothing is saved until you press Apply.</b>
+        </p>
+        <div class="drop" id="salesImpDrop"><div style="font-size:1.6rem;">📈</div><div style="font-weight:700;margin-top:4px;">Drop a sales file here, or click to choose</div><input type="file" id="salesImpInput" accept=".csv,.gz,.xlsx,.xls,text/csv" style="display:none;"></div>
+        <div id="salesImpProg" style="display:none;margin-top:10px;font-size:.78rem;"><span id="salesImpProgTxt"></span><div class="simp-bar"><i id="salesImpProgBar"></i></div></div>
+        <div id="salesImpList" style="margin-top:10px;"></div>
+        <div class="err" id="salesImpErr"></div>
+      </div>
+      <div class="mf"><button class="btn" onclick="closeModal('salesImpModal')">Cancel</button><button class="btn ok" id="salesImpApply" disabled>Apply to database</button></div>
+    </div>
+  </div>`;
+  const section = `
+      <div class="sect">Sales history</div>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Hourly and daily sales that LeadMi learns from to suggest labor. Load the full history once, then add the latest week whenever you like. Re-loading a day replaces it.</p>
+      <div id="salesStatus" class="simp-status">Loading…</div>
+      <button class="btn xs primary" style="margin-top:8px;" onclick="openSalesImport()">⬆ Import sales data</button>`;
+
+  let INDEX = null, pending = null, written = 0;
+  async function loadIndex() {
+    if (!fsReady()) return null;
+    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); }
+    catch (e) { console.warn("sales index", e); }
+    return INDEX;
+  }
+  function statusHTML() {
+    const I = INDEX; if (!I) return "No sales history loaded yet.";
+    const line = (label, r) => r && r.from ? `<div><b>${label}:</b> ${nf0.format(Object.keys(r.stores || {}).length)} stores, ${dLabel(r.from)} – ${dLabel(r.to)}</div>` : `<div><b>${label}:</b> none yet</div>`;
+    return line("Hourly", I.hourly) + line("Daily", I.daily) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
+  }
+  async function refreshStatus() { const el = $("salesStatus"); if (!el) return; await loadIndex(); el.innerHTML = statusHTML(); }
+
+  function progress(txt, frac) { $("salesImpProg").style.display = ""; $("salesImpProgTxt").textContent = txt; $("salesImpProgBar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
+  root.openSalesImport = function () {
+    if (typeof isAdmin === "function" && !isAdmin()) { toast("Only Overwatch admins can import sales"); return; }
+    pending = null; written = 0;
+    $("salesImpList").innerHTML = ""; $("salesImpErr").textContent = ""; $("salesImpProg").style.display = "none";
+    const b = $("salesImpApply"); b.disabled = true; b.textContent = "Apply to database"; $("salesImpInput").value = "";
+    $("salesImpModal").classList.add("active");
+    loadIndex();
+  };
+
+  async function readHourly(file) {
+    const agg = makeHourlyAggregator();
+    let read = 0; const total = file.size, gz = /\.gz$/i.test(file.name);
+    const counter = new TransformStream({ transform(chunk, ctl) { read += chunk.byteLength; ctl.enqueue(chunk); } });
+    let stream = file.stream().pipeThrough(counter);
+    if (gz) { if (typeof DecompressionStream === "undefined") throw new Error("this browser can't open .gz files; use Chrome or Edge, or unzip it first"); stream = stream.pipeThrough(new DecompressionStream("gzip")); }
+    const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+    let last = 0;
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      agg.push(value);
+      const now = Date.now(); if (now - last > 250) { last = now; progress(`Reading ${file.name}… ${Math.round(read / total * 100)}%`, read / total); await new Promise(r => setTimeout(r)); }
+    }
+    progress("Organizing by store and month…", 1); await new Promise(r => setTimeout(r));
+    const res = agg.end();
+    return Object.assign({ kind: "hourly", file: file.name, rows: res.rows, dupes: res.dupes, bad: res.bad }, hourlyDocs(res.days));
+  }
+  async function readDaily(file) {
+    progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
+    let rows;
+    if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
+    else { if (!root.XLSX) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); }
+    progress("Organizing by store and year…", 1);
+    const res = dailyDocs(rows); if (!res) return null;
+    return Object.assign({ kind: "daily", file: file.name }, res);
+  }
+  async function takeFile(file) {
+    $("salesImpErr").textContent = ""; $("salesImpList").innerHTML = ""; $("salesImpApply").disabled = true; pending = null; written = 0;
+    try {
+      let res = null;
+      if (/\.(xlsx|xls)$/i.test(file.name)) res = await readDaily(file);
+      else {
+        // peek at the header to tell hourly from daily
+        let head = "";
+        if (/\.gz$/i.test(file.name)) { const rd = file.slice(0, 65536).stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader(); try { const { value } = await rd.read(); head = value || ""; } catch (e) {} rd.cancel().catch(() => {}); }
+        else head = await file.slice(0, 4096).text();
+        res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
+      }
+      if (!res) { $("salesImpErr").textContent = `${file.name}: the columns don't look like hourly or daily sales.`; $("salesImpProg").style.display = "none"; return; }
+      pending = res; showPlan();
+    } catch (e) { console.warn("sales read", e); $("salesImpErr").textContent = `${file.name}: ${e.message}`; }
+  }
+  function showPlan() {
+    const P = pending, ids = Object.keys(P.docs), prev = (INDEX || {})[P.kind] || {};
+    const overlapFrom = prev.from && P.from <= prev.to && P.to >= prev.from ? (P.from > prev.from ? P.from : prev.from) : "";
+    const overlapTo = overlapFrom ? (P.to < prev.to ? P.to : prev.to) : "";
+    const names = P.names || {};
+    const total = Object.values(P.docs).reduce((a, d) => a + Object.values(d.days).reduce((b, x) => b + (x.t != null ? x.t : (x.n || x.tn || 0)), 0), 0);
+    const dayCount = Object.values(P.docs).reduce((a, d) => a + Object.keys(d.days).length, 0);
+    let h = `<div class="simp-file"><span class="k">${P.kind === "hourly" ? "Hourly sales" : "Daily sales"}</span><span>${esc(P.file)}<br>
+      <b>${nf0.format(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${nf0.format(dayCount)} store-days · ${usd(total)} in sales<br>
+      Saves as ${nf0.format(ids.length)} records (one per store per ${P.kind === "hourly" ? "month" : "year"}).
+      ${overlapFrom ? `<br>Replaces what's already saved for these stores between ${dLabel(overlapFrom)} and ${dLabel(overlapTo)}. Nothing gets counted twice.` : ""}</span></div>`;
+    const warn = [];
+    if (P.dupes) warn.push(`${nf0.format(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
+    if (P.bad) warn.push(`${nf0.format(P.bad)} rows had no store, date or time and were skipped.`);
+    if (P.untimed && Object.keys(P.untimed).length) {
+      const list = Object.entries(P.untimed).map(([s, ds]) => { ds.sort(); return `${esc(storeName(s))} (${nf0.format(ds.length)} days, ${dLabel(ds[0])} – ${dLabel(ds[ds.length - 1])})`; });
+      warn.push(`<details><summary>${list.length} stores have days with no real hourly detail (the whole day is in the 12:00 PM block). Those days are saved, but only their daily totals are used.</summary><div style="max-height:160px;overflow:auto;padding:4px 0 0 14px;">${list.join("<br>")}</div></details>`);
+    }
+    if (P.blank && P.blank.length) warn.push(`${nf0.format(P.blank.length)} store-days with $0 or blank sales were left out (closed, or no data yet). They don't count as slow days.`);
+    if (P.repeats && P.repeats.length) warn.push(`<details><summary>${P.repeats.length === 1 ? "1 day has" : P.repeats.length + " days have"} exactly the same sales as the day before, to the cent. ${P.repeats.length === 1 ? "It may be a re-polled day, so check it" : "They may be re-polled days, so check them"} in RTI.</summary><div style="padding:4px 0 0 14px;">${P.repeats.slice(0, 30).map(x => { const [s, d] = x.split(" "); return esc(storeName(s, names[s])) + " · " + dLabel(d); }).join("<br>")}</div></details>`);
+    const unknown = P.stores.filter(s => !(root.storeIndex || {})[s]);
+    if (unknown.length && root.storeIndex && Object.keys(root.storeIndex).length) warn.push(`${unknown.length} store numbers aren't in FindMi yet (${esc(unknown.slice(0, 8).map(s => names[s] ? names[s] + " " + s : s).join(", "))}${unknown.length > 8 ? "…" : ""}). Their sales are saved anyway.`);
+    h += warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
+    $("salesImpList").innerHTML = h;
+    $("salesImpProg").style.display = "none";
+    $("salesImpApply").disabled = false;
+  }
+  async function apply() {
+    if (!pending) return; if (!fsReady()) { toast("Database not connected"); return; }
+    const P = pending, btn = $("salesImpApply"); btn.disabled = true;
+    const col = P.kind === "hourly" ? "sales_hourly" : "sales_daily", now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
+    const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
+    const batches = batchesOf(ops);
+    try {
+      for (let i = written; i < batches.length; i++) {
+        progress(`Saving ${nf0.format(i * 100 / batches.length | 0)}% (${nf0.format(i)} of ${nf0.format(batches.length)} batches)`, i / batches.length);
+        const b = FS.writeBatch(FS.db);
+        // merge: days in this file replace those days; other days in the same month/year stay
+        batches[i].forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d, { merge: true }));
+        await b.commit(); written = i + 1;
+        await new Promise(r => setTimeout(r, 150));   // pace writes
+      }
+      // index + log
+      const I = INDEX || { kind: "sales_index" }, R = I[P.kind] || { stores: {} };
+      R.stores = R.stores || {};
+      P.stores.forEach(s => { const o = R.stores[s] || {}; R.stores[s] = { from: !o.from || P.from < o.from ? P.from : o.from, to: !o.to || P.to > o.to ? P.to : o.to }; });
+      R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
+      I[P.kind] = R; I.kind = "sales_index"; I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
+      const b = FS.writeBatch(FS.db);
+      b.set(FS.doc(FS.db, "config", "sales_index"), I);
+      b.set(FS.doc(FS.db, "sales_imports", String(now)), { at: now, by: who, kind: P.kind, file: P.file, from: P.from, to: P.to, stores: P.stores.length, docs: ops.length, dupes: P.dupes || 0,
+        untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: (P.blank || []).length });
+      await b.commit();
+      INDEX = I;
+      progress("Saved", 1);
+      toast(`Sales saved: ${dLabel(P.from)} – ${dLabel(P.to)}`);
+      $("salesImpModal").classList.remove("active"); pending = null; written = 0;
+      refreshStatus();
+      root.dispatchEvent(new CustomEvent("leadmi-sales"));
+    } catch (e) {
+      console.warn("sales save", e);
+      $("salesImpErr").textContent = `Stopped after ${written} of ${batches.length} batches: ${errText(e)}. Press Resume to continue. Batches already saved won't be written again.`;
+      btn.textContent = "Resume"; btn.disabled = false;
+    }
+  }
+
+  function init() {
+    const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
+    document.body.insertAdjacentHTML("beforeend", modal);
+    const sm = document.querySelector("#setModal .mb"), anchor = $("setErr");
+    if (sm) { const box = document.createElement("div"); box.innerHTML = section; anchor && anchor.parentNode === sm ? sm.insertBefore(box, anchor) : sm.appendChild(box); }
+    const dz = $("salesImpDrop"), inp = $("salesImpInput");
+    dz.addEventListener("click", () => inp.click());
+    inp.addEventListener("change", () => { if (inp.files[0]) takeFile(inp.files[0]); });
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.style.borderColor = "var(--navy)"; });
+    dz.addEventListener("dragleave", () => { dz.style.borderColor = ""; });
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = ""; if (e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]); });
+    $("salesImpApply").addEventListener("click", apply);
+    const orig = root.openSettings;
+    if (typeof orig === "function") root.openSettings = function () { const r = orig.apply(this, arguments); refreshStatus(); return r; };
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})(typeof window !== "undefined" ? window : globalThis);
