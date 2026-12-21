@@ -436,35 +436,8 @@
     renderLabor(); fire(); weeklyPrompt();
   }
 
-  /* ---------- Monday reminder: admins upload last week's punches and payroll ---------- */
-  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-  function weeklyDue() {
-    const now = new Date(), dow = now.getDay();                       // 0 Sun … 1 Mon
-    if (dow === 0) return null;                                        // the week isn't over until Sunday ends
-    const sun = new Date(now); sun.setDate(now.getDate() - dow);       // the Sunday that just ended
-    const need = ymd(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 1));   // a file through Saturday counts
-    const punchTo = (LM.available && LM.available.to) || "";
-    const pays = LM.payrollPeriods || [], payTo = pays.length ? pays[pays.length - 1].to || "" : "";
-    const missing = [];
-    if (punchTo < need) missing.push("TimePunches.csv");
-    if (payTo < need) missing.push("Payroll.csv");
-    // BK Labor Variance report (Settings → Sales history): it also keeps sales history current
-    const SI = window.LeadMiSalesIndex, varTo = SI && SI.variance ? SI.variance.to || "" : null;
-    if (varTo != null && varTo < need) missing.push("Labor Variance report");
-    return missing.length ? { missing, week: ymd(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 6)) + "|" + ymd(sun), punchTo } : null;
-  }
-  function weeklyPrompt() {
-    const old = document.getElementById("weeklyBanner");
-    const admin = typeof isAdmin === "function" && isAdmin();
-    const due = admin && fsReady() && !LM.loadError ? weeklyDue() : null;
-    const key = "leadmi-weekly-hide-" + ymd(new Date());
-    if (!due || localStorage.getItem(key)) { if (old) old.remove(); return; }
-    const [a, b] = due.week.split("|"), fmt = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    let el = old; if (!el) { el = document.createElement("div"); el.id = "weeklyBanner"; const anchor = document.getElementById("simBanner") || document.querySelector("header"); anchor.after(el); }
-    el.innerHTML = `<span class="tag">WEEKLY UPLOAD</span><span>Upload last week's labor files (${fmt(a)} – ${fmt(b)}): <b>${due.missing.join(" and ")}</b>${due.punchTo ? ` · punches currently end ${fmt(due.punchTo)}` : ""}</span>
-      ${due.missing.some(m => m !== "Labor Variance report") ? `<button class="btn xs primary" onclick="setTab('labor');openLaborImport()">⬆ Punches &amp; payroll</button>` : ""}${due.missing.includes("Labor Variance report") ? `<button class="btn xs primary" onclick="openSalesImport()">⬆ Labor Variance</button>` : ""}<button class="btn xs" onclick="localStorage.setItem('${key}','1');document.getElementById('weeklyBanner').remove()">Later today</button>`;
-  }
-  window.labWeeklyPrompt = weeklyPrompt;
+  // Upload reminders (banner + Settings → Uploads) live in uploads.js
+  function weeklyPrompt() { if (window.LMUploads) window.LMUploads.refresh(); }
   function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); }   // each tab re-renders itself if it's the one showing
   async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); invalidate(); } }
 
