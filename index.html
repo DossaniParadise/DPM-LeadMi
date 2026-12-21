@@ -999,9 +999,29 @@ function _buildTree() {
    EMPLOYEES + COMPLIANCE
    ============================================================ */
 // Everyone at a store: active employees whose storeNum matches (FindMi managers get merged in as badges).
+/* People come from the RTI time punches (labor_people): whoever is punching at a store is on its roster.
+   A saved employees/{id} doc only adds certifications, talent notes and contact info to that person.
+   Seats (GM / AGM / shift manager / team member) come from the Bench plan when it has placed someone. */
+function punchPeopleAt(num) {
+  const P = window.LM && LM.people;
+  if (!P || !Object.keys(P).length) return null;
+  const al = config.storeAliases || {};
+  return Object.entries(P).filter(([, p]) => p.status !== "inactive" && (p.store === num || digits(al[p.store] || "") === num));
+}
+function benchDocs() { try { if (window.LMBench && LMBench.start) LMBench.start(); return (window.LMBench && LMBench.docs()) || {}; } catch (e) { return {}; } }
+function posFromPunch(eid, p) {
+  const d = benchDocs()[eid] || {}, s = d.slot || d.section;
+  if (s === "gm") return "GM"; if (s === "agm") return "AGM"; if (s === "shift") return "SL"; if (s === "hipo" || s === "tm") return "TM";
+  return p.role === "Mgmt Salary" ? "AGM" : (p.role === "Mgmt Hrly" || p.role === "Manager") ? "SL" : "TM";
+}
 function storeEmployees(node) {
   const num = node.num;
-  const list = Object.values(employees).filter(e => e.status !== "T" && storeNumOf(e) === num);
+  const docsHere = Object.values(employees).filter(e => e.status !== "T" && storeNumOf(e) === num);
+  const pp = punchPeopleAt(num);
+  const list = !pp ? docsHere : pp.map(([eid, p]) => {
+    const name = personName(p.name), doc = employees[eid] || docsHere.find(e => samePerson(e.name, name));
+    return Object.assign({}, doc || { certs: {} }, { id: doc ? doc.id : eid, eid, name, pos: posFromPunch(eid, p), storeNum: num, status: "A", _rti: true });
+  });
   list.sort((a, b) => ((POS[a.pos] || {}).rank ?? 9) - ((POS[b.pos] || {}).rank ?? 9) || a.name.localeCompare(b.name));
   // FindMi says who the GM/AGM are. Attach a badge to the matching roster row;
   // a FindMi manager missing from the roster shows as a ghost card.
@@ -1010,7 +1030,7 @@ function storeEmployees(node) {
     if (!(m.name || "").trim()) return;
     const hit = list.find(e => samePerson(e.name, m.name));
     const title = String(m.title || "").toUpperCase();
-    if (hit) hit._fm = title; else ghosts.push({ id: "ghost_" + node.num + "_" + normName(m.name).replace(/ /g, "_"), name: personName(m.name), pos: title === "AGM" ? "AGM" : "GM", train: /train/i.test(m.title || ""), phone: m.phone || "", storeNum: num, _ghost: true, certs: {} });
+    if (hit) { hit._fm = title; if (hit._rti) hit.pos = title === "AGM" ? "AGM" : "GM"; } else ghosts.push({ id: "ghost_" + node.num + "_" + normName(m.name).replace(/ /g, "_"), name: personName(m.name), pos: title === "AGM" ? "AGM" : "GM", train: /train/i.test(m.title || ""), phone: m.phone || "", storeNum: num, _ghost: true, certs: {} });
   });
   return list.concat(ghosts);
 }
@@ -1073,7 +1093,7 @@ function matchesView(e) {
   const ev = evalEmp(e);
   if (view === "gaps") return ev.counts.missing + ev.counts.expired > 0;
   if (view === "expiring") return ev.counts.expiring > 0;
-  if (view === "hipo") return canSeeTalent(e) && !!(e.talent && e.talent.level);
+  if (view === "hipo") return canSeeTalent(e) && !!talentLevel(e);
   return true;
 }
 
@@ -1099,7 +1119,7 @@ function renderStrip() {
     <div class="stat bad"><div class="l">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">required certs not on file</div></div>
     <div class="stat bad"><div class="l">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">past their expiry date</div></div>
     <div class="stat warn"><div class="l">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">within ${config.warnDays || 30} days</div></div>
-    <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => canSeeTalent(e) && e.talent && e.talent.level === "high").length}</div><div class="s">${all.filter(e => canSeeTalent(e) && e.talent && e.talent.level).length} flagged for growth · <a href="#" onclick="setView('hipo');return false;">show</a></div></div>
+    <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => canSeeTalent(e) && talentLevel(e) === "high").length}</div><div class="s">${all.filter(e => canSeeTalent(e) && talentLevel(e)).length} flagged for growth · <a href="#" onclick="setView('hipo');return false;">show</a></div></div>
     ${orphans ? `<div class="stat warn"><div class="l">Unmatched</div><div class="v c-warn">${orphans}</div><div class="s">roster rows at stores not in FindMi</div></div>` : ""}`;
 }
 function findNode(id) {
@@ -1243,6 +1263,7 @@ window.selectPerson = function (id, nodeId) { selectedId = id; selectedVirtualNo
 window.closeDetail = function () { selectedId = null; render(); };
 function currentEmp() {
   if (!selectedId) return null;
+  { const fn = focusNode(); if (fn && fn.kind === "store") { const r = storeEmployees(fn).find(e => e.id === selectedId); if (r) return r; } }
   if (employees[selectedId]) return employees[selectedId];
   if (selectedVirtualNode) { const n = findNode(selectedVirtualNode); if (n) return personRecord(n); }
   // ghost manager card
@@ -1293,12 +1314,13 @@ window.copyText = function (t) { navigator.clipboard && navigator.clipboard.writ
 /* ============================================================
    FIRESTORE WRITES
    ============================================================ */
+function newEmpDoc(e) { return { name: e.name, pos: e.pos || "", storeNum: e.storeNum || "", eid: e.eid || "", email: e.email || "", phone: e.phone || "", status: "A", certs: {}, source: e._rti ? "rti" : "findmi", createdAt: Date.now() }; }
 async function saveEmp(id, data) {
   await FS.setDoc(FS.doc(FS.db, "employees", id), Object.assign({}, data, { updatedAt: Date.now() }), { merge: true });
 }
 window.setCertDate = async function (id, key, field, val) {
-  if (!employees[id]) return;
-  const c = Object.assign({}, (employees[id].certs || {})[key] || {});
+  if (!employees[id]) { const e = currentEmp(); if (!e || e.id !== id) return; await saveEmp(id, newEmpDoc(e)); }
+  const c = Object.assign({}, ((employees[id] || {}).certs || {})[key] || {});
   c[field] = val || "";
   if (field === "issuedAt" && val && (config.certs[key] || {}).months && !c._manualExpiry) c.expiresAt = addMonths(val, config.certs[key].months);
   if (field === "expiresAt") c._manualExpiry = !!val;
@@ -1523,7 +1545,7 @@ window.exportReport = function () {
   const data = rowsOf.map(([e, c]) => {
     const ev = evalEmp(e); const o = { "EE Code": e.eeCode || "", "Name": e.name, "Position": posLabel(e.pos), "In Training": e.train ? "Yes" : "", "Store": c.store, "DM": c.dm, "Director": c.do, "Compliant": ev.required ? (ev.compliant ? "Yes" : "No") : "n/a", "Missing": ev.counts.missing, "Expired": ev.counts.expired, "Expiring": ev.counts.expiring };
     certKeys.forEach(k => { const c = (e.certs || {})[k]; const req = ev.items.some(i => i.key === k); o[config.certs[k].label] = c && c.fileUrl ? (certStatus(c) + (c.expiresAt ? " " + c.expiresAt : "")) : (req ? "MISSING" : ""); });
-    const tl = e.talent || {}; o["Potential"] = TALENT[tl.level] ? TALENT[tl.level].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (e.notes || []).length;
+    const tl = e.talent || {}; o["Potential"] = TALENT[talentLevel(e)] ? TALENT[talentLevel(e)].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (e.notes || []).length;
     o["Phone"] = fmtPhone(e.phone); o["Email"] = e.email || e.persEmail || "";
     return o;
   });
@@ -1843,15 +1865,26 @@ function startCodeAuth() {
    ============================================================ */
 const TALENT = { high: { label: "★ High potential", cls: "hipo" }, promo: { label: "Promotable", cls: "promo" }, watch: { label: "Develop / watch", cls: "watch" } };
 const READY = { now: "Ready now", m6: "Ready in ≤ 6 months", m12: "Ready in 6–12 months", later: "1 year +" };
-function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[(e.talent || {}).level]; return t ? `<span class="pill ${t.cls}" title="${esc(READY[e.talent.ready] || "")}${e.talent.next ? " · next: " + esc(posLabel(e.talent.next)) : ""}">${t.label}</span>` : ""; }
+/* High potential has one home: the Bench plan's flag on bench/{eid} (hipo true/false, or the HP section).
+   People & Certs reads and writes that same flag, so marking someone in either tab shows in both.
+   "Promotable" and "Develop / watch" have no bench equivalent and stay on the person's talent record. */
+function hipoFlag(e) {
+  const d = e && e.eid ? benchDocs()[e.eid] : null;
+  if (d && window.LMBench && LMBench.isHipo) return !!LMBench.isHipo(d);
+  if (d && (d.hipo === true || d.section === "hipo")) return true;
+  if (d && d.hipo === false) return false;
+  return !!(e && e.talent && e.talent.level === "high");
+}
+function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (e.talent || {}).level || ""; return l === "high" ? "" : l; }
+function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = e.talent || {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
 function talentCount(n) {
-  const list = nodeEmployees(n).filter(e => canSeeTalent(e) && e.talent && e.talent.level === "high");
+  const list = nodeEmployees(n).filter(e => canSeeTalent(e) && talentLevel(e) === "high");
   return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(e => esc(e.name)).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
 }
 function talentFocus(f) {
-  const list = nodeEmployees(f).filter(e => canSeeTalent(e) && e.talent && e.talent.level);
+  const list = nodeEmployees(f).filter(e => canSeeTalent(e) && talentLevel(e));
   if (!list.length) return "";
-  const c = k => list.filter(e => e.talent.level === k).length;
+  const c = k => list.filter(e => talentLevel(e) === k).length;
   return `<div class="sub" style="margin-top:6px;">Talent: ${Object.keys(TALENT).filter(c).map(k => `<span class="pill ${TALENT[k].cls}">${TALENT[k].label} ${c(k)}</span>`).join(" ")} <a href="#" onclick="setView('hipo');return false;">show them</a></div>`;
 }
 function laborFocus(f) {
@@ -1867,7 +1900,7 @@ function talentSection(e) {
   let h = `<div class="sect">Talent &amp; notes</div><div class="talent">`;
   h += `<div class="row">${talentPill(e) || '<span class="pill na">Not assessed</span>'}${t.ready ? `<span>${esc(READY[t.ready])}</span>` : ""}${t.next ? `<span>· next role <b>${esc(posLabel(t.next))}</b></span>` : ""}${t.by ? `<span class="sub">· set by ${esc(t.by)}${t.at ? " " + new Date(t.at).toLocaleDateString() : ""}</span>` : ""}</div>`;
   h += `<div class="row edit-only block" style="margin-top:8px;">
-      <select onchange="setTalent(${jsq(e.id)},'level',this.value)">${opt(TALENT, t.level, "Potential…")}</select>
+      <select onchange="setTalent(${jsq(e.id)},'level',this.value)">${opt(TALENT, talentLevel(e), "Potential…")}</select>
       <select onchange="setTalent(${jsq(e.id)},'ready',this.value)">${opt(READY, t.ready, "Readiness…")}</select>
       <select onchange="setTalent(${jsq(e.id)},'next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
   h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote(${jsq(e.id)},${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
@@ -1880,7 +1913,7 @@ function talentTarget(id) {
   return e;
 }
 async function saveTalentDoc(e, data) {
-  const base = employees[e.id] ? {} : { name: e.name, pos: e.pos || "", email: e.email || "", phone: e.phone || "", status: "A", certs: {}, source: "findmi", createdAt: Date.now() };
+  const base = employees[e.id] ? {} : newEmpDoc(e);
   await saveEmp(e.id, Object.assign(base, data));
 }
 window.setTalent = async function (id, field, val) {
@@ -1888,6 +1921,14 @@ window.setTalent = async function (id, field, val) {
   const e = talentTarget(id); if (!e) return;
   const t = Object.assign({}, e.talent || {}, { [field]: val, by: sessionName(), at: Date.now() });
   if (field === "level" && !val) { t.ready = ""; t.next = ""; }
+  if (field === "level" && e.eid && window.LMBench) {   // high potential lives on the Bench plan; keep it in step
+    const d = benchDocs()[e.eid] || {}, hp = val === "high";
+    const upd = { hipo: hp, fmStore: e.storeNum, name: e.name, by: sessionName(), at: Date.now() };
+    if (hp && (!d.section || d.section === "tm") && e.pos === "TM") upd.section = "hipo";
+    if (!hp && d.section === "hipo") upd.section = "tm";
+    try { await LMBench.save(e.eid, upd); } catch (x) { alert("Couldn't save: " + x.message); return; }
+    if (hp) t.level = "high"; else if (t.level === "high") t.level = val;
+  }
   try { await saveTalentDoc(e, { talent: t }); toast("Saved"); } catch (x) { alert("Couldn't save: " + x.message); }
 };
 window.addNote = async function (id) {
@@ -1952,7 +1993,8 @@ function renderStaffingTab() {
   if (typeof window.renderStaffing === "function") { try { window.renderStaffing(el, window.LM); } catch (e) { el.innerHTML = `<div class="empty">Staffing view failed: ${esc(e.message)}</div>`; } }
   else el.innerHTML = `<div class="empty">Staffing view didn't load.</div>`;
 }
-window.addEventListener("leadmi-data", () => { if (currentTab === "staffing") renderStaffingTab(); });
+window.addEventListener("leadmi-data", () => { if (currentTab === "staffing") renderStaffingTab(); else if (currentTab === "people" && SESSION) render(); });
+window.addEventListener("leadmi-bench", () => { if (currentTab === "people" && SESSION) render(); });
 
 /* ============================================================
    SEARCH
@@ -1967,7 +2009,10 @@ function renderSearch() {
   const box = $("results");
   if (!searchQ || !tree) { box.style.display = "none"; $("tree").style.display = ""; return; }
   const q = searchQ, hit = s => String(s || "").toLowerCase().includes(q);
-  const people = Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e)) && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
+  const pool = window.LM && LM.people && Object.keys(LM.people).length
+    ? Object.values(storeIndex).flatMap(n => storeEmployees(n).filter(e => !e._ghost)).concat(Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)))
+    : Object.values(employees);
+  const people = pool.filter(e => e.status !== "T" && (seesAll() || resolveStore(e)) && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
   const nodes = [];
   const walk = (n, path) => {
     if (n.kind !== "vp" && (hit(n.name) || hit(n.fullName) || hit(n.email) || hit(n.address) || (n.managers || []).some(m => hit(m.name)))) nodes.push({ n, path });
@@ -1987,7 +2032,7 @@ function renderSearch() {
 }
 window.jumpTo = function (path) { clearSearch(); setFocus(path.store || path.dm || path.do || tree.vp.id); };
 window.jumpToEmp = function (id) {
-  const e = employees[id]; clearSearch();
+  const e = employees[id] || Object.values(storeIndex).map(n => storeEmployees(n).find(x => x.id === id)).find(Boolean); clearSearch();
   const st = e && resolveStore(e);
   focusId = st ? st.id : "orphans";
   selectedId = id; selectedVirtualNode = null; render();
