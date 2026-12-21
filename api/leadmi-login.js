@@ -91,15 +91,30 @@ function nameFor(master, email) {
 }
 
 /* ---------- Google service account ---------- */
+/* Read the service-account key. Pasting the JSON into a one-line box can mangle it (newlines turned
+   into real line breaks inside the key, wrapping quotes, base64), so fall back to pulling the three
+   fields we need out of the text. saProblem says what went wrong, never the key itself. */
+let saProblem = "";
 function serviceAccount() {
-  const raw = process.env.LEADMI_SERVICE_ACCOUNT || "";
-  if (!raw) return null;
-  try {
-    const sa = JSON.parse(raw.trim().startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8"));
-    if (!sa.client_email || !sa.private_key || !sa.project_id) return null;
-    sa.private_key = sa.private_key.replace(/\\n/g, "\n");
-    return sa;
-  } catch (e) { return null; }
+  let raw = String(process.env.LEADMI_SERVICE_ACCOUNT || "").trim();
+  saProblem = "";
+  if (!raw) { saProblem = "LEADMI_SERVICE_ACCOUNT is not set"; return null; }
+  if (/^['"`]/.test(raw) && raw.slice(-1) === raw[0]) raw = raw.slice(1, -1).trim();
+  if (!raw.startsWith("{")) { try { const d = Buffer.from(raw, "base64").toString("utf8"); if (d.trim().startsWith("{")) raw = d.trim(); } catch (e) {} }
+  let sa = null;
+  try { sa = JSON.parse(raw); } catch (e) {
+    const field = k => { const m = raw.match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)"')); return m ? m[1] : ""; };
+    const key = raw.match(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/);
+    sa = { project_id: field("project_id"), client_email: field("client_email"), private_key: key ? key[0] : "" };
+  }
+  if (!sa || typeof sa !== "object") { saProblem = "LEADMI_SERVICE_ACCOUNT isn't the key file's JSON"; return null; }
+  const missing = ["project_id", "client_email", "private_key"].filter(k => !sa[k]);
+  if (missing.length) { saProblem = "LEADMI_SERVICE_ACCOUNT is missing " + missing.join(", ") + " (" + raw.length + " characters pasted)"; return null; }
+  // Rebuild the PEM so it works whether its line breaks arrived as \n, real newlines or spaces.
+  const body = String(sa.private_key).replace(/\\n/g, "\n").replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
+  sa.private_key = "-----BEGIN PRIVATE KEY-----\n" + body.match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----\n";
+  try { crypto.createPrivateKey(sa.private_key); } catch (e) { saProblem = "The private key in LEADMI_SERVICE_ACCOUNT can't be read"; return null; }
+  return sa;
 }
 function signJwt(sa, payload) {
   const head = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
@@ -201,7 +216,7 @@ module.exports = async (req, res) => {
   try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {}); } catch (e) { return res.status(400).json({ error: "Bad request" }); }
   const action = String(body.action || "");
 
-  if (action === "status") return res.status(200).json({ ready: !!(cfg.token && sa), postmark: !!cfg.token, serviceAccount: !!sa });
+  if (action === "status") return res.status(200).json({ ready: !!(cfg.token && sa), postmark: !!cfg.token, serviceAccount: !!sa, problem: saProblem || (cfg.token ? "" : "POSTMARK_TOKEN is not set") });
   if (!cfg.token || !sa) return res.status(503).json({ error: "setup", message: "Code sign-in isn't set up on the server yet." });
 
   const email = lc(body.email);
@@ -246,4 +261,4 @@ module.exports = async (req, res) => {
   }
 };
 
-module.exports._t = { roleFor, customToken, signJwt, codeEmail };
+module.exports._t = { roleFor, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };

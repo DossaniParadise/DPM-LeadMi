@@ -77,3 +77,30 @@ test("five wrong tries burn the code", async () => {
   const r = await call({ action: "verify", email: "cee@dossaniparadise.com", code });
   assert.equal(r.code, 400); assert.equal(r.body.error, "tries");
 });
+
+test("service-account key survives pasting", () => {
+  const handlerPath = require.resolve("../api/leadmi-login.js");
+  const json = JSON.stringify(SA, null, 2);
+  const variants = {
+    plain: json,
+    oneLine: JSON.stringify(SA),
+    quoted: "'" + json + "'",
+    base64: Buffer.from(json).toString("base64"),
+    realNewlinesInKey: json.replace(/\\n/g, "\n"),
+    spacesForNewlines: JSON.stringify(SA).replace(/\\n/g, " "),
+  };
+  for (const [name, v] of Object.entries(variants)) {
+    process.env.LEADMI_SERVICE_ACCOUNT = v;
+    delete require.cache[handlerPath];
+    const h = require(handlerPath);
+    const tok = h._t.customToken(h._t.serviceAccount(), "a@b.com", "admin");
+    const [hd, p, sig] = tok.split(".");
+    assert.ok(crypto.verify("RSA-SHA256", Buffer.from(hd + "." + p), publicKey, Buffer.from(sig, "base64url")), name);
+  }
+  process.env.LEADMI_SERVICE_ACCOUNT = "C:\\Users\\me\\Downloads\\key.json";
+  delete require.cache[handlerPath];
+  const h = require(handlerPath);
+  assert.equal(h._t.serviceAccount(), null);
+  assert.match(h._t.problem(), /missing/);
+  process.env.LEADMI_SERVICE_ACCOUNT = JSON.stringify(SA);
+});
