@@ -37,6 +37,8 @@
   .brand { display: flex; flex-direction: column; min-width: 0; }
   .brand h1 { font-family: var(--font-display); font-size: 1rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #fff; line-height: 1.1; }
   .brand span { font-size: .72rem; color: #c7c3f1; font-style: italic; }
+  .brand h1 .verhead { display: none; font: 600 .62rem/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 5px; padding: 2px 5px; margin-left: 6px; vertical-align: middle; }
+  @media (max-width: 760px) { .brand h1 .verhead { display: inline-block; } body:has(#gate.hidden) #verBadge { display: none; } }
   .search-wrap { position: relative; flex: 1 1 320px; max-width: 560px; }
   .search-wrap .ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: .7; }
   .search-wrap input { width: 100%; padding: 9px 34px 9px 34px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 14px; }
@@ -575,7 +577,7 @@
 <div id="selfView" class="self" style="display:none;"></div>
 
 <header>
-  <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
+  <div class="brand"><h1>DPM LeadMi <span id="verHead" class="verhead"></span></h1><span>Stores, people &amp; labor</span></div>
   <nav class="tabs" id="tabs"><button class="tab on" data-tab="home" onclick="setTab('home')"><i aria-hidden="true">🏠</i>Today</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
@@ -2699,18 +2701,20 @@ function startFirestore() {
 <script src="fsync.js?v=20261221b"></script>
 <script src="labor.js?v=20261221o"></script>
 <script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261221i" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261221j" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221f"></script>
 <script src="home.js?v=20261221g"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "51";
+window.LEADMI_VERSION = "52";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
   el.textContent = "LeadMi v" + window.LEADMI_VERSION;
   el.title = "If this number is lower than the latest one IT gave you, refresh the page (Ctrl+Shift+R on Windows, Cmd+Shift+R on Mac).\n\n" + files.join("\n");
+  const hd = document.getElementById("verHead");
+  if (hd) { hd.textContent = "v" + window.LEADMI_VERSION; hd.title = el.title; }
 })();
 </script>
 </body>
