@@ -685,7 +685,8 @@ function fmtPhone(raw) {
   return d.length === 10 ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : String(raw || "").trim();
 }
 function titleCase(w) { return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w; }
-/* One name cleaner for every source (FindMi, Paycom punches/payroll, roster).
+/* One name cleaner for every source. People's names come from the RTI time punches; FindMi names are used only
+   for leadership seats nobody on the punches matches.
    "HORRELL, JACOB E" -> "Jacob E Horrell". Words typed in mixed case (McKenzie, DeLeon) are kept as typed;
    only ALL-CAPS or all-lowercase words are re-cased, and accented letters (María, José) stay intact. */
 function cleanName(raw) {

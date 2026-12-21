@@ -547,7 +547,7 @@
       const ghostId = name => "fm_" + num + "_" + idName(name).replace(/ /g, "_");
       (fmS ? fmS.managers : []).forEach(m => {
         const t = String(m.title || "").toUpperCase(), hit = take(m.name);
-        const rec = hit ? Object.assign({}, hit, { fmName: m.name, payName: hit.name, name: titleName(m.name) }) : { eid: ghostId(m.name), name: titleName(m.name), role: "Mgmt Salary", ghost: true };
+        const rec = hit ? Object.assign({}, hit, { fmName: m.name }) : { eid: ghostId(m.name), name: titleName(m.name), role: "Mgmt Salary", ghost: true };
         rec.title = /AGM|ASSIST/.test(t) ? "AGM" : "GM"; if (/train/i.test(m.title || "")) rec.train = true;
         (rec.title === "AGM" ? agm : gm).push(rec);
       });

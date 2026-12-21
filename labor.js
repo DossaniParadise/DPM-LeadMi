@@ -219,7 +219,7 @@
       const pay = payIdx[p.empId];
       const role = pay ? pay.role : p.role, rate = pay ? pay.rate : 0, salaried = role === "Mgmt Salary" || !pay;
       s.hours += p.hours; if (p.adj) s.adj++;
-      const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: pay ? payName(pay.name) : niceName(p.last, p.first), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
+      const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: niceName(p.last, p.first) || (pay ? payName(pay.name) : ""), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
       e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
       const wk = weekStart(p.date); e.weeks[wk] = (e.weeks[wk] || 0) + p.hours;
       const d = s.days[p.date] || (s.days[p.date] = {}); d[role] = (d[role] || 0) + p.hours;
