@@ -44,6 +44,7 @@
   .hdr-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .menu-btn { display: none; }
   .tab i { display: none; font-style: normal; }
+  .tab .ts { display: none; }
   .hbtn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 6px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .hbtn:hover { background: rgba(255,255,255,.2); }
   .hbtn.on { background: var(--red); border-color: var(--red); }
@@ -443,6 +444,32 @@
   @media (max-width: 1099px) {
     body .lab .ldetail { position: fixed; inset: auto 0 0 0; top: auto; max-height: 86dvh; border-radius: 14px 14px 0 0; z-index: 400; box-shadow: 0 -10px 40px rgba(0,0,0,.3); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   }
+  /* ---- phones, round 2: Today tab, weekly banner, Settings, pay-period picker ---- */
+  @media (max-width: 760px) {
+    .tab .tl { display: none; } .tab .ts { display: inline; }
+    .tab { font-size: .64rem; }
+    #weeklyBanner { flex-wrap: wrap; gap: 6px 8px; padding: 7px 12px; font-size: .74rem; line-height: 1.35; }
+    #weeklyBanner > span:not(.tag) { flex: 1 1 100%; min-width: 0; }
+    #weeklyBanner .tag { display: none; }
+    #weeklyBanner .btn { min-height: 32px; }
+    #weeklyBanner .btn.primary { margin-left: 0; }
+    body .home .hhead { margin: 0 0 10px; gap: 4px 10px; }
+    body .home .hhead select { flex: 1 1 100%; margin-left: 0; width: 100%; height: 40px; }
+    body .home .hvitals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+    body .home .hvitals > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    body .home .hvt { padding: 8px 10px; }
+    body .home .hvt .hk { font-size: .58rem; letter-spacing: .06em; }
+    body .home .hvt .hv { font-size: 1.15rem; }
+    body .home .hvt .hs { font-size: .7rem; line-height: 1.3; }
+    body .lab .filters .fg:has(#labPeriod) > div { width: 100%; }
+    body .lab .filters .fg:has(#labPeriod) select { flex: 1 1 auto; min-width: 0; }
+    body .lab .filters .fg:has(#labPeriod) .btn { width: 44px !important; min-height: 40px; flex: none; font-size: 1.1rem; }
+    .modal.wide { height: 94dvh; } .modal.wide .mb { flex: 1 1 auto; }
+    .set-tabs { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 10px 2px; align-self: stretch; border-radius: 12px; overflow: hidden; }
+    .set-tabs button { text-align: center; }
+    .cert-row > * { min-width: 0; }
+    .cert-row[style*="150px"] { grid-template-columns: 110px minmax(0, 1fr) 36px !important; }
+  }
   /* landscape phones: short viewport — keep header compact, let strip go to one row */
   @media (max-height: 480px) and (orientation: landscape) {
     header { position: static; flex-wrap: nowrap; padding: 6px 12px; }
@@ -517,7 +544,7 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="home" onclick="setTab('home')"><i aria-hidden="true">🏠</i>Today</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i>People &amp; Certs</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="home" onclick="setTab('home')"><i aria-hidden="true">🏠</i>Today</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
