@@ -148,10 +148,11 @@
   root.SalesCore = core;
 
   /* ---------- browser UI ---------- */
+  const SIDX = () => (typeof storeIndex !== "undefined" && storeIndex) || {};   // page-level let, not on window
   const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const usd = v => "$" + nf0.format(v);
   const fsReady = () => root.FS && FS.db && FS.writeBatch;
-  const storeName = (n, fallback) => { const s = (root.storeIndex || {})[n]; return s && s.name ? s.name : (fallback || "Store " + n); };
+  const storeName = (n, fallback) => { const s = SIDX()[n]; return s && s.name ? s.name : (fallback || "Store " + n); };
   const dLabel = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
   const errText = e => (root.fsErrorText ? fsErrorText(e) : e.message);
 
@@ -272,8 +273,8 @@
     }
     if (P.blank && P.blank.length) warn.push(`${nf0.format(P.blank.length)} store-days with $0 or blank sales were left out (closed, or no data yet). They don't count as slow days.`);
     if (P.repeats && P.repeats.length) warn.push(`<details><summary>${P.repeats.length === 1 ? "1 day has" : P.repeats.length + " days have"} exactly the same sales as the day before, to the cent. ${P.repeats.length === 1 ? "It may be a re-polled day, so check it" : "They may be re-polled days, so check them"} in RTI.</summary><div style="padding:4px 0 0 14px;">${P.repeats.slice(0, 30).map(x => { const [s, d] = x.split(" "); return esc(storeName(s, names[s])) + " · " + dLabel(d); }).join("<br>")}</div></details>`);
-    const unknown = P.stores.filter(s => !(root.storeIndex || {})[s]);
-    if (unknown.length && root.storeIndex && Object.keys(root.storeIndex).length) warn.push(`${unknown.length} store numbers aren't in FindMi yet (${esc(unknown.slice(0, 8).map(s => names[s] ? names[s] + " " + s : s).join(", "))}${unknown.length > 8 ? "…" : ""}). Their sales are saved anyway.`);
+    const unknown = P.stores.filter(s => !SIDX()[s]);
+    if (unknown.length && SIDX() && Object.keys(SIDX()).length) warn.push(`${unknown.length} store numbers aren't in FindMi yet (${esc(unknown.slice(0, 8).map(s => names[s] ? names[s] + " " + s : s).join(", "))}${unknown.length > 8 ? "…" : ""}). Their sales are saved anyway.`);
     h += warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
     $("salesImpList").innerHTML = h;
     $("salesImpProg").style.display = "none";
