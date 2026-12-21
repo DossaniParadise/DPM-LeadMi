@@ -255,6 +255,10 @@
     Object.values(storeIndex).forEach(n => { const dm = dmOf(n), dn = doOf(dm); LM.stores[n.num] = { num: n.num, name: n.name, fullName: n.fullName, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "", managers: n.managers || [] }; });
     LM.findmi = window.findmi || LM.findmi;
   }
+  // Pay periods: 2 weeks, Monday to Sunday, on the grid that starts Mon Dec 28 2026 (… Dec 14–27, Dec 28–Jan 10 …)
+  const PAY_ANCHOR = "2026-12-28", PAY_DAYS = 14;
+  const dayNum = iso => Math.round(Date.parse(iso + "T00:00:00Z") / 864e5);
+  function periodOf(iso) { const k = Math.floor((dayNum(iso) - dayNum(PAY_ANCHOR)) / PAY_DAYS), f = addDays(PAY_ANCHOR, k * PAY_DAYS); return { from: f, to: addDays(f, PAY_DAYS - 1) }; }
   const payPeriod = () => (LM.payrollPeriods || []).find(p => p.from === ui.from && p.to === ui.to) || null;
   const usePayrollOT = () => !!payPeriod();
 
@@ -380,15 +384,28 @@
       const first = LM.imports.reduce((m, x) => !m || x.from < m ? x.from : m, "");
       LM.available = last ? { from: first, to: last } : null;
       if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
+      await migrateOldTerms();
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
     afterData(true);
+  }
+  // Imports before the check-with-GM change marked people "left" after 2 weeks with no punches. Turn those into "check with GM".
+  async function migrateOldTerms() {
+    if (!(typeof isAdmin === "function" && isAdmin()) || !fsReady()) return;
+    const fix = Object.entries(LM.people || {}).filter(([, p]) => p.status === "inactive" && (p.events || []).length && (() => { const e = p.events[p.events.length - 1]; return e.t === "term" && !e.auto && !e.by; })());
+    if (!fix.length) return;
+    const now = Date.now(), b = FS.writeBatch(FS.db);
+    fix.slice(0, 400).forEach(([eid, p]) => {
+      const ev = p.events.slice(), e = ev[ev.length - 1]; ev[ev.length - 1] = Object.assign({}, e, { t: "check" });
+      Object.assign(p, { status: "check", checkSince: e.d, events: ev, updatedAt: now });
+      b.set(FS.doc(FS.db, "labor_people", eid), { status: "check", checkSince: e.d, events: ev, updatedAt: now }, { merge: true });
+    });
+    try { await b.commit(); } catch (e) { console.warn("migrate terms", e); }
   }
   function afterData(resetRange) {
     rebuildIndexes(); invalidate();
     const av = LM.available;
     if (av && (resetRange || !ui.from || ui.from < av.from || ui.to > av.to)) {   // default view: the latest import
-      const latest = (LM.imports || [])[0];
-      ui.from = latest ? latest.from : av.from; ui.to = latest ? latest.to : av.to;
+      const pp = periodOf(av.to); ui.from = pp.from; ui.to = pp.to;   // default view: the pay period with the newest punches
     }
     renderLabor(); fire(); weeklyPrompt();
   }
@@ -490,11 +507,17 @@
       if (winFrom < from) { await loadMonths(monthsBetween(winFrom, from)); LM.punches.forEach(p => { const s = seen[p.empId]; if (s && p.date >= winFrom && p.date < from) s.hours[p.store] = (s.hours[p.store] || 0) + p.hours; }); }
       Object.values(seen).forEach(s => { s.store = Object.entries(s.hours).sort((a, b) => b[1] - a[1])[0][0]; });
       const newest = !LM.available || to >= LM.available.to;
+      plan.history = []; plan.unhire = [];
       Object.entries(seen).forEach(([eid, s]) => {
         const old = (LM.people || {})[eid];
+        if (!newest) {   // an older file only fills in history: no hires, departures or transfers
+          if (!old) plan.history.push({ eid, ...s });
+          else if ((old.events || []).some(e => e.t === "hire" && e.d > s.first)) plan.unhire.push({ eid, ...s });   // they were already here; not a new hire after all
+          return;
+        }
         if (!old) { if (!plan.baseline) plan.hires.push({ eid, ...s }); }
         else if (old.status === "inactive") plan.rehires.push({ eid, ...s, was: old });
-        else if (newest && old.store !== s.store) plan.transfers.push({ eid, ...s, was: old });
+        else if (old.store !== s.store) plan.transfers.push({ eid, ...s, was: old });
       });
       if (newest && !plan.baseline) {
         const inPay = new Set(R ? R.rows.map(r => r.empId) : []), leaveBefore = addDays(to, -LEAVE_DAYS); plan.leaveBefore = leaveBefore;
@@ -524,7 +547,7 @@
         h += list("transfers (home store changed)", plan.transfers, x => `<b>${esc(x.name)}</b> · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
         h += list(`no punches in 2 weeks: check with the GM (not marked as left)`, plan.checks, x => `${nm(x)} · last punch ${dayLabel(x.lastSeen, true)}`);
         h += list(`left (still no punches ${GONE_DAYS / 7} weeks after their last one, following the GM check)`, plan.terms, x => `${nm(x)} · last punch ${dayLabel(x.lastSeen, true)}`);
-        if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history. Hires and departures aren't recalculated.</div>`;
+        if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history: no hires, departures or transfers.${plan.history.length ? ` ${plan.history.length} people only appear in this older file; they're saved as past staff, not added to today's roster.` : ""}${plan.unhire.length ? ` ${plan.unhire.length} people marked as new hires earlier already show up here, so that "new hire" is removed.` : ""}</div>`;
       }
     }
     if (HR) h += hrPreview(HR);
@@ -570,8 +593,16 @@
       const touch = (eid, fn) => { const p = people[eid] = Object.assign({ events: [] }, people[eid] || {}); fn(p); p.updatedAt = now; ops.push(["labor_people", eid, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "_id"))]); };
       if (P) {
         const hireSet = new Set(plan.hires.map(x => x.eid)), reSet = new Set(plan.rehires.map(x => x.eid)), trSet = new Set(plan.transfers.map(x => x.eid));
+        const histSet = new Set((plan.history || []).map(x => x.eid)), unSet = new Set((plan.unhire || []).map(x => x.eid));
         Object.entries(plan.seen).forEach(([eid, s]) => touch(eid, p => {
-          p.name = s.name; if (!p.firstSeen || s.first < p.firstSeen) p.firstSeen = s.first;
+          p.name = p.name || s.name; if (!p.firstSeen || s.first < p.firstSeen) p.firstSeen = s.first;
+          if (!plan.newest) {   // history only: keep today's status and store
+            if (histSet.has(eid)) { p.name = s.name; p.lastSeen = s.last; p.store = s.store; p.role = s.role; p.status = "inactive"; }
+            else if (s.last > (p.lastSeen || "")) p.lastSeen = s.last;
+            if (unSet.has(eid)) p.events = p.events.filter(e => !(e.t === "hire" && e.d > s.first));
+            return;
+          }
+          p.name = s.name;
           if (!p.lastSeen || s.last >= p.lastSeen) { p.lastSeen = s.last; p.store = s.store; p.role = s.role; }
           if (hireSet.has(eid)) p.events.push({ t: "hire", d: s.first, store: s.store, role: s.role });
           if (reSet.has(eid)) p.events.push({ t: "rehire", d: s.first, store: s.store, role: s.role });
@@ -597,10 +628,17 @@
   }
 
   /* ---------- render ---------- */
+  function payPeriods() {   // every pay period that has punches, newest first
+    const av = LM.available; if (!av) return [];
+    const out = []; for (let p = periodOf(av.to); p.to >= av.from; p = periodOf(addDays(p.from, -1))) out.push(p);
+    return out;
+  }
   function fillPeriods() {
-    const opts = [];
-    (LM.imports || []).forEach(i => opts.push([i.from + "_" + i.to, `Punch file ${dayLabel(i.from, true)} – ${dayLabel(i.to, true)}`]));
-    (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; if (!opts.some(o => o[0] === k)) opts.push([k, `Pay period ${dayLabel(p.from, true)} – ${dayLabel(p.to, true)}`]); });
+    const opts = payPeriods().map(p => [p.from + "_" + p.to, `Pay period ${dayLabel(p.from, true)} – ${dayLabel(p.to, true)}`]);
+    (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; if (!opts.some(o => o[0] === k)) opts.push([k, `Payroll file ${dayLabel(p.from, true)} – ${dayLabel(p.to, true)}`]); });
+    const list = payPeriods(), i = list.findIndex(p => p.from === ui.from && p.to === ui.to), cur0 = periodOf(ui.from || (LM.available || {}).to || PAY_ANCHOR);
+    const prev = i >= 0 ? list[i + 1] : list.find(p => p.to < cur0.from) , next = i >= 0 ? list[i - 1] : list.slice().reverse().find(p => p.from > cur0.from);
+    $("labPrev").disabled = !prev; $("labNext").disabled = !next;
     const cur = ui.from + "_" + ui.to;
     $("labPeriod").innerHTML = `<option value="">Custom dates</option>` + opts.map(([k, l]) => `<option value="${k}"${k === cur ? " selected" : ""}>${esc(l)}</option>`).join("");
   }
@@ -614,7 +652,7 @@
     const c = k => ev.filter(e => e.t === k).length;
     ev.sort((a, b) => b.d.localeCompare(a.d));
     return checkCard(nums) + `<div class="card"><h2>Hires &amp; departures <span class="r">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)}</span></h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">${["hire", "rehire", "term", "transfer"].map(k => `<span class="pill ${lab[k][1]}">${c(k)} ${lab[k][0].toLowerCase()}${c(k) === 1 || k === "term" ? "" : "s"}</span>`).join("")}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">${["hire", "rehire", "check", "term", "transfer"].map(k => `<span class="pill ${lab[k][1]}">${c(k)} ${k === "check" ? "check with GM" : lab[k][0].toLowerCase() + (c(k) === 1 || k === "term" ? "" : "s")}</span>`).join("")}</div>
       ${ev.length ? `<div class="tbl-wrap" style="max-height:260px;"><table class="t"><thead><tr><th class="l">Date</th><th class="l">Change</th><th class="l">Name</th><th class="l">Store</th><th class="l">Role</th></tr></thead><tbody>${ev.map(e => `<tr><td class="l">${dayLabel(e.d, true)}</td><td class="l"><span class="pill ${lab[e.t][1]}">${lab[e.t][0]}</span></td><td class="l">${esc(e.name)}</td><td class="l">${esc(storeInfo(e.store).name)}${e.t === "transfer" && e.from ? ` <span class="muted">from ${esc(storeInfo(e.from).name)}</span>` : ""}</td><td class="l">${esc((ROLE[e.role] || {}).label || e.role || "")}${(e.t === "term" || e.t === "check") && e.last ? ` <span class="muted">· last punch ${dayLabel(e.last, true)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="muted" style="font-size:.8rem;">No changes in these dates.</div>`}</div>`;
   }
   // People with no punches for 2 weeks: HR asks the GM, then marks them left or still employed (vacation, leave)
@@ -796,7 +834,9 @@
     const av = () => LM.available || LM.range || {};
     $("labFrom").addEventListener("change", e => { ui.from = e.target.value || av().from || ""; if (ui.to < ui.from) ui.to = ui.from; rerange(); });
     $("labTo").addEventListener("change", e => { ui.to = e.target.value || av().to || ""; if (ui.from > ui.to) ui.from = ui.to; rerange(); });
-    $("labAll").addEventListener("click", () => { const l = (LM.imports || [])[0]; if (l) { ui.from = l.from; ui.to = l.to; rerange(); } });
+    $("labAll").addEventListener("click", () => { const a = LM.available; if (a) { const p = periodOf(a.to); ui.from = p.from; ui.to = p.to; rerange(); } });
+    const step = dir => { const list = payPeriods(); let i = list.findIndex(p => p.from === ui.from && p.to === ui.to); if (i < 0) i = list.findIndex(p => p.from <= ui.from && p.to >= ui.from); const t = list[i - dir]; if (t) { ui.from = t.from; ui.to = t.to; rerange(); } };
+    $("labPrev").addEventListener("click", () => step(-1)); $("labNext").addEventListener("click", () => step(1));
     $("labPeriod").addEventListener("change", e => { const [f, t] = e.target.value.split("_"); if (f && t) { ui.from = f; ui.to = t; rerange(); } });
     $("labDm").addEventListener("change", e => { ui.dm = e.target.value; renderLabor(); });
     $("labQ").addEventListener("input", e => { ui.q = e.target.value.trim(); renderLabor(); });
