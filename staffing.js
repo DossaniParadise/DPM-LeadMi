@@ -489,8 +489,8 @@
       global.addEventListener("firebase-ready", () => { BENCH.local = false; startBench(); }, { once: true });
       return;
     }
-    BENCH.unsub = FS.onSnapshot(FS.collection(FS.db, "bench"), snap => {
-      const d = {}; snap.forEach(x => { d[x.id] = x.data(); });
+    // cached in this browser; Firestore only sends what changed (fsync.js)
+    BENCH.unsub = global.FSync.watch("bench", d => {
       BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; rerenderLast();
     }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); });
   }
@@ -500,8 +500,8 @@
     const FS = global.FS;
     if (!FS || BENCH.local) { try { localStorage.setItem(LOCAL_BENCH, JSON.stringify(BENCH.docs)); } catch (e) {} return; }
     try {
-      if (del) await FS.deleteDoc(FS.doc(FS.db, "bench", id));
-      else await FS.setDoc(FS.doc(FS.db, "bench", id), data, { merge: true });
+      if (del) { await FS.deleteDoc(FS.doc(FS.db, "bench", id)); await global.FSync.markDeleted("bench", [id]); }
+      else await FS.setDoc(FS.doc(FS.db, "bench", id), Object.assign({}, data, { updatedAt: Date.now() }), { merge: true });
     } catch (err) {
       if (prev) BENCH.docs[id] = prev; else delete BENCH.docs[id];
       BENCH.err = "Couldn't save: " + (err && err.message || err) + (/permission/i.test(String(err && err.message)) ? " (publish firestore.rules so the bench collection is allowed)" : "");

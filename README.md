@@ -81,6 +81,8 @@ Load the full history once, then add the latest week whenever you like. Days alr
 | `sales_daily/{store}_{YYYY}` | one store's year of daily net sales, transactions, delivery, drive-thru count, discounts |
 | `sales_imports/{timestamp}` | sales import log (`config/sales_index` summarizes what's loaded) |
 
+**Read budget.** The free plan allows 50,000 document reads a day. `fsync.js` keeps a copy of `employees`, `bench`, `labor_people` and `labor_days` in each browser (IndexedDB) and asks Firestore only for documents whose `updatedAt` is newer than that browser's last visit. A repeat visit costs a handful of reads instead of thousands. Every write to those collections must set `updatedAt: Date.now()`, and code that deletes documents must call `FSync.markDeleted(collection, ids)`, which bumps `config/sync` so other browsers reload that collection once. Each browser also reloads everything in full after 7 days.
+
 Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
 
 Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers have no rate, so their hours are counted but not costed.
