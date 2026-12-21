@@ -26,7 +26,7 @@
     --shadow-md: 0 4px 12px rgba(20,16,74,.10), 0 2px 4px rgba(20,16,74,.06);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
+  html { height: 100%; }
   body { font-family: var(--font-sans); color: var(--ink); background: var(--bg); line-height: 1.4; font-size: 14px; display: flex; flex-direction: column; min-height: 100dvh; }
   button { font-family: inherit; cursor: pointer; }
   input, select, textarea { font-family: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; }
@@ -42,6 +42,8 @@
   .search-wrap input { width: 100%; padding: 9px 34px 9px 34px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 14px; }
   .search-wrap .clr { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: none; background: var(--line); color: var(--muted); display: none; align-items: center; justify-content: center; font-size: 14px; }
   .hdr-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .menu-btn { display: none; }
+  .tab i { display: none; font-style: normal; }
   .hbtn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 6px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .hbtn:hover { background: rgba(255,255,255,.2); }
   .hbtn.on { background: var(--red); border-color: var(--red); }
@@ -284,9 +286,7 @@
     header { padding: 8px 12px; gap: 8px; }
     .brand span { display: none; }
     .search-wrap { order: 3; flex: 1 1 100%; max-width: none; }
-    .hdr-actions { margin-left: auto; gap: 6px; }
     .hbtn { padding: 5px 9px; font-size: .72rem; }
-    .conn span { display: none; }
     main { padding: 10px 12px 60px; }
     .strip { grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .stat { padding: 7px 8px; border-radius: 8px; } .stat .v { font-size: 1.15rem; } .stat .s { display: none; } .stat .l { font-size: .58rem; }
@@ -309,6 +309,128 @@
     .leaf, .leaf.emp { width: 100%; min-width: 0; }
     .strip { grid-template-columns: repeat(3, 1fr); }
     .hdr-actions .hbtn { padding: 5px 7px; }
+  }
+  /* ============================================================
+     PHONES. Compact header with a ☰ menu, tabs as a bottom bar,
+     16px inputs (no iOS zoom on focus), wide tables scroll sideways
+     with the first column pinned, and store details open as sheets.
+     Rules start with "body" so they win over the styles labor.js and
+     staffing.js add after this sheet.
+     ============================================================ */
+  @media (max-width: 760px) {
+    :root { --tabbar-h: 58px; }
+    body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+    header { flex-wrap: wrap; row-gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); }
+    .brand h1 { font-size: .92rem; }
+    .menu-btn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px; padding: 0; font-size: 1.1rem; }
+    header.menu-open .menu-btn { background: rgba(255,255,255,.25); }
+    body .hdr-actions { display: none; position: absolute; top: 100%; right: 8px; left: 8px; margin-top: 3px; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; background: var(--navy-900); border-radius: 0 0 12px 12px; box-shadow: 0 14px 30px rgba(0,0,0,.35); z-index: 60; }
+    header.menu-open .hdr-actions { display: flex; }
+    .hdr-actions .conn { order: 9; justify-content: center; padding-top: 6px; }
+    .hdr-actions .who { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15); margin-bottom: 4px; font-size: .9rem; }
+    .hdr-actions .hbtn, body.is-admin .hdr-actions .admin-only { display: flex !important; justify-content: flex-start; width: 100%; padding: 11px 14px; font-size: .9rem; border-radius: 10px; text-align: left; }
+    .hdr-actions .hbtn[onclick^="signOut"]::after { content: "Sign out"; margin-left: 8px; }
+    body:not(.is-admin) .hdr-actions .admin-only { display: none !important; }
+    body:not(.tab-people) .search-wrap { display: none; }
+    .search-wrap input { padding-top: 10px; padding-bottom: 10px; }
+    #simBanner { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; font-size: .76rem; }
+    #simBanner button { margin-left: 0; }
+
+    /* bottom tab bar */
+    .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 300; background: var(--surface); border-top: 1px solid var(--line-2); box-shadow: 0 -4px 16px rgba(20,16,74,.10); padding: 0 4px env(safe-area-inset-bottom); gap: 0; }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: var(--tabbar-h); padding: 4px 2px; color: var(--muted); border-bottom: 0; border-top: 3px solid transparent; font-size: .62rem; letter-spacing: .03em; line-height: 1.15; text-align: center; }
+    .tab i { display: block; font-size: 1.15rem; line-height: 1; filter: grayscale(1); opacity: .7; }
+    .tab:hover { color: var(--navy); }
+    .tab.on { color: var(--navy); border-top-color: var(--red); background: var(--tint); }
+    .tab.on i { filter: none; opacity: 1; }
+    #toast { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: normal; text-align: center; border-radius: 14px; }
+    footer { padding-bottom: 16px; }
+
+    /* inputs and taps */
+    input, select, textarea, .search-wrap input, body .lab .filters input, body .lab .filters select, body .stf .stf-bar select, body .stf .stf-bar input[type=date], body .stf .stf-bar input[type=search], .talent select, .cert .dates input { font-size: 16px; }
+    .btn { min-height: 36px; padding: 7px 12px; }
+    .btn.xs { min-height: 32px; padding: 5px 10px; font-size: .74rem; }
+    .x { min-width: 40px; min-height: 40px; font-size: 1.5rem; }
+    .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .seg::-webkit-scrollbar { display: none; }
+    .seg button { padding: 8px 12px; font-size: .78rem; white-space: nowrap; flex: none; }
+    .itip { width: 20px; height: 20px; font-size: 12px; }
+
+    /* People tab */
+    .toolbar .sp { display: none; }
+    #viewSeg { flex: 1 1 100%; }
+
+    /* sheets: detail panels slide up from the bottom, over the tab bar */
+    .detail { max-height: 86dvh; padding: 14px 14px calc(18px + env(safe-area-inset-bottom)); }
+    .detail::before, body .lab .ldetail::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 4px; background: var(--line-2); margin: -6px auto 10px; }
+
+    /* modals become full-width sheets */
+    .backdrop { padding: 0; align-items: flex-end; }
+    .modal, .modal.wide { max-width: none; border-radius: 14px 14px 0 0; max-height: 94dvh; }
+    .modal .mf { flex-wrap: wrap; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .modal .mf .btn { flex: 1 1 auto; }
+    .gate { align-items: flex-start; overflow-y: auto; padding: 24px 14px; }
+    .gate .box { margin: auto 0; padding: 24px 18px; }
+    .cert-row { grid-template-columns: 1fr 90px 36px; }
+
+    /* ---- Labor tab ---- */
+    body .lab .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: end; }
+    body .lab .filters .fg:has(#labAll) label, body .lab .filters .fg:has(.admin-only) label { display: none; }
+    body .lab .filters .fg:has(#labAll) .btn { min-height: 42px; }
+    body .lab .filters .fg input, body .lab .filters .fg select, body .lab .filters .fg .btn { width: 100% !important; }
+    body .lab .filters .fg:has(#labPeriod), body .lab .filters .fg:has(#labQ), body .lab .src-note { grid-column: 1 / -1; }
+    body .lab .filters .fg:has(.admin-only) { display: none; }
+    body.is-admin .lab .filters .fg:has(.admin-only) { display: flex; }
+    body .lab .filters input[type=date] { min-height: 40px; }
+    body .lab .card { padding: 10px 10px; border-radius: 10px; }
+    body .lab .card h2 .r { margin-left: 0; flex-basis: 100%; }
+    body .lab .mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    body .lab .strip .stat .v { font-size: 1.05rem; }
+    body .lab table.t { font-size: .78rem; }
+    body .lab table.t td, body .lab table.t th { padding: 7px 7px; }
+    body .lab table.t td.l:first-child, body .lab table.t th.l:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); white-space: normal; min-width: 128px; max-width: 150px; box-shadow: 1px 0 0 var(--line); }
+    body .lab table.t th.l:first-child { z-index: 2; background: var(--surface-2); }
+    body .lab table.t tr.grp td.l:first-child { background: var(--surface-2); }
+    body .lab table.t tr.grp td.l { letter-spacing: .02em; }
+    body .lab table.t tr.grp td .sub { display: block; font-size: .66rem; }
+    body .lab table.t tr.st.sel td.l:first-child { background: var(--tint-2); }
+    body .lab table.t .snum { display: block; margin-left: 0; }
+    body .lab .ldetail table.t td.l:first-child { min-width: 120px; }
+    body .lab .tbl-wrap { -webkit-overflow-scrolling: touch; }
+
+    /* ---- Bench & Staffing tab (layout only) ---- */
+    body .stf { padding: 0 0 16px; gap: 10px; }
+    body .stf h2.stf-title { display: none; }
+    body .stf .stf-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    body .stf .stf-panel.accent, body .stf .stf-detail { scroll-margin-top: 64px; }
+    body .stf .stf-bar { gap: 6px; }
+    body .stf .stf-bar > select, body .stf .stf-bar > input[type=search] { flex: 1 1 100%; width: 100%; height: 40px; }
+    body .stf .stf-bar > label.chk { flex: 1 1 100%; }
+    body .stf .stf-bar > input[type=date] { flex: 1 1 124px; height: 40px; min-width: 0; padding: 6px; }
+    body .stf .stf-bar .grow:empty { display: none; }
+    body .stf table { font-size: .78rem; }
+    body .stf th, body .stf td { padding: 7px 8px; }
+    body .stf .stf-scroll { max-height: none; -webkit-overflow-scrolling: touch; }
+    body .stf .stf-scroll td:first-child:not([colspan]), body .stf .stf-scroll th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--line); min-width: 120px; }
+    body .stf .stf-scroll th:first-child { z-index: 2; background: var(--surface-2); }
+    body .stf tr.stf-row:hover td:first-child { background: var(--surface-2); }
+    body .stf tr.stf-row.sel td:first-child { background: var(--tint-2); }
+    body .stf .stf-who { max-width: 140px; }
+    body .stf td input[type=date] { width: 150px !important; padding: 6px; }
+    body .stf .stf-sec { padding: 10px 12px; }
+    body .stf .stf-tgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    body .stf .stf-tg { min-width: 0; }
+    body .stf .stf-heat { grid-template-columns: 30px repeat(24, minmax(11px, 1fr)); gap: 1px; font-size: .5rem; }
+    body .stf .stf-heat .c { height: 20px; }
+    body .stf .stf-legend { gap: 8px 12px; }
+  }
+  @media (max-width: 380px) {
+    .tab { font-size: .56rem; }
+    body .lab .filters { grid-template-columns: 1fr; }
+  }
+  /* Labor store detail opens as a bottom sheet whenever it can't sit beside the table */
+  @media (max-width: 1099px) {
+    body .lab .ldetail { position: fixed; inset: auto 0 0 0; top: auto; max-height: 86dvh; border-radius: 14px 14px 0 0; z-index: 400; box-shadow: 0 -10px 40px rgba(0,0,0,.3); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   }
   /* landscape phones: short viewport — keep header compact, let strip go to one row */
   @media (max-height: 480px) and (orientation: landscape) {
@@ -377,13 +499,14 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')">Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')">Labor</button><button class="tab" data-tab="people" onclick="setTab('people')">People &amp; Certs</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i>People &amp; Certs</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
     <button class="clr" id="qClr" onclick="clearSearch()" aria-label="Clear">×</button>
   </div>
-  <div class="hdr-actions">
+  <button class="hbtn menu-btn" id="hdrMenuBtn" onclick="toggleHdrMenu()" aria-label="Menu" aria-expanded="false" aria-controls="hdrActions">☰</button>
+  <div class="hdr-actions" id="hdrActions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
     <span class="who" id="whoChip"></span>
     <button class="hbtn admin-only" onclick="openImport()">⬆ Import roster</button>
@@ -1652,6 +1775,23 @@ window.fsErrorText = function (e) {
   const m = (e && (e.code || e.message)) || String(e);
   return /permission/i.test(m) ? "The database refused this (permission denied). The Firestore rules for dpm-trainmi need the LeadMi collections added. See README → Database rules." : m;
 };
+/* Phones: the header actions live behind a ☰ menu. Any tap on an action, or outside the menu, closes it. */
+window.toggleHdrMenu = function (open) {
+  const h = document.querySelector("header"); open = open == null ? !h.classList.contains("menu-open") : !!open;
+  h.classList.toggle("menu-open", open); $("hdrMenuBtn").setAttribute("aria-expanded", String(open));
+};
+document.addEventListener("click", e => {
+  const h = document.querySelector("header"); if (!h || !h.classList.contains("menu-open")) return;
+  if (e.target.closest("#hdrMenuBtn")) return;
+  if (!e.target.closest("#hdrActions") || e.target.closest("button")) toggleHdrMenu(false);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") toggleHdrMenu(false); });
+/* Phones and tablets: the coverage store detail renders below a long store list, so bring it into view when a store is tapped. */
+document.addEventListener("click", e => {
+  const tr = e.target.closest && e.target.closest("#staffingView tr.stf-row:not(.stf-brow)");
+  if (!tr || window.innerWidth > 900) return;
+  setTimeout(() => { const d = document.querySelector("#staffingView .stf-detail"); if (d) d.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60);
+});
 window.setTab = function (t) {
   currentTab = t;
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
