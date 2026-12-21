@@ -627,6 +627,11 @@
   }
   function startBench() {
     if (BENCH.unsub || BENCH.local) return;
+    // nothing is downloaded before sign-in (crew phones on the sign-in page never need the bench)
+    if (global.LeadMiReadScope && global.LeadMiReadScope() === undefined) {
+      if (!BENCH.waiting) { BENCH.waiting = true; global.addEventListener("leadmi-scope", function go() { if (global.LeadMiReadScope() === undefined) return; global.removeEventListener("leadmi-scope", go); BENCH.waiting = false; startBench(); }); }
+      return;
+    }
     const FS = global.FS;
     if (!FS) {
       // no Firestore on this page (or not ready yet): keep edits in this browser until it is
