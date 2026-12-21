@@ -308,7 +308,7 @@
 
   /* ---------- styles (scoped under .stf, uses the app's CSS variables) ---------- */
   const CSS = `
-  .stf{display:flex;flex-direction:column;gap:12px;padding:14px 16px 24px;max-width:1400px;margin:0 auto;width:100%}
+  .stf{display:flex;flex-direction:column;gap:12px;padding:8px 0 24px;width:100%}
   .stf h2.stf-title{font-family:var(--font-display,serif);font-size:1rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy,#251d7f)}
   .stf .stf-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .stf .stf-bar .grow{flex:1;min-width:0}
@@ -408,7 +408,7 @@
   .stf .stf-caret{display:inline-block;width:1em;color:var(--navy,#251d7f)}
   .stf .stf-cols{display:flex;gap:8px;align-items:stretch;height:calc(100vh - 120px);min-height:480px}
   .stf .stf-col{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--red,#e8091b);border-radius:8px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;min-width:0}
-  .stf .stf-col.dm{flex:0 0 320px}
+  .stf .stf-col.dm{flex:0 0 clamp(280px, 19vw, 400px)}
   .stf .stf-col.st{flex:1 1 auto}
   .stf .stf-col > header{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line,#dee1e8);background:var(--surface-2,#f7f8fb)}
   .stf .stf-col .ttl{font-family:var(--font-display,serif);font-size:.72rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy,#251d7f)}
@@ -426,7 +426,7 @@
   .stf .stf-dmc .c,.stf .stf-tilec .f{display:flex;flex-wrap:wrap;gap:4px;font-size:.72rem}
   .stf .stf-chip{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:var(--surface-2,#f1f5f9);border:1px solid var(--line,#dee1e8);font-weight:700;font-size:.7rem;white-space:nowrap}
   .stf .stf-chip.bad{color:var(--bad,#b91c1c);border-color:#fecaca;background:#fef2f2}
-  .stf .stf-tiles2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px;align-content:start;align-items:start}
+  .stf .stf-tiles2{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px;align-content:start;align-items:start}
   .stf .stf-tilec{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:6px;padding:6px 9px;display:flex;flex-direction:column;gap:2px;box-shadow:0 1px 2px rgba(0,0,0,.03);min-width:0}
   .stf .stf-tilec:hover{border-color:var(--navy,#251d7f)}
   .stf .stf-tilec.on{border:2px solid var(--navy,#251d7f);padding:5px 8px}
