@@ -327,6 +327,7 @@
   .stf td{padding:8px 10px;border-bottom:1px solid var(--line,#dee1e8);vertical-align:middle}
   .stf td.n,.stf th.n{text-align:center;font-variant-numeric:tabular-nums}
   .stf tr.stf-dm td{background:var(--tint,#eef0fb);font-weight:800;color:var(--navy-800,#1b1660);font-size:.76rem}
+  .stf tr.stf-dm.tg{cursor:pointer}.stf tr.stf-dm.tg:hover td{background:#e2e5f7}.stf tr.stf-dm.tg:focus-visible{outline:2px solid var(--navy,#251d7f);outline-offset:-2px}.stf tr.stf-dm .car{display:inline-block;width:1.1em}
   .stf tr.stf-row{cursor:pointer}
   .stf tr.stf-row:hover td{background:var(--surface-2,#f7f8fb)}
   .stf tr.stf-row.sel td{background:var(--tint-2,#e0e7ff)}
@@ -1134,7 +1135,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bopen: new Set(), bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bopen: new Set(), copen: new Set(), bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
@@ -1178,15 +1179,19 @@
     if (state.q) { const q = state.q.toLowerCase(); rows = rows.filter(r => (r.name + " " + r.num + " " + r.dm).toLowerCase().includes(q)); }
     if (state.onlyProblems) rows = rows.filter(r => r.status !== "ok");
     if (!rows.length) return `<div class="stf-empty">No stores match.</div>`;
-    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
+    let h = `<div class="stf-scroll"><table style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:13%"><col style="width:15%"><col style="width:12%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:13%"></colgroup><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
     let lastDm = null;
+    // Each District Manager's stores fold under their row until clicked; a DM pick, search or "below target" shows matches open.
+    const fold = !state.dm && !state.q && !state.onlyProblems && new Set(rows.map(r => r.dm)).size > 1;
     rows.forEach(r => {
       if (r.dm !== lastDm) {
         const grp = rows.filter(x => x.dm === r.dm);
-        const s = grp.reduce((a, x) => a + Math.min(x.shift.length, x.targets.shift), 0), t = grp.reduce((a, x) => a + x.targets.shift, 0);
-        h += `<tr class="stf-dm"><td colspan="8">District Manager: ${esc(r.dm)} <span class="stf-muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · ${t - s > 0 ? `hire ${t - s} shift manager${t - s === 1 ? "" : "s"}` : "shift managers full"}</span></td></tr>`;
+        const s = grp.reduce((a, x) => a + Math.min(x.shift.length, x.targets.shift), 0), t = grp.reduce((a, x) => a + x.targets.shift, 0), below = grp.filter(x => x.status !== "ok").length;
+        const open = !fold || state.copen.has(r.dm) || grp.some(x => x.num === state.sel);
+        h += `<tr class="stf-dm ${fold ? "tg" : ""}"${fold ? ` data-covdm="${esc(r.dm)}" tabindex="0" role="button" aria-expanded="${open}"` : ""}><td colspan="8">${fold ? `<span class="car">${open ? "▾" : "▸"}</span>` : ""}District Manager: ${esc(r.dm)} <span class="stf-muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · ${t - s > 0 ? `hire ${t - s} shift manager${t - s === 1 ? "" : "s"}` : "shift managers full"}${fold && below ? ` · <b style="color:var(--bad,#b91c1c)">${below} below target</b>` : ""}</span></td></tr>`;
         lastDm = r.dm;
       }
+      if (fold && !state.copen.has(r.dm) && !rows.some(x => x.dm === r.dm && x.num === state.sel)) return;
       h += `<tr class="stf-row ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
         <td><b>${esc(r.name)}</b> <span class="stf-muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="pill na">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
@@ -1282,6 +1287,7 @@
 
     const rerender = rerenderLast;
     container.querySelectorAll("[data-open-bench]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); state.view = "bench"; state.bsel = b.dataset.openBench; rerenderLast(); }));
+    container.querySelectorAll("tr[data-covdm]").forEach(tr => { const go = () => { const d = tr.dataset.covdm; if (state.copen.has(d)) { state.copen.delete(d); if (state.sel && (res.rows.find(x => x.num === state.sel) || {}).dm === d) state.sel = ""; } else state.copen.add(d); rerender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }); });
     container.querySelectorAll("tr.stf-row").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
     container.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerender(); }));
     const on = (act, ev, fn) => { const el = container.querySelector(`[data-act="${act}"]`); if (el) el.addEventListener(ev, fn); };
