@@ -42,6 +42,12 @@
   async function get(key) { const d = await idb(); if (!d) return null; return new Promise(res => { try { const q = d.transaction(STORE).objectStore(STORE).get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); }
   async function put(key, val) { const d = await idb(); if (!d) return; return new Promise(res => { try { const t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).put(val, key); t.oncomplete = () => res(); t.onerror = () => res(); } catch (e) { res(); } }); }
 
+  // loadWhere keeps its cache in memory for the page's life, so moving between months doesn't re-read
+  // (and re-write) the whole multi-MB copy in IndexedDB each time; writes are batched a moment later.
+  const mem = {}, asked = {}, saveT = {};
+  async function getMem(col) { if (!(col in mem)) mem[col] = await get(col); return mem[col]; }
+  function putSoon(col, c) { mem[col] = c; clearTimeout(saveT[col]); saveT[col] = setTimeout(() => put(col, c), 1500); }
+
   // config/sync: { reset: { employees: ms, bench: ms, ... } } — read once per page load
   let syncP = null;
   function resets() {
@@ -72,20 +78,21 @@
   // One cache per collection: changes come from a single "updatedAt >" query (no composite index
   // needed); values not cached yet are read once with "field ==".
   async function loadWhere(col, field, values) {
-    const [c0, r] = await Promise.all([get(col), resets()]);
+    const [c0, r] = await Promise.all([getMem(col), resets()]);
     const reset = +r[col] || 0, now = Date.now();
     let c = c0 && c0.docs && c0.vals && c0.fullAt > reset && now - c0.fullAt < MAX_AGE ? c0 : { docs: {}, vals: [], fullAt: now, since: 0 };
     let dirty = c !== c0;
-    if (c.vals.length) {
+    if (c.vals.length && !asked[col]) {   // changes since the last visit: asked once per page load (FSync.refresh(col) asks again)
       const delta = snapDocs(await FS.getDocs(FS.query(FS.collection(FS.db, col), FS.where("updatedAt", ">", (c.since || 0) - SKEW))));
       Object.assign(c.docs, delta); c.since = now; dirty = true;
     }
+    asked[col] = true;
     for (const v of values) {
       if (c.vals.includes(v)) continue;
       const got = snapDocs(await FS.getDocs(FS.query(FS.collection(FS.db, col), FS.where(field, "==", v))));
       Object.assign(c.docs, got); c.vals.push(v); if (!c.since) c.since = now; dirty = true;
     }
-    if (dirty) await put(col, c);
+    if (dirty) putSoon(col, c); else mem[col] = c;
     const want = new Set(values), out = {};
     Object.entries(c.docs).forEach(([id, d]) => { if (want.has(d[field])) out[id] = d; });
     return out;
@@ -122,5 +129,5 @@
     // this browser already dropped the deleted docs, so its copy stays valid; without ids, reload in full next time
     const c = await get(col); if (c) { c.fullAt = ids ? Date.now() + 1 : 0; await put(col, c); }
   }
-  root.FSync = { load, loadWhere, watch, markDeleted };
+  root.FSync = { load, loadWhere, watch, markDeleted, refresh: col => { delete asked[col]; } };
 })(window);
