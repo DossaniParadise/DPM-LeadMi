@@ -6,12 +6,21 @@ It's plain static files with no build step: `index.html`, `labor.js`, `staffing.
 
 ## Sign in
 
-Same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
+**Email code (once the server is set up):** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by `api/leadmi-login.js` in the **fixmi-notify** Vercel project, which hands back a Firebase custom token for `dpm-trainmi`.
+
+One-time setup:
+1. Firebase console → **dpm-trainmi** → **Authentication** → **Get started** (no sign-in provider needs to be turned on; custom tokens just need Authentication enabled).
+2. Firebase console → **dpm-trainmi** → Project settings → **Service accounts** → **Generate new private key**. It downloads a JSON file.
+3. Vercel → **fixmi-notify** → Settings → Environment Variables → add `LEADMI_SERVICE_ACCOUNT` (Production) with the whole contents of that JSON file, then redeploy. Delete the downloaded file afterwards.
+
+Until step 3 is done, the server says it isn't ready and LeadMi keeps the older sign-in below.
+
+**Older sign-in (until codes are set up):** same model as DPM FixMi: work email and role password (use FixMi's passwords), with roles and stores resolved live from FindMi.
 
 | Who | Sees | Can change |
 |---|---|---|
 | Overwatch admins (itsupport@, rahim@, or an `admins` entry in FindMi) | every store | everything: roster import, FindMi sync, settings, labor imports |
-| Support / Viewer | every store | nothing |
+| Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | certificates and talent notes in their stores |
 | District Manager | their stores | certificates and talent notes in their stores |
 | General Manager (store email + store password) | their store | certificates and talent notes in their store |
@@ -20,7 +29,7 @@ Talent and notes are only shown for people below your own level.
 
 **No passwords are in this repository.** On first run the sign-in card shows *First-time setup*: an Overwatch admin enters each role password and the store-password prefix/suffix. Only a SHA-256 of each role password is saved (Firestore `config/auth`), and the browser remembers only that hash. Change them later in Settings → Sign-in passwords.
 
-**Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link, their username (their FindMi email) and their password, then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
+**Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link and how to sign in (with codes on, there's no password to send; before that, their password), then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
 
 Like FixMi, this is screen-level access: the page decides what each person sees.
 

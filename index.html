@@ -474,6 +474,13 @@
       <input type="password" id="gPw" placeholder="Role password (same as FixMi)" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();doLogin();}">
       <div class="err" id="gateErr"></div>
       <button class="btn primary" id="gLoginBtn" onclick="doLogin()">Sign in</button>
+      <div id="gCodeBox" style="display:none;">
+        <p id="gCodeMsg" style="font-size:.78rem;color:var(--muted);margin-top:10px;"></p>
+        <input type="text" id="gCode6" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="letter-spacing:.3em;text-align:center;font-size:1.2rem;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6);if(this.value.length===6)verifyCode();" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyCode();}">
+        <div class="err" id="gCodeErr"></div>
+        <button class="btn primary" id="gVerifyBtn" onclick="verifyCode()">Sign in</button>
+        <p style="font-size:.72rem;margin-top:8px;"><a href="#" onclick="sendCode(true);return false;">Send a new code</a> · <a href="#" onclick="codeStep(false);return false;">Use a different email</a></p>
+      </div>
       <p style="font-size:.7rem;color:var(--muted);margin-top:10px;">Your stores come live from FindMi. Trouble signing in? Contact IT Support.</p>
     </div>
     <div id="setupBox" style="display:none;text-align:left;">
@@ -691,7 +698,7 @@
       <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
 
       <input type="hidden" id="sView"><input type="hidden" id="sEdit">
-      <div class="sect">Sign-in passwords</div>
+      <div id="pwSection"><div class="sect">Sign-in passwords</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Change a role's password here when FixMi's changes. Leave a box blank to keep it. Only a hash is saved.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <div class="fg"><label>Overwatch (admin)</label><input type="password" id="spAdmin" autocomplete="new-password"></div>
@@ -702,10 +709,10 @@
         <div class="fg"><label>Store password prefix / suffix</label><div style="display:flex;gap:6px;"><input id="spPre" autocomplete="off"><input id="spSuf" autocomplete="off"></div></div>
       </div>
       <div class="err" id="spErr"></div>
-      <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button>
+      <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button></div>
 
       <div class="sect">Email someone their login</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Pick anyone in FindMi. LeadMi fills in the app link, their username (the email FindMi has for them) and their password, then opens the message in your email app or copies it.</p>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Pick anyone in FindMi. LeadMi fills in the app link and how they sign in, then opens the message in your email app or copies it.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <div class="fg"><label>Who</label><select id="lgWho" onchange="pickLogin()"></select></div>
         <div class="fg" id="lgPwBox" style="display:none;"><label id="lgPwLabel">Role password</label><input type="password" id="lgPw" autocomplete="off" placeholder="Type it once; it isn't saved" oninput="composeLogin()"></div>
@@ -730,6 +737,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   const app = initializeApp({
     apiKey: "AIzaSyCLu-z6rpGkmtvsvvsqL8AyVU2uyp0fkfo",
     authDomain: "dpm-trainmi.firebaseapp.com",
@@ -738,6 +746,7 @@
     messagingSenderId: "319716827805",
     appId: "1:319716827805:web:d1889b51a3c17d2e0dea74"
   });
+  window.FA = { auth: getAuth(app), signInWithCustomToken, onAuthStateChanged, signOut };
   window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove };
   window.dispatchEvent(new Event("firebase-ready"));
 </script>
@@ -1537,7 +1546,7 @@ function storePassword(r) {
 // cred = { h: sha(password), hu: sha(PASSWORD uppercased) }
 function resolveSession(email, cred) {
   // Simple mode: until role passwords are set in Settings (config/auth), the password isn't checked.
-  const okRole = r => !AUTH || !AUTH[r] || cred.h === AUTH[r];
+  const okRole = r => cred.code || !AUTH || !AUTH[r] || cred.h === AUTH[r];
   const lc = email.toLowerCase(), M = findmi || {}, me = o => (o && o.email || "").toLowerCase() === lc;
   const tier = t => Object.values(M.admins || {}).find(a => a && me(a) && String(a.tier || "").toLowerCase() === t);
   const vw = Object.values(M.viewers || {}).find(me) || tier("viewer") || (VIEWER_STAFF[lc] && { name: VIEWER_STAFF[lc] });
@@ -1546,6 +1555,9 @@ function resolveSession(email, cred) {
   if (sup) return okRole("support") ? { email: lc, role: "support", name: sup.name || "Support", scope: "all" } : { error: "That password doesn't match the support role." };
   const adm = Object.values(M.admins || {}).find(me);
   if (ADMIN_EMAILS.includes(lc) || adm) return okRole("admin") ? { email: lc, role: "admin", name: (adm && adm.name) || { "rahim@dossaniparadise.com": "Rahim Virani", "itsupport@dossaniparadise.com": "IT Support" }[lc] || "Administrator", scope: "all" } : { error: "That password doesn't match the admin role." };
+  // FindMi's Support Staff list (vps). Checked after admins, so an admin listed there stays an admin.
+  const vp = Object.values(M.vps || {}).find(o => o && me(o));
+  if (vp) return okRole("support") ? { email: lc, role: "support", name: vp.name || "Support", scope: "all" } : { error: "That password doesn't match the support role." };
   const rests = Object.values(M.restaurants || {}).filter(isRestaurant);
   const numOf = r => digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
   const dId = Object.keys(M.directors || {}).find(id => me(M.directors[id]));
@@ -1562,7 +1574,7 @@ function resolveSession(email, cred) {
   const st = rests.find(me);
   if (st) {
     const spw = storePassword(st);
-    if (spw && cred.hu !== cred.storeHash(spw)) return { error: "That password doesn't match this store." };
+    if (spw && !cred.code && cred.hu !== cred.storeHash(spw)) return { error: "That password doesn't match this store." };
     const num = numOf(st);
     return { email: lc, role: "manager", name: storeShort(st), scope: "stores", refId: "store_" + num, stores: new Set([num]) };
   }
@@ -1677,6 +1689,7 @@ window.saveAuthSetup = async function (px) {
   $("gEmail").value = email; $("gPw").value = pw.admin; doLogin();
 };
 window.doLogin = async function () {
+  if (CODE_MODE) return sendCode(false);
   const email = $("gEmail").value.trim().toLowerCase(), pw = $("gPw").value;
   $("gateErr").textContent = "";
   if (!email || (!pw && AUTH)) { $("gateErr").textContent = "Enter your email and password."; return; }
@@ -1705,11 +1718,92 @@ async function makeCred(pw, email) {
 }
 function authReady() { return AUTH_LOADED ? Promise.resolve() : new Promise(r => { window.addEventListener("leadmi-auth", r, { once: true }); setTimeout(r, 4000); }); }
 function restoreSession() {
+  if (CODE_MODE !== false) return restoreCodeSession();
   let saved = null; try { saved = JSON.parse(localStorage.getItem("leadmi_session") || "null"); } catch (e) {}
   if (!saved || !saved.email || !findmi || !AUTH_LOADED) return false;
   const s = resolveSession(saved.email, { h: saved.h, hu: saved.hu, storeHash: () => saved.sh || "" });
   if (s.error) { try { localStorage.removeItem("leadmi_session"); } catch (e) {} return false; }
   applySession(s); return true;
+}
+
+/* ---------- Sign in with an emailed code ----------
+   The fixmi-notify server checks the email against FindMi, emails a 6-digit code (Postmark), checks
+   it, and hands back a Firebase custom token for dpm-trainmi. Signing in with that token makes
+   Firestore see a signed-in user, so the database rules can require one. Firebase keeps the
+   sign-in on this device. Until the server is set up (status.ready false), the old flow stays on. */
+const LOGIN_API = "https://fixmi-notify.vercel.app/api/leadmi-login";
+let CODE_MODE = null;       // null = still asking the server, true = codes, false = passwords
+async function loginApi(body) {
+  const r = await fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.message || j.error || "Couldn't reach the sign-in server (" + r.status + ").");
+  return j;
+}
+function setCodeMode(on) {
+  CODE_MODE = on;
+  document.body.classList.toggle("code-mode", on);
+  $("gPw").style.display = on ? "none" : "";
+  if (on) { $("gNoPw").style.display = "none"; $("setupBox").style.display = "none"; }
+  $("gLoginBtn").textContent = on ? "Email me a code" : "Sign in";
+  const pws = $("pwSection"); if (pws) pws.style.display = on ? "none" : "";
+  $("gEmail").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); on ? sendCode(false) : $("gPw").focus(); } };
+  if (on) { try { localStorage.removeItem("leadmi_session"); } catch (e) {} }
+  if (!SESSION) restoreSession();
+}
+window.codeStep = function (sent, email) {
+  $("gCodeBox").style.display = sent ? "" : "none";
+  $("gLoginBtn").style.display = sent ? "none" : "";
+  $("gEmail").readOnly = !!sent;
+  $("gCodeErr").textContent = ""; $("gCode6").value = "";
+  if (sent) { $("gCodeMsg").textContent = `We emailed a 6-digit code to ${email}. It works for 10 minutes.`; setTimeout(() => $("gCode6").focus(), 60); }
+};
+window.sendCode = async function (again) {
+  const email = $("gEmail").value.trim().toLowerCase();
+  const err = again ? $("gCodeErr") : $("gateErr");
+  $("gateErr").textContent = ""; $("gCodeErr").textContent = "";
+  if (!email) { err.textContent = "Enter your work email."; return; }
+  const btn = $("gLoginBtn"); btn.disabled = true; btn.textContent = "Sending…";
+  try {
+    if (!findmi) await loadFindMi();
+    // Same check the server makes, so a typo is caught without sending anything.
+    if (findmi && resolveSession(email, { code: true }).error) throw new Error("We couldn't find that email in FindMi. Check it's the email on file.");
+    await loginApi({ action: "send", email });
+    codeStep(true, email);
+    if (again) toast("New code sent");
+  } catch (e) { err.textContent = e.message || "Something went wrong."; }
+  finally { btn.disabled = false; btn.textContent = "Email me a code"; }
+};
+window.verifyCode = async function () {
+  const email = $("gEmail").value.trim().toLowerCase(), code = $("gCode6").value.trim();
+  if (code.length !== 6) { $("gCodeErr").textContent = "Enter the 6-digit code from the email."; return; }
+  const btn = $("gVerifyBtn"); if (btn.disabled) return; btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const r = await loginApi({ action: "verify", email, code });
+    await FA.signInWithCustomToken(FA.auth, r.token);
+    if (!findmi) await loadFindMi();
+    const s = resolveSession(email, { code: true });
+    if (s.error) throw new Error(s.error);
+    try { localStorage.setItem("leadmi_editor", s.name); } catch (e) {}
+    codeStep(false); $("gEmail").value = "";
+    applySession(s);
+  } catch (e) { $("gCodeErr").textContent = e.message || "Something went wrong."; $("gCode6").select(); }
+  finally { btn.disabled = false; btn.textContent = "Sign in"; }
+};
+let fbUser = undefined;     // undefined until Firebase reports, then a user or null
+function restoreCodeSession() {
+  if (!fbUser || !findmi || SESSION) return false;
+  fbUser.getIdTokenResult().then(t => {
+    const email = String(t.claims.lmEmail || "").toLowerCase();
+    if (!email || SESSION) return;
+    const s = resolveSession(email, { code: true });
+    if (s.error) { FA.signOut(FA.auth).catch(() => {}); return; }
+    applySession(s);
+  }).catch(() => {});
+  return true;
+}
+function startCodeAuth() {
+  FA.onAuthStateChanged(FA.auth, u => { fbUser = u; if (u && CODE_MODE !== false) restoreCodeSession(); });
+  loginApi({ action: "status" }).then(j => setCodeMode(!!j.ready)).catch(() => setCodeMode(false));
 }
 
 /* ============================================================
@@ -1900,6 +1994,7 @@ function loginDirectory() {
   Object.entries(SUPPORT_STAFF).forEach(([e, n]) => add("support", n, e));
   ADMIN_EMAILS.forEach(e => { if (!tier("viewer").concat(tier("support")).some(x => (x.email || "").toLowerCase() === e)) add("admin", ADMIN_NAMES[e], e); });
   Object.values(M.admins || {}).forEach(a => add("admin", a.name, a.email));
+  Object.values(M.vps || {}).forEach(v => v && add("support", v.name, v.email));
   Object.values(M.directors || {}).forEach(d => add("director", d.name, d.email));
   Object.values(M.areaCoaches || {}).forEach(c => add("coach", c.name, c.email));
   Object.values(M.restaurants || {}).filter(isRestaurant).forEach(r => add("manager", storeShort(r), r.email, { store: r, k: (digits(r.storeNumber) || "").padStart(6, "0") }));
@@ -1927,6 +2022,7 @@ window.composeLogin = async function () {
   const info = $("lgInfo"), pwBox = $("lgPwBox");
   if (!p) { pwBox.style.display = "none"; info.innerHTML = ""; return; }
   let pw = "", note = "";
+  if (CODE_MODE) return composeCodeLogin(p);
   const required = p.role === "manager" ? !!storePassword(p.store) : !!(AUTH && AUTH[p.role]);
   if (p.role === "manager") {
     pwBox.style.display = "none";
@@ -1962,6 +2058,27 @@ Bookmark the link so it's easy to find. If you have trouble signing in, reply to
 Thanks,
 ${(SESSION && (ADMIN_NAMES[SESSION.email] || SESSION.name)) || "IT Support"}`;
 };
+function composeCodeLogin(p) {
+  $("lgPwBox").style.display = "none";
+  $("lgInfo").innerHTML = `<b>${esc(ROLE_NAME[p.role] || p.role)}</b>${p.role === "manager" ? "" : " · " + esc(p.name)}. They sign in with their email and a code LeadMi emails them, so there's no password to send.`;
+  const first = p.role === "manager" ? "" : " " + String(personName(p.name) || "").split(/\s+/)[0];
+  const what = { admin: "every store, with full admin access", support: "every store (view only)", viewer: "every store (view only)", director: "the stores in your region", coach: "the stores in your district", manager: "your store" }[p.role];
+  $("lgTo").value = p.email;
+  $("lgSubj").value = "Your DPM LeadMi login";
+  $("lgBody").value = `Hi${first},
+
+You now have access to DPM LeadMi. It shows staffing, labor and certifications for ${what}.
+
+Link: ${loginAppUrl()}
+Email: ${p.email}
+
+To sign in, open the link, enter your email and click "Email me a code". We'll email you a 6-digit code; type it in and you're in. There's no password to remember, and you'll stay signed in on that device.
+
+Bookmark the link so it's easy to find. If you have trouble signing in, reply to this email.
+
+Thanks,
+${(SESSION && (ADMIN_NAMES[SESSION.email] || SESSION.name)) || "IT Support"}`;
+}
 window.sendLoginEmail = function () {
   const to = $("lgTo").value.trim(); if (!to) { toast("Pick someone first"); return; }
   if (/\[password\]/.test($("lgBody").value)) { toast("Fill in the password first"); return; }
@@ -2102,6 +2219,8 @@ function renderSelf() {
 
 window.signOut = function () {
   try { sessionStorage.removeItem("leadmiSelf"); localStorage.removeItem("leadmi_session"); } catch (e) {}
+  if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
+  codeStep(false);
   SESSION = null; REAL_SESSION = null; { const sb = $("simBanner"); if (sb) sb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
@@ -2294,7 +2413,7 @@ function startFirestore() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
   if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
   setTab("staffing");
-  if (window.FS) startFirestore(); else window.addEventListener("firebase-ready", startFirestore, { once: true });
+  if (window.FS) { startFirestore(); startCodeAuth(); } else window.addEventListener("firebase-ready", () => { startFirestore(); startCodeAuth(); }, { once: true });
   loadFindMi();
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
