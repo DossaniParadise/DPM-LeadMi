@@ -328,8 +328,11 @@
   .home .hhtab th { color: var(--muted); font-weight: 700; }
   .home .hwk td, .home .hwk th { padding: 5px 6px; } .home .hwk tr > th:first-child { text-align: left; }
   .home .hwk th.htoday { color: var(--ink, inherit); border-bottom: 2px solid var(--accent, #3b3bb3); }
-  .home .hneed { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-top: 10px; cursor: help; }
-  .home .hneed b { font-size: 1.15rem; }
+  .home .hverdict { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--line); background: var(--bg, #f6f6fa); }
+  .home .hverdict.warn { border-left-color: #d97706; background: #fff7ed; } .home .hverdict.ok { border-left-color: #16a34a; background: #f0fdf4; }
+  .home .hverdict .hvh { font-weight: 700; font-size: 1.02rem; } .home .hverdict .hvs { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+  .home .hwhy { margin-top: 6px; font-size: .85rem; } .home .hwhy summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .home .hwhy .hwk { max-width: 460px; } .home .hwhy .hwk td:first-child { text-align: left; }
   .home .hhtab td:first-child, .home .hhtab th:first-child { text-align: left; color: var(--muted); font-weight: 700; white-space: nowrap; }
   .home .htbl { overflow-x: auto; }`;
 
@@ -406,6 +409,23 @@
       `Crew cover the other ${nf0.format(N.crewHours)} hours at ~${N.avgCrew} each = ${N.crew}. ` +
       `${N.fromPunches ? "Hours per person come from this store's punches." : "Hours per person are company defaults until punches are loaded."} People working this week only: no extra for call-outs or training.`;
   }
+  // plain verdict a manager can act on: who's short, who's fine
+  function verdict(N) {
+    if (!N) return null;
+    const hv = N.have, plural = (n, a, b) => n === 1 ? a : b;
+    if (!hv) return { cls: "", head: `Plan for ${N.crew} crew and ${N.shift} shift ${plural(N.shift, "manager", "managers")}`, sub: "No roster loaded for this store yet, so there's nothing to compare.", items: [] };
+    const items = [];
+    if (!hv.gm) items.push({ c: "bad", t: "No GM on the roster" });
+    if (hv.shift < N.shift) items.push({ c: "bad", t: `Short ${N.shift - hv.shift} shift ${plural(N.shift - hv.shift, "manager", "managers")}` });
+    if (hv.crew < N.crew) items.push({ c: "bad", t: `Short ${N.crew - hv.crew} crew` });
+    const ok = [];
+    if (hv.shift >= N.shift) ok.push("shift managers");
+    if (hv.crew >= N.crew) ok.push("crew");
+    const short = items.length;
+    const head = short ? items.map(x => x.t).join(" · ") : "Fully staffed for this week";
+    const sub = ok.length ? `${ok.join(" and ").replace(/^./, c => c.toUpperCase())} ${ok.length > 1 ? "are" : "is"} covered.` : "";
+    return { cls: short ? "warn" : "ok", head, sub, short };
+  }
   function weekCard(p, N) {
     const W = p.week, tot = W.reduce((a, x) => a + x.val, 0), hrs = W.reduce((a, x) => a + x.hours, 0);
     const cell = (x, v) => x.closed ? `<td class="hmuted">Closed</td>` : `<td>${v}</td>`;
@@ -417,9 +437,12 @@
       <tr><th>Labor hrs</th>${W.map(x => cell(x, `<span title="${attr(`Sum of suggested people each open hour: ${GUIDE.min} minimum, ${GUIDE.base} + 1 per ${usd(GUIDE.per)} in that hour's sales.`)}">${nf0.format(x.hours)}</span>`)).join("")}<td><b>${nf0.format(hrs)}</b></td></tr>
       <tr><th>Peak people</th>${W.map(x => cell(x, x.peak)).join("")}<td>${Math.max(0, ...W.map(x => x.peak))}</td></tr></table></div>`;
     if (N) {
-      const hv = N.have, gap = (need, have) => have == null ? "" : have >= need ? ` <span class="pill ok">have ${have}</span>` : ` <span class="pill warn">have ${have}, short ${need - have}</span>`;
-      h += `<div class="hneed" title="${attr(needWhy(N))}"><div><b>${N.crew}</b> crew${gap(N.crew, hv && hv.crew)}</div><div><b>${N.shift}</b> shift managers${gap(N.shift, hv && hv.shift)}</div><div class="hmuted">plus the GM and AGM${hv ? ` (have ${hv.gm} GM, ${hv.agm} AGM)` : ""}</div></div>
-      <div class="hnote">People needed to work this week's plan. Hover for how it's figured.${hv ? " “Have” counts the roster in People &amp; Certs." : ""}</div>`;
+      const V = verdict(N), hv = N.have, row = (lab, need, have) => `<tr><td>${lab}</td><td>${need}</td><td>${have == null ? "–" : have}</td><td>${have == null ? "" : have >= need ? '<span class="pill ok">OK</span>' : `<span class="pill warn">short ${need - have}</span>`}</td></tr>`;
+      h += `<div class="hverdict ${V.cls}"><div class="hvh">${esc(V.head)}</div>${V.sub ? `<div class="hvs">${esc(V.sub)}</div>` : ""}</div>
+      <details class="hwhy"><summary>Show the numbers</summary>
+        <table class="hhtab hwk"><tr><th>Role</th><th>Needed this week</th><th>On roster</th><th></th></tr>
+        ${row("Shift managers", N.shift, hv && hv.shift)}${row("Crew", N.crew, hv && hv.crew)}${hv ? row("GM", 1, hv.gm) + row("AGM", 1, hv.agm) : ""}</table>
+        <div class="hnote">${esc(needWhy(N))}</div></details>`;
     }
     h += `<div class="hnote" style="margin-top:4px;">Last week (${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}): ${usd(p.lw.sales)}${lwChg == null ? "" : `, ${pctS(lwChg)} vs last year`}.</div></div>`;
     return h;
@@ -436,7 +459,7 @@
       <button class="hvt" data-go="day0"><div class="hk">Today · ${DOWS[dowOf(t.iso)]}</div><div class="hv">${t.closed ? "Closed" : usd(t.total)}</div><div class="hs">${t.closed ? esc(t.method) : `forecast sales${t.typical && t.A ? ` · ${pctS(t.total / t.typical - 1)} vs a normal ${DOWS[dowOf(t.iso)]}` : ""}`}</div></button>
       <button class="hvt" data-go="day0"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(todayHours)} hrs</div><div class="hs">peak ${peak} people · ${t.total && todayHours ? usd(t.total / todayHours) + " sales per labor hour" : ""}</div></button>
       <button class="hvt ${wkCls}" data-go="week"><div class="hk">This week</div><div class="hv">${usd(p.weekVal)}</div><div class="hs">${wkChg != null ? `${pctS(wkChg)} vs same week last year` : "no last-year sales to compare"}${p.week.some(x => x.actual) ? " · includes actual days" : " · forecast"}</div></button>
-      <button class="hvt ${N && N.have && (N.have.crew < N.crew || N.have.shift < N.shift) ? "warn" : N && N.have ? "ok" : ""}" data-go="week" title="${N ? attr(needWhy(N)) : ""}"><div class="hk">People needed this week</div><div class="hv">${N ? N.crew + N.shift : "–"}</div><div class="hs">${N ? `${N.crew} crew + ${N.shift} shift mgrs${N.have ? ` · roster ${N.have.crew} + ${N.have.shift}` : ""}` : "no forecast yet"}</div></button>
+      ${(() => { const V = verdict(N); return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk">Staffing this week</div><div class="hv">${!V ? "–" : !N.have ? N.crew + N.shift + " people" : V.short ? "Short" : "Covered"}</div><div class="hs">${!V ? "no forecast yet" : esc(N.have ? V.head : V.head)}</div></button>`; })()}
       <button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>
     </div>`;
     h += `<div class="hgrid2"><div>
