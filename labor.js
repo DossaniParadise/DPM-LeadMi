@@ -304,8 +304,9 @@
   async function loadMonths(months) {
     const need = months.filter(m => !loadedMonths.has(m)); if (!need.length) return;
     for (let i = 0; i < need.length; i += 10) {
-      const docs = await getAll("labor_days", FS.where("month", "in", need.slice(i, i + 10)));
-      docs.forEach(d => dayDocs[d._id] = d);
+      // cached in this browser; only changed months are re-read (fsync.js)
+      const docs = await FSync.loadWhere("labor_days", "month", need.slice(i, i + 10));
+      Object.entries(docs).forEach(([id, d]) => dayDocs[id] = Object.assign({ _id: id }, d));
     }
     need.forEach(m => loadedMonths.add(m));
     LM.punches = [];
@@ -315,8 +316,8 @@
     if (!fsReady()) { window.addEventListener("firebase-ready", loadData, { once: true }); return; }
     $("labNote").textContent = "Loading labor data…";
     try {
-      const [people, pays, imps] = await Promise.all([getAll("labor_people"), getAll("labor_payroll"), getAll("labor_imports")]);
-      LM.people = {}; people.forEach(p => LM.people[p._id] = p);
+      const [peopleById, pays, imps] = await Promise.all([FSync.load("labor_people"), getAll("labor_payroll"), getAll("labor_imports")]);
+      LM.people = {}; Object.entries(peopleById).forEach(([id, p]) => LM.people[id] = Object.assign({ _id: id }, p));
       LM.payrollPeriods = pays.map(p => ({ id: p._id, from: p.from, to: p.to, rows: (p.rows || []).map(unpackR) })).sort((a, b) => a.from.localeCompare(b.from));
       LM.payroll = LM.payrollPeriods.length ? LM.payrollPeriods[LM.payrollPeriods.length - 1].rows : [];
       LM.imports = imps.sort((a, b) => b.at - a.at);

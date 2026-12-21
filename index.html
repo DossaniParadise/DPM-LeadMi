@@ -759,7 +759,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove }
+  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   const app = initializeApp({
@@ -771,7 +771,7 @@
     appId: "1:319716827805:web:d1889b51a3c17d2e0dea74"
   });
   window.FA = { auth: getAuth(app), signInWithCustomToken, onAuthStateChanged, signOut };
-  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, query, where, arrayUnion, arrayRemove };
+  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove };
   window.dispatchEvent(new Event("firebase-ready"));
 </script>
 
@@ -1381,6 +1381,7 @@ window.deleteEmployee = async function () {
   const ans = prompt("Delete " + e.name + " and ALL their certificate records?\n\nThis cannot be undone. Type DELETE to confirm. (To keep their certs but hide them, set Status to Terminated instead.)");
   if (ans !== "DELETE") return;
   await FS.deleteDoc(FS.doc(FS.db, "employees", id));
+  await FSync.markDeleted("employees", [id]);
   closeModal("empModal"); if (selectedId === id) selectedId = null; toast("Deleted");
 };
 
@@ -1494,7 +1495,7 @@ window.applyImport = async function () {
       ops.slice(i, i + 400).forEach(([id, d]) => b.set(FS.doc(FS.db, "employees", id), d, { merge: true }));
       await b.commit();
     }
-    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); }
+    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); await FSync.markDeleted("employees", dels); }
     toast("Imported " + ops.length + " records");
     closeModal("impModal");
   } catch (e) { alert("Import failed: " + e.message); }
@@ -2439,6 +2440,8 @@ window.applySync = async function () {
     const snap = Object.assign({}, syncPlan.cur, { syncedBy: who, applied: log, hierarchyChanges: syncPlan.hier.map(x => x.text) });
     b.set(FS.doc(FS.db, "config", "findmi_snapshot"), snap);
     await b.commit();
+    const migrated = picked.filter(a => a.type === "migrate").map(a => a.id);
+    if (migrated.length) await FSync.markDeleted("employees", migrated);
     fmSnapshot = snap;
     toast(picked.length ? picked.length + " roster update" + (picked.length === 1 ? "" : "s") + " applied" : "Snapshot saved");
     closeModal("syncModal");
@@ -2466,8 +2469,9 @@ function startFirestore() {
     if (snap.exists()) config = Object.assign({}, DEFAULT_CONFIG, snap.data(), { certs: snap.data().certs || DEFAULT_CONFIG.certs, requirements: snap.data().requirements || {} });
     autoAlias = {}; applyEditAccess(); render(); renderSelf();
   }, e => console.warn("config", e));
-  FS.onSnapshot(FS.collection(FS.db, "employees"), snap => {
-    const next = {}; snap.forEach(d => next[d.id] = Object.assign({ id: d.id }, d.data()));
+  // cached in this browser; Firestore is only asked for what changed since the last visit (fsync.js)
+  FSync.watch("employees", docs => {
+    const next = {}; Object.entries(docs).forEach(([id, d]) => next[id] = Object.assign({ id }, d));
     employees = next; autoAlias = {}; render(); renderSelf(); if (searchQ) renderSearch();
   }, e => { $("conn").lastChild.textContent = "Firestore error: " + e.code; });
 }
@@ -2480,6 +2484,7 @@ function startFirestore() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
+<script src="fsync.js?v=20261221a"></script>
 <script src="labor.js?v=20261221b"></script>
 <script src="staffing.js?v=20261221c" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221c"></script>
