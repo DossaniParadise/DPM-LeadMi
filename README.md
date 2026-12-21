@@ -105,3 +105,9 @@ LeadMi writes collections TrainMi never used (`labor_*`, `sales_*`, `bench`, `co
 - `LM.range`: loaded punch span; `LM.available`: everything saved
 - `LM.findmi`: raw FindMi payload; `LM.stores[num]`: `{num, name, fullName, dmId, dmName, doName, managers}`
 - Event `leadmi-data` fires on `window` after an import, a date change or a FindMi load.
+
+## Logo and favicon
+
+`logo.js` defines `<leadmi-logo>` (add `on="dark"` on navy). It shows the house badge by default; clicking the red figure swaps to the ducks, and clicking the red duck swaps back. The choice is kept in that browser (`localStorage` key `leadmi_logo`).
+
+The favicon files (`favicon.svg`, `favicon.ico`, `favicon-96x96.png`, `apple-touch-icon.png`, `web-app-manifest-*.png`, `site.webmanifest`) are the same set FixMi and FindMi use, drawn from the house badge.
