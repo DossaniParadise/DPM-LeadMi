@@ -361,6 +361,9 @@
   .home table.hst th:first-child, .home table.hst td:first-child { text-align: left; }
   .home table.hst td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .home table.hst tr.row { cursor: pointer; } .home table.hst tr.row:hover td { background: var(--tint); }
+  .home table.hst tr.hgrp { cursor: pointer; } .home table.hst tr.hgrp td { background: var(--tint); font-weight: 700; color: var(--navy); }
+  .home table.hst tr.hgrp:hover td, .home table.hst tr.hgrp:focus-visible td { background: #e2e5f7; } .home table.hst tr.hgrp:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
+  .home table.hst .car { display: inline-block; width: 1.1em; } .home table.hst tr.hgrp .hmuted { font-weight: 600; margin-left: 4px; }
   .home .hmuted { color: var(--muted); }
   .home .hnote { font-size: .74rem; color: var(--muted); line-height: 1.5; }
   .home .hhtab { width: 100%; border-collapse: collapse; font-size: .74rem; margin-top: 8px; font-variant-numeric: tabular-nums; }
@@ -378,7 +381,7 @@
   .home .hhtab td:first-child, .home .hhtab th:first-child { text-align: left; color: var(--muted); font-weight: 700; white-space: nowrap; }
   .home .htbl { overflow-x: auto; }`;
 
-  let ui = { store: null, day: 0 }, renderSeq = 0;
+  let ui = { store: null, day: 0, open: new Set() }, renderSeq = 0;   // open = District Manager groups unfolded in the Stores table
   function visibleStores() { return Object.keys(SIDX()).filter(n => ((((INDEX || {}).hourly || {}).stores || {})[n])); }
 
   function chart(p, dayIdx) {
@@ -586,11 +589,23 @@
     </div>
     ${where.length ? `<div class="hcard"><h3>Where to look<span class="hr">last week vs BK Ideal, compared with the chain's ${pctS(lvW.pct)}</span></h3><div class="hwhere">${where.map(({ r, off }) => { const w = r.lv.last, V = idealVerdict(w); return `<div class="row" data-store="${esc(r.num)}"><b>${esc(storeName(r.num))}</b><span>${off > 0 ? `<span class="pill bad">${pctS(w.pct)}</span> ${esc(V.head)}, ${Math.round(off * 100)} points heavier than the chain` : `<span class="pill warn">${pctS(w.pct)}</span> ${esc(V.head)}, ${Math.round(-off * 100)} points leaner than the chain${w.vsSch != null && w.vsSch < -0.1 ? `; worked ${Math.round(-w.vsSch * 100)}% under its own schedule` : ""}`}</span><span class="hmuted">~${usd(Math.abs(w.dd))}</span></div>`; }).join("")}</div></div>` : ""}
     <div class="hcard"><h3>Stores<span class="hr">click a store for its plan</span></h3><div class="htbl"><table class="hst"><tr><th>Store</th><th>Today</th><th>vs normal</th><th>Suggested hrs</th><th>Peak people</th><th>This week</th><th>vs last year</th><th>${lvRows.length ? "vs BK Ideal" : "Labor vs guide"}</th><th>Heads up</th></tr>
-    ${rows.map(r => {
-      if (r.none || r.err) return `<tr><td>${esc(storeName(r.num))}</td><td colspan="8" class="hmuted">${r.err ? "Couldn't load: " + esc(r.err) : "No sales history loaded"}</td></tr>`;
+    ${(() => {
+      const one = (r, g) => {
+      if (r.none || r.err) return `<tr${g}><td>${esc(storeName(r.num))}</td><td colspan="8" class="hmuted">${r.err ? "Couldn't load: " + esc(r.err) : "No sales history loaded"}</td></tr>`;
       const d = r.days[0], hrsT = r.staff.reduce((a, v) => a + v, 0), L = r.lab, n = alertsFor(r).filter(a => a.c !== "ok" && !a.hol).length;
-      return `<tr class="row" data-store="${esc(r.num)}"><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? `<span class="pill ${r.weekCmp >= r.weekLY ? "ok" : "warn"}">${pctS(r.weekCmp / r.weekLY - 1)}</span>` : `<span class="hmuted">new</span>`}</td><td>${lvRows.length ? (r.lv && r.lv.last ? `<span class="pill ${r.lv.last.pct > 0.03 ? "bad" : r.lv.last.pct < -0.3 ? "warn" : "ok"}">${pctS(r.lv.last.pct)}</span>` : `<span class="hmuted">–</span>`) : (L ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`)}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
-    }).join("")}</table></div></div>`;
+      return `<tr class="row" data-store="${esc(r.num)}"${g}><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? `<span class="pill ${r.weekCmp >= r.weekLY ? "ok" : "warn"}">${pctS(r.weekCmp / r.weekLY - 1)}</span>` : `<span class="hmuted">new</span>`}</td><td>${lvRows.length ? (r.lv && r.lv.last ? `<span class="pill ${r.lv.last.pct > 0.03 ? "bad" : r.lv.last.pct < -0.3 ? "warn" : "ok"}">${pctS(r.lv.last.pct)}</span>` : `<span class="hmuted">–</span>`) : (L ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`)}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
+          };
+      // With more than one District Manager, each one's stores fold under a summary row; click it to open them in place.
+      const dmOf = r => ((root.LM && root.LM.stores || {})[r.num] || {}).dmName || "No District Manager";
+      const groups = [...new Set(rows.map(dmOf))].sort((a, b) => (a === "No District Manager") - (b === "No District Manager") || a.localeCompare(b));
+      if (groups.length < 2) return rows.map(r => one(r, "")).join("");
+      return groups.map(dm => {
+        const list = rows.filter(r => dmOf(r) === dm), okL = list.filter(r => !r.none && !r.err), open = ui.open.has(dm), S = f => okL.reduce((a, r) => a + (f(r) || 0), 0);
+        const ly = S(r => r.weekLY), cmp = S(r => r.weekCmp), heads = S(r => alertsFor(r).filter(a => a.c !== "ok" && !a.hol).length);
+        return `<tr class="hgrp" data-grp="${esc(dm)}" tabindex="0" role="button" aria-expanded="${open}"><td><span class="car">${open ? "▾" : "▸"}</span>${esc(dm)} <span class="hmuted">${list.length} store${list.length === 1 ? "" : "s"}</span></td><td>${usd(S(r => r.days[0].closed ? 0 : r.days[0].total))}</td><td></td><td>${nf0.format(S(r => r.staff.reduce((a, v) => a + v, 0)))}</td><td></td><td>${usd(S(r => r.weekVal))}</td><td>${ly ? `<span class="pill ${cmp >= ly ? "ok" : "warn"}">${pctS(cmp / ly - 1)}</span>` : ""}</td><td></td><td>${heads ? `<span class="pill warn">${heads}</span>` : ""}</td></tr>`
+          + list.map(r => one(r, ` data-g="${esc(dm)}"${open ? "" : " hidden"}`)).join("");
+      }).join("");
+    })()}</table></div></div>`;
     out.innerHTML = h; mvShown = key;
     try { localStorage.setItem(MV_KEY, JSON.stringify({ key, nums: nums.join(","), html: h })); } catch (e) {}
   }
@@ -612,7 +627,14 @@
       else await multiView(nums, seq);
     } catch (e) { console.warn("home", e); $("homeBody").innerHTML = `<div class="hcard"><div class="hnote">Couldn't build the forecast: ${esc(root.fsErrorText ? fsErrorText(e) : e.message)}</div></div>`; }
   }
+  function toggleGrp(t) {
+    const dm = t.dataset.grp, open = !ui.open.has(dm);
+    if (open) ui.open.add(dm); else ui.open.delete(dm);
+    t.setAttribute("aria-expanded", open); const c = t.querySelector(".car"); if (c) c.textContent = open ? "▾" : "▸";
+    t.parentNode.querySelectorAll("tr[data-g]").forEach(r => { if (r.dataset.g === dm) r.hidden = !open; });
+  }
   function onClick(e) {
+    const t = e.target.closest("tr.hgrp[data-grp]"); if (t) { toggleGrp(t); return; }
     const r = e.target.closest(".row[data-store]"); if (r) { ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
     const d = e.target.closest("[data-day]"); if (d && ui.lastPic) { ui.day = +d.dataset.day; $("homeBody").innerHTML = storeView(ui.lastPic); return; }
     const g = e.target.closest("[data-go]"); if (!g) return;
@@ -640,7 +662,7 @@
 
   function init() {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
-    const v = $("homeView"); if (v) v.addEventListener("click", onClick);
+    const v = $("homeView"); if (v) { v.addEventListener("click", onClick); v.addEventListener("keydown", e => { const t = (e.key === "Enter" || e.key === " ") && e.target.closest("tr.hgrp[data-grp]"); if (t) { e.preventDefault(); toggleGrp(t); } }); }
     const sm = document.querySelector("#setModal .mb");
     if (sm) { const box = document.createElement("div"); box.innerHTML = guideSection; const err = $("setErr"); err && err.parentNode === sm ? sm.insertBefore(box, err) : sm.appendChild(box); }
     const os = root.openSettings; if (typeof os === "function") root.openSettings = function () { const r = os.apply(this, arguments); $("gMin").value = GUIDE.min; $("gBase").value = GUIDE.base; $("gPer").value = GUIDE.per; return r; };
