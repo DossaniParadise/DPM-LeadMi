@@ -578,7 +578,7 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi <span id="verHead" class="verhead"></span></h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="home" onclick="setTab('home')"><i aria-hidden="true">🏠</i>Today</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store"><i aria-hidden="true">📈</i>Sales</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -1790,7 +1790,7 @@ function applySession(sess) {
   setLock(!canEditSession(sess));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
-  setTab("home");
+  setTab("staffing");
   render();
   if (window.labWeeklyPrompt) labWeeklyPrompt();
 }
@@ -2065,7 +2065,7 @@ window.deleteNote = async function (id, at) {
 /* ============================================================
    TABS
    ============================================================ */
-let currentTab = "home";
+let currentTab = "staffing";
 window.currentTabName = () => currentTab;
 window.fsErrorText = function (e) {
   const m = (e && (e.code || e.message)) || String(e);
@@ -2692,7 +2692,7 @@ function startFirestore() {
 (function init() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
   if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
-  setTab("home");
+  setTab("staffing");
   if (window.FS) { startFirestore(); startCodeAuth(); } else window.addEventListener("firebase-ready", () => { startFirestore(); startCodeAuth(); }, { once: true });
   loadFindMi();
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
@@ -2701,13 +2701,13 @@ function startFirestore() {
 <script src="fsync.js?v=20261221b"></script>
 <script src="labor.js?v=20261221o"></script>
 <script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261221j" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261221k" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221f"></script>
 <script src="home.js?v=20261221g"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "52";
+window.LEADMI_VERSION = "53";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

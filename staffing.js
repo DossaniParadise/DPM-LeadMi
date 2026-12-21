@@ -674,10 +674,43 @@
       const candidates = [...shift, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
-      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: tm.length - T.team, variance: shift.length + tm.length - target - T.team, counts, candidates, people: all });
+      const doName = (lmS && lmS.doName) || "";
+      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: tm.length - T.team, variance: shift.length + tm.length - target - T.team, counts, candidates, people: all });
     });
-    stores.sort((a, b) => a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name));
+    // Within each District Manager, the stores that need the most help come first.
+    stores.sort((a, b) => a.dm.localeCompare(b.dm) || need(b) - need(a) || a.name.localeCompare(b.name));
     return { stores, trackFrom, hasPeople: Object.keys(byStore).length > 0 };
+  }
+
+  // How badly a store needs people: an open GM seat outranks an open AGM seat, which outranks shift and crew gaps.
+  function need(s) { return (s.gm.length ? 0 : 1000) + (s.agm.length ? 0 : 500) + Math.max(0, -s.variance); }
+  // Who is looking: a GM sees their store, a DM their district, a DO all of their districts, office roles everything.
+  function viewer() {
+    const S = G.session(), r = S && S.role;
+    return r === "manager" ? "gm" : r === "coach" ? "dm" : r === "director" ? "do" : "all";
+  }
+  // One row per District Manager, for DOs and the office: where are the open seats?
+  function dmSummary(M) {
+    const by = {};
+    M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
+    const rows = Object.values(by).map(g => {
+      const L = g.list, sum = f => L.reduce((a, s) => a + f(s), 0);
+      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(s => Math.max(0, -s.variance)), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
+    });
+    if (rows.length < 2) return "";
+    rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
+    const byDo = viewer() === "all" && rows.some(r => r.doName);
+    const cell = (v, bad) => v ? `<b${bad ? ' style="color:var(--bad,#b91c1c)"' : ""}>${bad ? "⚠ " : ""}${v}</b>` : '<span class="stf-muted">✓ 0</span>';
+    const line = r => `<tr class="stf-row stf-dmrow ${state.bdm === r.dm ? "sel" : ""}" data-dmpick="${esc(r.dm)}" title="Show only ${esc(r.dm)}'s stores">
+        <td><b>${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
+        <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td>
+        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
+    let body = "";
+    if (byDo) {
+      const dos = [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort();
+      dos.forEach(d => { body += `<tr class="stf-dm"><td colspan="8">Director of Operations: ${esc(d)}</td></tr>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(line).join(""); });
+    } else body = rows.map(line).join("");
+    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to see their stores</span></h4></div><div class="stf-scroll"><table><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
@@ -790,7 +823,7 @@
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")}</div></div>
         <span class="stf-note">To hire: ${gapCell(s.variance, varianceTip(s))}</span>
-        <button class="btn xs" data-act="bclose">Close</button></div></div>
+        ${viewer() === "gm" && M.stores.length === 1 ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div></div>
       ${targetPanel}
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
@@ -951,28 +984,35 @@
     const dms = [...new Set(M.stores.map(s => s.dm))].sort();
     if (state.bdm && !dms.includes(state.bdm)) state.bdm = "";
     if (!state.bdm && dms.length === 1) state.bdm = dms[0];
+    const who = viewer();
+    // A GM lands right on their own store's bench sheet.
+    const S = G.session(), me = S ? (S.refId || S.email || S.role || "") : "";
+    if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
+    const solo = who === "gm" && M.stores.length === 1 && !!sel;   // a GM with one store just sees that store's sheet
     el.innerHTML = `
-      <div class="stf-cards">
+      ${solo ? "" : `<div class="stf-cards">
         ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, "per FindMi")}
         ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, "per FindMi")}
         ${card("shift", tot.shift < tot.target ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}`)}
         ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "coded R or R1")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "coded AR")}
-      </div>
+      </div>`}
       ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
       <div class="stf-bar">
-        <select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
-        <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">
+        ${solo ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+        <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">`}
         <span class="grow"></span>
         <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
       ${sel ? benchSheet(sel, M) : ""}
-      <div class="stf-panel">${benchRollup(M)}</div>`;
+      ${(who === "do" || who === "all") && !sel ? dmSummary(M) : ""}
+      ${solo ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`}`;
+    el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
@@ -1011,7 +1051,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", bsel: "", bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
