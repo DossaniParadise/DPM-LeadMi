@@ -603,7 +603,7 @@
     const emps = Object.values(s.emps).sort((a, b) => ROLES.findIndex(r => r.key === a.role) - ROLES.findIndex(r => r.key === b.role) || b.hours - a.hours);
     const lastWk = weekStart(ui.to);
     let h = `<aside class="ldetail"><div class="dh"><div><div class="ttl">${esc(s.info.name)}</div><div class="muted" style="font-size:.78rem;">District Manager: <b>${esc(s.info.dmName)}</b>${s.info.doName ? " · Director: " + esc(s.info.doName) : ""}</div></div>
-      <div style="margin-left:auto;display:flex;gap:6px;">${s.info.node ? `<button class="btn xs" onclick="setTab('people');setFocus('${esc(s.info.node.id)}')">People &amp; certs</button>` : ""}<button class="x" data-close-detail aria-label="Close">×</button></div></div>`;
+      <div style="margin-left:auto;display:flex;gap:6px;">${s.info.node ? `<button class="btn xs" onclick="setTab('people');setFocus(${jsq(s.info.node.id)})">People &amp; certs</button>` : ""}<button class="x" data-close-detail aria-label="Close">×</button></div></div>`;
     h += `<div class="mini"><div><div class="l">Hours</div><div class="v">${nf0.format(s.hours)}</div></div><div><div class="l">OT hrs</div><div class="v">${h1(s.otHours)}</div></div><div><div class="l">Est. cost</div><div class="v">${usd0.format(s.cost)}</div></div>
       <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
     h += `<div class="sect">Hours by day</div>${dayChart(s.days, "labChartStore", 460)}`;
