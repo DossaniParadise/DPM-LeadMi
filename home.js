@@ -473,14 +473,28 @@
     </div></div>`;
     return h;
   }
+  /* The all-stores table only changes when the date, the sales history, the punches, the staffing
+     guide or the store list changes. Its last result is kept in this browser, shown at once on the
+     next visit, and only rebuilt when one of those changes. */
+  const MV_KEY = "leadmi-home-multi";
+  function inputsKey(nums) {
+    const P = (root.LM && root.LM.punches) || []; let last = "";
+    for (let i = 0; i < P.length; i++) if (P[i].date > last) last = P[i].date;
+    const idx = typeof storeIndex !== "undefined" && storeIndex ? Object.keys(storeIndex).length : 0;
+    return [todayIso(), stamp(), JSON.stringify(GUIDE), P.length, last, idx, nums.join(",")].join("|");
+  }
+  let mvShown = "";
   async function multiView(nums, seq) {
-    const out = $("homeBody");
-    out.innerHTML = `<div class="hcard"><div class="hnote">Building forecasts for ${nums.length} stores…</div></div>`;
+    const out = $("homeBody"), key = inputsKey(nums);
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(MV_KEY) || "null"); } catch (e) {}
+    if (saved && saved.key === key) { if (mvShown !== key || !out.querySelector(".hvitals")) out.innerHTML = saved.html; mvShown = key; return; }
+    if (saved && saved.nums === nums.join(",")) out.innerHTML = saved.html.replace('<div class="hvitals">', `<div class="hnote hupd">Updating with the latest sales and punches…</div><div class="hvitals">`);
+    else out.innerHTML = `<div class="hcard"><div class="hnote hupd">Building forecasts for ${nums.length} stores…</div></div>`;
     const rows = [];
     for (let i = 0; i < nums.length; i += 6) {
       const part = await Promise.all(nums.slice(i, i + 6).map(n => storePicture(n).catch(e => ({ num: n, err: e.message }))));
       if (seq !== renderSeq) return; rows.push(...part);
-      out.querySelector(".hnote").textContent = `Building forecasts… ${Math.min(nums.length, i + 6)} of ${nums.length} stores`;
+      const note = out.querySelector(".hupd"); if (note && !saved) note.textContent = `Building forecasts… ${Math.min(nums.length, i + 6)} of ${nums.length} stores`;
     }
     const ok = rows.filter(r => !r.none && !r.err);
     const sum = (f) => ok.reduce((a, r) => a + (f(r) || 0), 0);
@@ -501,7 +515,8 @@
       const d = r.days[0], hrsT = r.staff.reduce((a, v) => a + v, 0), L = r.lab, n = alertsFor(r).filter(a => a.c !== "ok" && !a.hol).length;
       return `<tr class="row" data-store="${esc(r.num)}"><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? `<span class="pill ${r.weekCmp >= r.weekLY ? "ok" : "warn"}">${pctS(r.weekCmp / r.weekLY - 1)}</span>` : `<span class="hmuted">new</span>`}</td><td>${L ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
     }).join("")}</table></div></div>`;
-    out.innerHTML = h;
+    out.innerHTML = h; mvShown = key;
+    try { localStorage.setItem(MV_KEY, JSON.stringify({ key, nums: nums.join(","), html: h })); } catch (e) {}
   }
   async function renderHome() {
     const el = $("homeView"); if (!el) return;
