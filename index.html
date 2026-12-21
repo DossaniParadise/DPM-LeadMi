@@ -7,6 +7,11 @@
 <meta name="theme-color" content="#1b1660">
 <title>DPM LeadMi — Stores, People &amp; Labor</title>
 <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link rel="shortcut icon" href="favicon.ico" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-title" content="LeadMi" />
+<link rel="manifest" href="site.webmanifest" />
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-title" content="TrainMi" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,7 +41,8 @@
   header { background: var(--navy); border-bottom: 3px solid var(--red); padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow-md); position: sticky; top: 0; z-index: 50; }
   .brand { display: flex; flex-direction: column; min-width: 0; }
   .brand h1 { font-family: var(--font-display); font-size: 1rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #fff; line-height: 1.1; }
-  .brand span { font-size: .72rem; color: #c7c3f1; font-style: italic; }
+  .brand h1 { display: flex; align-items: center; } .brand leadmi-logo { height: 46px; flex: none; }
+  .self .top leadmi-logo { height: 58px; }
   .brand h1 .verhead { display: none; font: 600 .62rem/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 5px; padding: 2px 5px; margin-left: 6px; vertical-align: middle; }
   @media (max-width: 760px) { .brand h1 .verhead { display: inline-block; } body:has(#gate.hidden) #verBadge { display: none; } }
   .search-wrap { position: relative; flex: 1 1 320px; max-width: 560px; }
@@ -216,7 +222,7 @@
   .gate { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--navy), #0f172a); padding: 20px; }
   .gate.hidden { display: none; }
   .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
-  .gate .logo { font-family: var(--font-display); font-weight: 700; color: var(--navy); letter-spacing: .06em; font-size: 1.1rem; }
+  .gate .logo leadmi-logo { height: 150px; }
   .gate input, .gate select { width: 100%; font-size: 1rem; margin: 10px 0 0; }
   .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; color: #fff; font-size: .76rem; font-weight: 700; }
   .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
@@ -299,7 +305,6 @@
   @media (max-width: 760px) {
     body { font-size: 13px; }
     header { padding: 8px 12px; gap: 8px; }
-    .brand span { display: none; }
     .search-wrap { order: 3; flex: 1 1 100%; max-width: none; }
     .hbtn { padding: 5px 9px; font-size: .72rem; }
     main { padding: 10px 12px 60px; }
@@ -336,7 +341,7 @@
     :root { --tabbar-h: 58px; }
     body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
     header { flex-wrap: wrap; row-gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); }
-    .brand h1 { font-size: .92rem; }
+    .brand leadmi-logo { height: 42px; }
     .menu-btn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px; padding: 0; font-size: 1.1rem; }
     header.menu-open .menu-btn { background: rgba(255,255,255,.25); }
     body .hdr-actions { display: none; position: absolute; top: 100%; right: 8px; left: 8px; margin-top: 3px; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; background: var(--navy-900); border-radius: 0 0 12px 12px; box-shadow: 0 14px 30px rgba(0,0,0,.35); z-index: 60; }
@@ -507,7 +512,6 @@
   /* landscape phones: short viewport — keep header compact, let strip go to one row */
   @media (max-height: 480px) and (orientation: landscape) {
     header { position: static; flex-wrap: nowrap; padding: 6px 12px; }
-    .brand span { display: none; }
     .search-wrap { flex: 1 1 200px; } .search-wrap input { padding-top: 7px; padding-bottom: 7px; }
     .hbtn { padding: 5px 9px; font-size: .72rem; } .conn span { display: none; }
     main { padding-top: 8px; }
@@ -522,15 +526,16 @@
     .stat .s { display: none; }
     .detail { max-height: 92dvh; top: auto; }
     .gate .box { padding: 14px 18px; }
-    .gate .logo { font-size: .9rem; } .gate .box > p { display: none; }
+    .gate .logo leadmi-logo { height: 72px; } .gate .box > p { display: none; }
   }
 </style>
+<script src="logo.js?v=20261221a"></script>
 </head>
 <body>
 
 <div id="gate" class="gate">
   <div class="box">
-    <div class="logo">DPM LeadMi</div>
+    <div class="logo"><leadmi-logo></leadmi-logo></div>
     <p style="font-size:.8rem;color:var(--muted);margin-top:6px;">Stores, people, certifications &amp; labor</p>
     <div class="seg gate-seg"><button class="on" id="gtMgr" onclick="gateMode('mgr')">Sign in</button><button id="gtEmp" onclick="gateMode('emp')">My certifications</button></div>
     <div id="gateEmp" style="display:none;">
@@ -577,7 +582,7 @@
 <div id="selfView" class="self" style="display:none;"></div>
 
 <header>
-  <div class="brand"><h1>DPM LeadMi <span id="verHead" class="verhead"></span></h1><span>Stores, people &amp; labor</span></div>
+  <div class="brand"><h1><leadmi-logo on="dark"></leadmi-logo><span id="verHead" class="verhead"></span></h1></div>
   <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store"><i aria-hidden="true">📈</i>Sales</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
@@ -2477,7 +2482,7 @@ function renderSelf() {
     return `<div class="cert ${cls}"><div><div class="cn">${esc(label)}</div><div class="cs">${esc(txt)}</div></div><div class="acts">${c && c.fileUrl ? `<a class="btn xs" href="${esc(c.fileUrl)}" target="_blank" rel="noopener">View</a>` : ""}</div></div>`;
   };
   const other = Object.keys(e.certs || {}).filter(k => !ev.items.some(i => i.key === k) && (e.certs[k] || {}).fileUrl);
-  box.innerHTML = `<div class="top"><h1>DPM LeadMi</h1><div class="who">${esc(e.name)}</div><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""} · ${esc(st ? st.name : e.storeDesc || "")}</div></div>
+  box.innerHTML = `<div class="top"><h1><leadmi-logo on="dark"></leadmi-logo></h1><div class="who">${esc(e.name)}</div><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""} · ${esc(st ? st.name : e.storeDesc || "")}</div></div>
     <div class="body">
       <div class="big"><div class="n c-${t}">${pct == null ? "—" : pct + "%"}</div><div class="t">${esc(headline)}</div>${ev.required ? `<div class="t">${ev.counts.ok} of ${ev.required} required certificates current</div>` : ""}</div>
       <div class="sect">Required for ${esc(posLabel(e.pos))}s</div>
@@ -2707,7 +2712,7 @@ function startFirestore() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "54";
+window.LEADMI_VERSION = "55";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
