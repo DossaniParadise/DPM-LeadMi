@@ -513,7 +513,7 @@
 
 <header>
   <div class="brand"><h1>DPM LeadMi</h1><span>Stores, people &amp; labor</span></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i>People &amp; Certs</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="home" onclick="setTab('home')"><i aria-hidden="true">🏠</i>Today</button><button class="tab" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench &amp; Staffing</button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i>People &amp; Certs</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -565,6 +565,7 @@
     </div>
     <div id="labBody"></div>
   </section>
+  <section id="homeView" style="display:none;"></section>
   <section id="staffingView" style="display:none;"></section>
 </main>
 
@@ -1689,7 +1690,7 @@ function applySession(sess) {
   setLock(!canEditSession(sess));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
-  setTab("staffing");
+  setTab("home");
   render();
 }
 window.saveAuthSetup = async function (px) {
@@ -1904,7 +1905,8 @@ window.deleteNote = async function (id, at) {
 /* ============================================================
    TABS
    ============================================================ */
-let currentTab = "staffing";
+let currentTab = "home";
+window.currentTabName = () => currentTab;
 window.fsErrorText = function (e) {
   const m = (e && (e.code || e.message)) || String(e);
   return /permission/i.test(m) ? "The database refused this (permission denied). The Firestore rules for dpm-trainmi need the LeadMi collections added. See README → Database rules." : m;
@@ -1933,9 +1935,11 @@ window.setTab = function (t) {
   $("peopleView").style.display = t === "people" ? "" : "none";
   $("laborView").style.display = t === "labor" ? "" : "none";
   $("staffingView").style.display = t === "staffing" ? "" : "none";
+  $("homeView").style.display = t === "home" ? "" : "none";
   $("q").closest(".search-wrap").style.visibility = t === "people" ? "" : "hidden";
   if (t === "labor" && window.renderLabor) renderLabor();
   if (t === "staffing") renderStaffingTab();
+  if (t === "home" && window.renderHome) renderHome();
   window.scrollTo({ top: 0 });
 };
 function renderStaffingTab() {
@@ -2478,7 +2482,7 @@ function startFirestore() {
 (function init() {
   try { selfId = sessionStorage.getItem("leadmiSelf") || null; } catch (e) {}
   if (selfId) $("gate").classList.add("hidden"); else setTimeout(() => $("gEmail").focus(), 100);
-  setTab("staffing");
+  setTab("home");
   if (window.FS) { startFirestore(); startCodeAuth(); } else window.addEventListener("firebase-ready", () => { startFirestore(); startCodeAuth(); }, { once: true });
   loadFindMi();
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
@@ -2487,6 +2491,7 @@ function startFirestore() {
 <script src="fsync.js?v=20261221a"></script>
 <script src="labor.js?v=20261221b"></script>
 <script src="staffing.js?v=20261221c" onerror="this.remove()"></script>
-<script src="sales.js?v=20261221c"></script>
+<script src="sales.js?v=20261221d"></script>
+<script src="home.js?v=20261221a"></script>
 </body>
 </html>
