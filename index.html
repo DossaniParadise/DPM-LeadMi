@@ -234,7 +234,7 @@
   .va-row b { font-size: .86rem; } .va-row span { font-size: .72rem; color: var(--muted, #64748b); }
   #simBanner { position: sticky; top: 0; z-index: 400; display: flex; align-items: center; gap: 12px; padding: 8px 18px; background: #fef3c7; border-bottom: 2px solid #f59e0b; color: #78350f; font-size: .82rem; }
   #simBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #f59e0b; color: #fff; padding: 3px 8px; border-radius: 5px; }
-  #simBanner button { margin-left: auto; }
+  #simBanner button { margin-left: auto; } #simBanner button + button { margin-left: 0; }
   #weeklyBanner { display: flex; align-items: center; gap: 10px; padding: 8px 18px; background: #e0f2fe; border-bottom: 1px solid #7dd3fc; color: #0c4a6e; font-size: .82rem; }
   #weeklyBanner .tag { font-weight: 800; letter-spacing: .12em; font-size: .68rem; background: #0284c7; color: #fff; padding: 3px 8px; border-radius: 5px; }
   #weeklyBanner .btn.primary { margin-left: auto; }
@@ -1755,7 +1755,7 @@ function viewAsRoster() {
   return list.sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
 }
 window.openViewAs = function () {
-  if (!isAdmin()) return;
+  if (!isAdmin() && !REAL_SESSION) return;   // while viewing as someone, the admin can switch straight to someone else
   $("vaList").innerHTML = viewAsRoster().map(r => `<button class="va-row" data-s="${esc((r.main + " " + r.sub).toLowerCase())}" onclick="startViewAs('${r.kind}',${jsq(r.id)})"><b>${esc(r.main)}</b>${r.sub ? `<span>${esc(r.sub)}</span>` : ""}</button>`).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
   $("vaSearch").value = ""; $("vaModal").classList.add("active"); setTimeout(() => $("vaSearch").focus(), 30);
 };
@@ -1783,7 +1783,7 @@ window.returnToMyAccount = function () {
 function renderSimBanner() {
   let b = $("simBanner");
   if (!b) { b = document.createElement("div"); b.id = "simBanner"; document.querySelector("header").after(b); }
-  b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : ""} · editing is off</span><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
+  b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : ""} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2712,7 +2712,7 @@ function startFirestore() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "55";
+window.LEADMI_VERSION = "56";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
