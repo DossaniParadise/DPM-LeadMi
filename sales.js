@@ -220,7 +220,7 @@
   let INDEX = null, pending = null, written = 0;
   async function loadIndex() {
     if (!fsReady()) return null;
-    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); }
+    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); root.LeadMiSalesIndex = INDEX; }
     catch (e) { console.warn("sales index", e); }
     return INDEX;
   }
@@ -346,7 +346,7 @@
       b.set(FS.doc(FS.db, "sales_imports", String(now)), { at: now, by: who, kind: P.kind, file: P.file, from: P.from, to: P.to, stores: P.stores.length, docs: ops.length, dupes: P.dupes || 0,
         untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: (P.blank || []).length });
       await b.commit();
-      INDEX = I;
+      INDEX = I; root.LeadMiSalesIndex = I; if (root.labWeeklyPrompt) root.labWeeklyPrompt();
       progress("Saved", 1);
       toast(`${P.kind === "variance" ? "Labor variance" : "Sales"} saved: ${dLabel(P.from)} – ${dLabel(P.to)}`);
       $("salesImpModal").classList.remove("active"); pending = null; written = 0;

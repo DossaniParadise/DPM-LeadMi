@@ -174,7 +174,7 @@
     try {
       const [g, i] = await Promise.all([FS.getDoc(FS.doc(FS.db, "config", "labor_guide")), FS.getDoc(FS.doc(FS.db, "config", "sales_index"))]);
       if (g.exists()) GUIDE = Object.assign({}, DEFAULT_GUIDE, g.data());
-      if (i.exists()) INDEX = i.data();
+      if (i.exists()) { INDEX = i.data(); root.LeadMiSalesIndex = INDEX; if (root.labWeeklyPrompt) root.labWeeklyPrompt(); }
     } catch (e) { console.warn("home meta", e); }
   }
   /* Sales history only changes when an admin imports, so each browser keeps the
@@ -220,8 +220,11 @@
     const need = new Set(monthsSpan(addDays(to, -70).slice(0, 7), to.slice(0, 7)).concat(monthsSpan(addDays(to, -70 - 364).slice(0, 7), addDays(end, -364 + 7).slice(0, 7))));
     // holidays last year inside the window
     [today, end].forEach(d => { const r = holidayLastYear(d); if (r) need.add(r.slice(0, 7)); });
-    const docs = (await Promise.all([...need].map(m => hourlyDoc(num + "_" + m)))).filter(Boolean);
+    const [docs, V] = await Promise.all([Promise.all([...need].map(m => hourlyDoc(num + "_" + m))).then(a => a.filter(Boolean)), loadVariance(num).catch(() => null)]);
     const S = seriesFrom(docs);
+    // The weekly Labor Variance report carries each day's actual sales, so days after the hourly
+    // history still count as sales. They have no hourly detail (u = 1), so hourly shapes come from older days.
+    if (V) { const z = () => new Float64Array(QH); V.forEach((x, d) => { if (d > to && x.s > 0 && !S.has(d)) S.set(d, { t: +x.s, c: 0, u: 1, q: z, k: z, ch: () => ({ dt: new Float64Array(24), ct: new Float64Array(24), dl: new Float64Array(24) }) }); }); }
     return (cache[num] = { S, asOf: lastDate(S) || to });
   }
 
