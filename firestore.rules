@@ -16,6 +16,7 @@ service cloud.firestore {
     match /sales_hourly/{id}   { allow read, write: if true; }
     match /sales_daily/{id}    { allow read, write: if true; }
     match /sales_imports/{id}  { allow read, write: if true; }
+    match /labor_variance/{id} { allow read, write: if true; }   // BK Labor Variance report, store-day totals
     // LeadMi bench plan
     match /bench/{id}          { allow read, write: if true; }
     // Sign-in codes: only the fixmi-notify server (service account) touches these. Never open to browsers.

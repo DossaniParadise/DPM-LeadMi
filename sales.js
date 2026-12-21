@@ -7,6 +7,9 @@
        quarter-hour × channel). Plain .csv or gzip-compressed .csv.gz.
        Read as a stream, so a multi-GB file never sits in memory whole.
      - Daily sales (RTI cash sheet .xlsx/.csv: one row per store × day).
+     - BK Labor Variance report (.csv: one row per store × day with
+       projected and actual sales plus standard, scheduled, ideal and
+       actual labor hours and dollars).
 
    Storage (Firestore, built to stay inside its limits):
      sales_hourly/{store}_{YYYY-MM}  one doc per store per month; each day
@@ -14,6 +17,10 @@
                                      counts plus an hourly channel split,
                                      packed as short strings (~40 KB a doc)
      sales_daily/{store}_{YYYY}      one doc per store per year, a map of days
+     labor_variance/{store}_{YYYY-MM} one doc per store per month: each day's
+                                     projected/actual sales and standard,
+                                     scheduled, ideal and actual labor
+                                     (store totals only, no people)
      sales_imports/{timestamp}       import log
      config/sales_index              what's loaded, for the preview
 
@@ -137,13 +144,36 @@
     Object.values(docs).forEach(d => { const ks = Object.keys(d.days).sort(); for (let i = 1; i < ks.length; i++) { const a = d.days[ks[i - 1]], b = d.days[ks[i]]; if (a.n != null && a.n === b.n && a.d === b.d) repeats.push(d.store + " " + d.year + "-" + ks[i]); } });
     return { docs, names, blank, repeats, dupes, stores: [...stores], from, to };
   }
+  // BK Labor Variance report rows (header first) -> {docId: {store, month, days:{DD:{...}}}}
+  function varianceDocs(rows) {
+    const hi = rows.findIndex(r => (r || []).some(v => norm(v) === "ideal labor hours") && (r || []).some(v => norm(v) === "business date"));
+    if (hi < 0) return null;
+    const h = rows[hi].map(norm), f = n => h.indexOf(n);
+    const c = { store: f("storenumber") >= 0 ? f("storenumber") : f("store number"), date: f("business date"), p: f("projected daily sales"), s: f("actual daily sales"),
+                sh: f("standard labor hours"), ch: f("scheduled labor hours"), ih: f("ideal labor hours"), ah: f("actual labor hours"),
+                sd: f("standard labor $"), cd: f("scheduled labor $"), id: f("ideal labor $"), ad: f("actual labor $") };
+    if (c.store < 0 || c.date < 0 || c.ih < 0 || c.ah < 0) return null;
+    const num = v => { const x = parseFloat(String(v == null ? "" : v).replace(/[$,\s]/g, "")); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
+    const docs = {}, stores = new Set(), seen = new Set(), blank = []; let from = "", to = "", dupes = 0;
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i] || []; const store = String(r[c.store] == null ? "" : r[c.store]).replace(/\D/g, "").replace(/^0+/, ""), iso = isoDate(r[c.date]);
+      if (!store || !iso) continue;
+      const x = {}; ["p", "s", "sh", "ch", "ih", "ah", "sd", "cd", "id", "ad"].forEach(k => { if (c[k] >= 0) x[k] = num(r[c[k]]); });
+      if (!(x.s > 0) && !(x.ah > 0)) { blank.push(store + " " + iso); continue; }   // closed that day
+      const key = store + "|" + iso; if (seen.has(key)) dupes++; seen.add(key);
+      const id = store + "_" + iso.slice(0, 7);
+      (docs[id] || (docs[id] = { store, month: iso.slice(0, 7), days: {} })).days[iso.slice(8)] = x;
+      stores.add(store); if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
+    }
+    return { docs, blank, dupes, stores: [...stores], from, to };
+  }
   // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
   function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
     const out = []; let cur = [], bytes = 0;
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -183,21 +213,21 @@
   </div>`;
   const section = `
       <div class="sect">Sales history</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Hourly and daily sales that LeadMi learns from to suggest labor. Load the full history once, then add the latest week whenever you like. Re-loading a day replaces it.</p>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Hourly and daily sales that LeadMi learns from to suggest labor, and BK's Labor Variance report (ideal vs actual labor). Load the full history once, then add the latest week whenever you like. Re-loading a day replaces it.</p>
       <div id="salesStatus" class="simp-status">Loading…</div>
       <button class="btn xs primary" style="margin-top:8px;" onclick="openSalesImport()">⬆ Import sales data</button>`;
 
   let INDEX = null, pending = null, written = 0;
   async function loadIndex() {
     if (!fsReady()) return null;
-    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); }
+    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); root.LeadMiSalesIndex = INDEX; }
     catch (e) { console.warn("sales index", e); }
     return INDEX;
   }
   function statusHTML() {
     const I = INDEX; if (!I) return "No sales history loaded yet.";
     const line = (label, r) => r && r.from ? `<div><b>${label}:</b> ${nf0.format(Object.keys(r.stores || {}).length)} stores, ${dLabel(r.from)} – ${dLabel(r.to)}</div>` : `<div><b>${label}:</b> none yet</div>`;
-    return line("Hourly", I.hourly) + line("Daily", I.daily) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
+    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
   }
   async function refreshStatus() { const el = $("salesStatus"); if (!el) return; await loadIndex(); el.innerHTML = statusHTML(); }
 
@@ -237,6 +267,11 @@
     const res = dailyDocs(rows); if (!res) return null;
     return Object.assign({ kind: "daily", file: file.name }, res);
   }
+  async function readVariance(file, text) {
+    progress(`Reading ${file.name}…`, 0.5); await new Promise(r => setTimeout(r));
+    const res = varianceDocs(text.split(/\r?\n/).map(splitCSVLine)); if (!res) return null;
+    return Object.assign({ kind: "variance", file: file.name }, res);
+  }
   async function takeFile(file) {
     $("salesImpErr").textContent = ""; $("salesImpList").innerHTML = ""; $("salesImpApply").disabled = true; pending = null; written = 0;
     try {
@@ -247,9 +282,11 @@
         let head = "";
         if (/\.gz$/i.test(file.name)) { const rd = file.slice(0, 65536).stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader(); try { const { value } = await rd.read(); head = value || ""; } catch (e) {} rd.cancel().catch(() => {}); }
         else head = await file.slice(0, 4096).text();
-        res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
+        const first = splitCSVLine(head.split(/\r?\n/)[0] || "").map(norm);
+        if (!/\.gz$/i.test(file.name) && first.includes("ideal labor hours")) res = await readVariance(file, await file.text());
+        else res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
       }
-      if (!res) { $("salesImpErr").textContent = `${file.name}: the columns don't look like hourly or daily sales.`; $("salesImpProg").style.display = "none"; return; }
+      if (!res) { $("salesImpErr").textContent = `${file.name}: the columns don't look like hourly sales, daily sales or the BK Labor Variance report.`; $("salesImpProg").style.display = "none"; return; }
       pending = res; showPlan();
     } catch (e) { console.warn("sales read", e); $("salesImpErr").textContent = `${file.name}: ${e.message}`; }
   }
@@ -258,11 +295,12 @@
     const overlapFrom = prev.from && P.from <= prev.to && P.to >= prev.from ? (P.from > prev.from ? P.from : prev.from) : "";
     const overlapTo = overlapFrom ? (P.to < prev.to ? P.to : prev.to) : "";
     const names = P.names || {};
-    const total = Object.values(P.docs).reduce((a, d) => a + Object.values(d.days).reduce((b, x) => b + (x.t != null ? x.t : (x.n || x.tn || 0)), 0), 0);
+    const total = Object.values(P.docs).reduce((a, d) => a + Object.values(d.days).reduce((b, x) => b + (x.t != null ? x.t : x.s != null ? x.s : (x.n || x.tn || 0)), 0), 0);
+    const KIND = { hourly: ["Hourly sales", "month"], daily: ["Daily sales", "year"], variance: ["BK Labor Variance", "month"] }[P.kind];
     const dayCount = Object.values(P.docs).reduce((a, d) => a + Object.keys(d.days).length, 0);
-    let h = `<div class="simp-file"><span class="k">${P.kind === "hourly" ? "Hourly sales" : "Daily sales"}</span><span>${esc(P.file)}<br>
+    let h = `<div class="simp-file"><span class="k">${KIND[0]}</span><span>${esc(P.file)}<br>
       <b>${nf0.format(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${nf0.format(dayCount)} store-days · ${usd(total)} in sales<br>
-      Saves as ${nf0.format(ids.length)} records (one per store per ${P.kind === "hourly" ? "month" : "year"}).
+      Saves as ${nf0.format(ids.length)} records (one per store per ${KIND[1]}).
       ${overlapFrom ? `<br>Replaces what's already saved for these stores between ${dLabel(overlapFrom)} and ${dLabel(overlapTo)}. Nothing gets counted twice.` : ""}</span></div>`;
     const warn = [];
     if (P.dupes) warn.push(`${nf0.format(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
@@ -283,7 +321,7 @@
   async function apply() {
     if (!pending) return; if (!fsReady()) { toast("Database not connected"); return; }
     const P = pending, btn = $("salesImpApply"); btn.disabled = true;
-    const col = P.kind === "hourly" ? "sales_hourly" : "sales_daily", now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
+    const col = { hourly: "sales_hourly", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
     const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
     const batches = batchesOf(ops);
     try {
@@ -300,15 +338,17 @@
       R.stores = R.stores || {};
       P.stores.forEach(s => { const o = R.stores[s] || {}; R.stores[s] = { from: !o.from || P.from < o.from ? P.from : o.from, to: !o.to || P.to > o.to ? P.to : o.to }; });
       R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
-      I[P.kind] = R; I.kind = "sales_index"; I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
+      I[P.kind] = R; I.kind = "sales_index";
+      // the Today tab re-reads cached sales only when lastImport changes, so the variance report keeps its own stamp
+      if (P.kind === "variance") I.varianceImport = { at: now, by: who, file: P.file }; else I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
       const b = FS.writeBatch(FS.db);
       b.set(FS.doc(FS.db, "config", "sales_index"), I);
       b.set(FS.doc(FS.db, "sales_imports", String(now)), { at: now, by: who, kind: P.kind, file: P.file, from: P.from, to: P.to, stores: P.stores.length, docs: ops.length, dupes: P.dupes || 0,
         untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: (P.blank || []).length });
       await b.commit();
-      INDEX = I;
+      INDEX = I; root.LeadMiSalesIndex = I; if (root.labWeeklyPrompt) root.labWeeklyPrompt();
       progress("Saved", 1);
-      toast(`Sales saved: ${dLabel(P.from)} – ${dLabel(P.to)}`);
+      toast(`${P.kind === "variance" ? "Labor variance" : "Sales"} saved: ${dLabel(P.from)} – ${dLabel(P.to)}`);
       $("salesImpModal").classList.remove("active"); pending = null; written = 0;
       refreshStatus();
       root.dispatchEvent(new CustomEvent("leadmi-sales"));
