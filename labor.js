@@ -687,9 +687,40 @@
       ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person.</summary>
         <div style="max-height:260px;overflow:auto;font-size:.76rem;padding:4px 0 0 4px;">${sg.map(x => `<label style="display:flex;gap:6px;align-items:baseline;padding:2px 0;"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
           <span><b>${esc(x.p.name)}</b> (RTI) ↔ <b>${esc(hrName(x.row))}</b> (HR report) · ${esc(storeInfo(x.p.store).name)} <span class="muted">· ${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></span></label>`).join("")}</div>
-        <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again.</div></details>` : ""}
+        <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
       ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
+  /* ---------- Name mismatches for HR: RTI vs HR report names, to fix at the source ---------- */
+  function hrMismatchRows() {
+    if (!(LM.hrRows || []).length) return null;
+    const links = (LM.hrLinks || {}).links || {}, byKey = {}; LM.hrRows.forEach(r => byKey[hrKey(r)] = r);
+    const { sugg, miss } = hrPlan(LM.hrRows), out = [];
+    const hrName = r => cleanName(r.f + " " + r.l), st = n => storeInfo(n).name || ("#" + n);
+    Object.entries(links).forEach(([eid, k]) => { const p = LM.people[eid], r = byKey[k]; if (p && r && p.status !== "inactive") out.push({ rti: p.name, hr: hrName(r), store: st(p.store), status: "Spelled differently (confirmed)", o: 0 }); });
+    sugg.forEach(x => out.push({ rti: x.p.name, hr: hrName(x.row), store: st(x.p.store), status: "Possible match, not confirmed yet", o: 1 }));
+    miss.forEach(p => out.push({ rti: p.name, hr: "", store: st(p.store), status: "Not found in HR report", o: 2 }));
+    return out.sort((a, b) => a.o - b.o || a.store.localeCompare(b.store) || String(a.rti).localeCompare(b.rti));
+  }
+  function openHrMismatches() {
+    let m = $("hrMisModal");
+    if (!m) { m = document.createElement("div"); m.className = "backdrop"; m.id = "hrMisModal"; document.body.appendChild(m); }
+    const rows = hrMismatchRows();
+    const tsv = rows ? ["RTI name\tHR report name\tStore\tStatus"].concat(rows.map(r => [r.rti, r.hr, r.store, r.status].join("\t"))).join("\n") : "";
+    const n = k => rows ? rows.filter(r => r.o === k).length : 0;
+    m.innerHTML = `<div class="modal" style="max-width:860px;"><div class="mh"><h3>Name mismatches for HR</h3><button class="x" onclick="closeModal('hrMisModal')">×</button></div><div class="mb">
+      ${!rows ? `<p class="muted">Import the HR report first (Labor → Import).</p>` : `
+      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report.</p>
+      <div style="display:flex;gap:6px;margin-bottom:8px;"><button class="btn xs primary" id="hrMisCopy">Copy for Excel / email</button><button class="btn xs" id="hrMisCsv">⬇ Download CSV</button></div>
+      <div class="tbl-wrap" style="max-height:60vh;overflow:auto;"><table class="t"><thead><tr><th class="l">RTI name (punches)</th><th class="l">HR report name</th><th class="l">Store</th><th class="l">Status</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="l"><b>${esc(r.rti)}</b></td><td class="l">${r.hr ? esc(r.hr) : '<span class="muted">—</span>'}</td><td class="l">${esc(r.store)}</td><td class="l"><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.status)}</span></td></tr>`).join("")}
+      </tbody></table></div>`}</div></div>`;
+    m.classList.add("active");
+    if (!rows) return;
+    $("hrMisCopy").onclick = () => navigator.clipboard.writeText(tsv).then(() => toast("Copied: paste into Excel or an email"), () => toast("Couldn't copy"));
+    $("hrMisCsv").onclick = () => { const q = v => `"${String(v).replace(/"/g, '""')}"`, csv = tsv.split("\n").map(l => l.split("\t").map(q).join(",")).join("\r\n");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "name-mismatches-for-HR.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  }
+  window.openHrMismatches = openHrMismatches;
   async function applyImport() {
     if (!plan) return;
     if (!fsReady()) { toast("Database not connected"); return; }

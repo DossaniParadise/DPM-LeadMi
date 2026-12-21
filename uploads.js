@@ -108,7 +108,8 @@
         <td class="l">${x.loaded ? esc(fmt(x.loaded)) : '<span class="muted">nothing yet</span>'}</td>
         <td class="l">${x.done ? `<span class="pill ok">Done</span> <span class="sub">next ${esc(fmtS(x.nextDue))}</span>` : x.dueNow ? `<span class="pill bad">Due ${esc(fmtS(x.need.dueOn))}</span>` : `<span class="pill na">Next ${esc(fmtS(x.nextDue))}</span>`}</td>
         <td class="l"><button class="btn xs ${x.dueNow ? "primary" : ""}" onclick="closeModal('setModal');${x.go}">⬆ Upload</button></td></tr>`).join("")}
-      </tbody></table></div>`;
+      </tbody></table></div>
+      ${root.openHrMismatches && (root.LM || {}).hrRows && root.LM.hrRows.length ? `<div style="margin-top:12px;"><button class="btn xs" onclick="closeModal('setModal');openHrMismatches()">Name mismatches for HR</button> <span class="sub">RTI names that don't match the HR report, to send to HR</span></div>` : ""}`;
   }
 
   function refresh() { banner(); if ($("setModal") && $("setModal").classList.contains("active")) pane(); }
