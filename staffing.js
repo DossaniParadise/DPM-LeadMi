@@ -410,6 +410,13 @@
   .stf tr.stf-exp > td{padding:0 0 12px 22px;background:var(--tint,#eef0fb);border-bottom:2px solid var(--navy,#251d7f)}
   .stf .stf-inl{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:8px;overflow-x:auto}
   .stf .stf-inl th{position:static}
+  .stf .stf-org{padding:4px 0 8px}
+  .stf .stf-org .leaf.stf-leaf{width:280px;display:flex;flex-direction:column;gap:2px}
+  .stf .stf-org .leaf.stf-leaf:focus-visible,.stf .stf-org .anc:focus-visible{outline:2px solid var(--navy,#251d7f);outline-offset:2px}
+  .stf .stf-pills{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  .stf .stf-org .focus .stf-pills{margin-top:0}
+  .stf .stf-org .leaf .foot{align-items:center}
+  .stf .stf-sheetdrop{margin-top:14px}
   .stf .stf-sug{color:var(--ink-2,#334155);font-weight:600}
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
@@ -728,6 +735,61 @@
     return r === "manager" ? "gm" : r === "coach" ? "dm" : r === "director" ? "do" : "all";
   }
   // One row per District Manager, for DOs and the office: where are the open seats?
+  // Bench as an org chart, like People & Certs: tiles with a summary; click one and what's under it drops down.
+  const NODO = "No Director of Operations";
+  function benchAgg(list) {
+    const sum = f => list.reduce((a, s) => a + f(s), 0);
+    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(s => Math.max(0, -s.variance)), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list) };
+  }
+  function aggPills(a) {
+    const P = (c, t) => `<span class="pill ${c}">${t}</span>`;
+    return [a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.hire ? P("warn", `Hire ${a.hire}`) : P("ok", "✓ Full"), a.ready ? P("ok", `${a.ready} ready`) : "", a.risk ? P("bad", `${a.risk} at risk`) : ""].join("");
+  }
+  function orgLeaf(kind, label, name, sub, a, attrs, sel) {
+    return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" ${attrs}>
+      <div class="lh"><span class="kind ${kind}">${label}</span><div class="grow"><div class="ttl">${esc(name)}</div></div></div>
+      <div class="sub">${sub}</div>
+      <div class="stf-pills">${aggPills(a)}</div>
+      <div class="foot"><span>Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal) : ""}</span></div></div>`;
+  }
+  function storeLeaf(s, sel) {
+    const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
+    return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" data-bnum="${esc(s.num)}" aria-expanded="${sel}">
+      <div class="lh"><span class="kind store">Store</span><div class="grow"><div class="ttl">${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></div></div></div>
+      <div class="sub">GM ${who(s.gm, "GM")}<br>AGM ${who(s.agm, "AGM")}</div>
+      <div class="foot"><span>Shift managers ${s.shift.length}/${s.target} · team ${s.tm.length}/${s.T.team != null ? s.T.team : "–"}</span><span>${gapCell(s.variance, varianceTip(s))}</span></div>
+      ${s.counts.R + s.counts.R1 || s.counts.AR || IDEAL.data[s.num] ? `<div class="foot"><span>${s.counts.R + s.counts.R1 ? `${s.counts.R + s.counts.R1} ready` : ""}${s.counts.AR ? ` · <span class="c-bad">${s.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[s.num] ? idealCell(IDEAL.data[s.num]) : ""}</span></div>` : ""}</div>`;
+  }
+  function orgChart(M, who, sel) {
+    const doOf = s => s.doName || NODO;
+    const dos = [...new Set(M.stores.map(doOf))].sort((a, b) => (a === NODO) - (b === NODO) || a.localeCompare(b));
+    const fDm = state.bdm, fDo = fDm ? doOf(M.stores.find(s => s.dm === fDm) || {}) : (who === "all" ? state.bdo : dos[0]);
+    const anc = [], ancPill = (k, l, n, attr) => `<div class="anc" tabindex="0" role="button" ${attr}><span class="kind ${k}">${l}</span>${esc(n)}</div>`;
+    let focus, kids;
+    if (fDm) {
+      const list = M.stores.filter(s => s.dm === fDm);
+      if (who === "all") anc.push(ancPill("vp", "All", "All Directors", 'data-orgtop'));
+      if (who === "all" || who === "do") anc.push(ancPill("do", "DO", fDo, `data-dopick="${esc(fDo)}"`));
+      focus = { kind: "dm", label: "DM", name: fDm, sub: `${list.length} store${list.length === 1 ? "" : "s"}`, a: benchAgg(list) };
+      kids = list.map(s => storeLeaf(s, sel && sel.num === s.num)).join("");
+    } else if (fDo) {
+      const list = M.stores.filter(s => doOf(s) === fDo), dms = [...new Set(list.map(s => s.dm))];
+      if (who === "all") anc.push(ancPill("vp", "All", "All Directors", 'data-orgtop'));
+      focus = { kind: "do", label: "DO", name: fDo, sub: `${dms.length} District Manager${dms.length === 1 ? "" : "s"} · ${list.length} stores`, a: benchAgg(list) };
+      kids = dms.map(d => ({ d, L: list.filter(s => s.dm === d) })).sort((x, y) => { const a = benchAgg(x.L), b = benchAgg(y.L); return (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || x.d.localeCompare(y.d); })
+        .map(({ d, L }) => orgLeaf("dm", "DM", d, `${L.length} store${L.length === 1 ? "" : "s"}`, benchAgg(L), `data-dmpick="${esc(d)}"`)).join("");
+    } else {
+      focus = { kind: "vp", label: "All", name: "All Directors", sub: `${dos.length} Directors of Operations · ${M.stores.length} stores`, a: benchAgg(M.stores) };
+      kids = dos.map(d => { const L = M.stores.filter(s => doOf(s) === d), n = new Set(L.map(s => s.dm)).size; return orgLeaf("do", "DO", d, `${n} District Manager${n === 1 ? "" : "s"} · ${L.length} stores`, benchAgg(L), `data-dopick="${esc(d)}"`); }).join("");
+    }
+    const f = focus;
+    return `<div class="chart stf-org">${anc.length ? `<div class="ancestors">${anc.join('<div class="anc-link"></div>')}</div>` : ""}
+      <div class="focus"><div class="fh"><span class="kind ${f.kind}">${f.label}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${f.sub}</div></div></div>
+        <div class="fm"><div class="stf-pills">${aggPills(f.a)}</div><span class="sub">Shift managers ${f.a.shift}/${f.a.target}${f.a.ideal ? " · " + idealCell(f.a.ideal) : ""}</span></div></div>
+      <div class="stem"></div><div class="roots-wrap"><div class="roots">${kids || '<div class="empty">Nothing here.</div>'}</div></div>
+      ${sel && fDm ? `<div class="stf-sheetdrop">${benchSheet(sel, M)}</div>` : ""}</div>`;
+  }
+
   function dmSummary(M) {
     const by = {};
     M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
@@ -1029,13 +1091,14 @@
     loadIdeal(M.stores.map(s => s.num));
     // A GM lands right on their own store's bench sheet.
     const S = G.session(), me = S ? (S.refId || S.email || S.role || "") : "";
-    if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
+    if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; state.bdo = ""; if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const solo = who === "gm" && M.stores.length === 1 && !!sel;
-    const summary = who === "do" || who === "all" ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
+    const org = !solo && M.stores.length > 1;   // everyone but a one-store GM gets the tile chart
+    const summary = !org && (who === "do" || who === "all") ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
     el.innerHTML = `
       ${solo ? "" : `<div class="stf-cards">
         ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
@@ -1052,12 +1115,17 @@
         <span class="grow"></span>
         <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
-      ${sel ? benchSheet(sel, M) : ""}
-      ${(() => {   // a stat-card filter or search puts the matching stores first, above the District Manager table
+      ${org ? (state.bq || state.bf ? `<div class="stf-panel">${benchRollup(M)}</div>` : "") + (sel && sel.dm !== state.bdm ? benchSheet(sel, M) : "") + orgChart(M, who, sel) : ""}
+      ${org ? "" : sel ? benchSheet(sel, M) : ""}
+      ${org ? "" : (() => {   // a stat-card filter or search puts the matching stores first, above the District Manager table
         const list = solo || (summary && (state.bdm || !(state.bq || state.bf))) ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`;
         return summary && !state.bdm && (state.bq || state.bf) ? list + summary : summary + list;
       })()}`;
     el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
+    el.querySelectorAll("[data-dopick]").forEach(t => t.addEventListener("click", () => { state.bdo = t.dataset.dopick; state.bdm = ""; state.bsel = ""; rerenderLast(); }));
+    el.querySelectorAll("[data-orgtop]").forEach(t => t.addEventListener("click", () => { state.bdo = ""; state.bdm = ""; state.bsel = ""; rerenderLast(); }));
+    el.querySelectorAll(".stf-leaf[data-bnum]").forEach(t => t.addEventListener("click", () => { state.bsel = state.bsel === t.dataset.bnum ? "" : t.dataset.bnum; state.bpick = ""; rerenderLast(); if (state.bsel) setTimeout(() => { const d = el.querySelector(".stf-sheetdrop"); if (d) d.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
+    el.querySelectorAll(".stf-org [role=button]").forEach(t => t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.click(); } }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
@@ -1096,7 +1164,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", copen: new Set(), bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
