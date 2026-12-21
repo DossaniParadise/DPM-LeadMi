@@ -349,6 +349,12 @@
   .stf .stf-tile .sub{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:2px;font-size:.74rem;color:var(--muted,#64748b)}
   .stf .stf-tile .mt{margin-top:4px;font-size:.74rem;color:var(--ink-2,#334155);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stf .stf-tile.c-R,.stf .stf-tile.c-R1{border-left-color:var(--ok,#15803d)}.stf .stf-tile.c-R2{border-left-color:var(--info,#1d4ed8)}.stf .stf-tile.c-MIT{border-left-color:#7c3aed}.stf .stf-tile.c-AR{border-left-color:var(--bad,#b91c1c)}
+  .stf .stf-tile.hp-copy{background:#fef9c3;border-color:#facc15;border-left-color:#eab308}
+  .stf .stf-tile.hp-copy:hover,.stf .stf-tile.hp-copy:focus-visible{border-color:#ca8a04}
+  .stf .stf-bk.hipo>header{background:#fef9c3}
+  .stf .pill.stf-hp{background:#fef08a;color:#854d0e}
+  .stf .stf-hp-chk{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;background:#fef9c3;font-size:.78rem;font-weight:700;color:#854d0e}
+  .stf .stf-hp-chk input{width:auto}
   .stf .stf-tile.held{transform:scale(1.04);box-shadow:var(--shadow-md)}
   .stf .stf-tile.ghosted{opacity:.3}
   .stf-tile.lift{position:fixed;z-index:9999;pointer-events:none;margin:0;box-shadow:0 10px 26px rgba(20,16,74,.25);transform:rotate(-2deg);cursor:grabbing}
@@ -504,7 +510,7 @@
   }
   // Variance to fill = hourly people on the plan (shift managers + team members) minus their targets, like the store bench plan sheets
   function varianceTip(s) {
-    const sg = n => (n > 0 ? "+" : "") + n, team = s.hipo.length + s.tm.length;
+    const sg = n => (n > 0 ? "+" : "") + n, team = s.tm.length;
     return `Shift managers ${s.shift.length} of ${s.T.src.shift === "set" ? "" : "~"}${s.target} (${sg(s.varShift)}) + team members ${team} of ${s.T.src.team === "set" ? "" : "~"}${s.T.team} (${sg(s.varTeam)}) = ${sg(s.variance)}. Negative means people to hire or promote.`;
   }
   function liveReady(fnum) {
@@ -623,31 +629,35 @@
       pool.forEach(p => {
         const d = BENCH.docs[p.eid] || {};
         if (MGR_ROLES[p.role]) { p.title = "Shift Manager"; if (MGR_ROLES[p.role] === "sal") p.salaried = true; shift.push(p); }
-        else if (isHipo(d)) { p.title = "Team Member"; hipo.push(p); }
         else { p.title = "Team Member"; tm.push(p); }
       });
       const byName = (a, b) => a.name.localeCompare(b.name);
-      shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); hipo.sort(byName); tm.sort(byName);
+      shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); tm.sort(byName);
       // Spots someone dragged a person into on the bench sheet ("slot", "slotOrder") win over the FindMi / roster placement.
-      const secs = { gm, agm, shift, hipo, tm }, placed = { gm: [], agm: [], shift: [], hipo: [], tm: [] };
+      // Everyone has one position box; High Potential is a flag that also lists them in the HiPo box (older "hipo" slots count as Team Members).
+      const secs = { gm, agm, shift, tm }, placed = { gm: [], agm: [], shift: [], tm: [] };
       Object.entries(secs).forEach(([k, list]) => list.forEach(p => {
-        const sl = (BENCH.docs[p.eid] || {}).slot, to = placed[sl] ? sl : k;
+        const sl = (BENCH.docs[p.eid] || {}).slot, to = placed[sl] ? sl : sl === "hipo" ? "tm" : k;
         if (to !== k) { p.moved = k; p.title = SLOT_TITLE[to]; }
         placed[to].push(p);
       }));
       const ord = p => { const o = (BENCH.docs[p.eid] || {}).slotOrder; return typeof o === "number" ? o : Infinity; };
       Object.values(placed).forEach(list => list.sort((a, b) => ord(a) === ord(b) ? 0 : ord(a) - ord(b)));
-      gm.length = agm.length = shift.length = hipo.length = tm.length = 0;
-      gm.push(...placed.gm); agm.push(...placed.agm); shift.push(...placed.shift); hipo.push(...placed.hipo); tm.push(...placed.tm);
-      const all = [...gm, ...agm, ...shift, ...hipo, ...tm];
+      gm.length = agm.length = shift.length = tm.length = 0;
+      gm.push(...placed.gm); agm.push(...placed.agm); shift.push(...placed.shift); tm.push(...placed.tm);
+      const all = [...gm, ...agm, ...shift, ...tm];
       all.forEach(p => { p.doc = BENCH.docs[p.eid] || {}; });
+      // Managers count as high potential only when someone flags them; team members also by the older section / code rule.
+      const hord = p => typeof p.doc.hipoOrder === "number" ? p.doc.hipoOrder : Infinity;
+      all.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc))).forEach(p => hipo.push(p));
+      hipo.sort((a, b) => hord(a) - hord(b) || 0);
       const T = storeTargets(num, LM), target = T.shift;
       const counts = {}; CODES.forEach(c => counts[c] = 0);
       all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
-      const candidates = [...shift, ...hipo, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
+      const candidates = [...shift, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
-      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: hipo.length + tm.length - T.team, variance: shift.length + hipo.length + tm.length - target - T.team, counts, candidates, people: all });
+      stores.push({ num, name, dm, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: tm.length - T.team, variance: shift.length + tm.length - target - T.team, counts, candidates, people: all });
     });
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name));
     return { stores, trackFrom, hasPeople: Object.keys(byStore).length > 0 };
@@ -677,14 +687,14 @@
       if (s.dm !== last) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
         const v = sum(g, x => x.variance);
-        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} · team ${sum(g, x => x.hipo.length + x.tm.length)}/${sum(g, x => x.T.team)} · variance ${v > 0 ? "+" : ""}${v} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} · team ${sum(g, x => x.tm.length)}/${sum(g, x => x.T.team)} · variance ${v > 0 ? "+" : ""}${v} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
       }
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
         <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
         <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
         <td class="n">${pips(s.shift.length, s.target)}<b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
         <td class="n"><b tabindex="0" data-tip="${esc(varianceTip(s))}" style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></td>
-        <td class="n"><b>${s.hipo.length + s.tm.length}</b>${tgt(s.T, "team")}</td>
+        <td class="n"><b>${s.tm.length}</b>${tgt(s.T, "team")}</td>
         ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
         <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
     });
@@ -697,34 +707,36 @@
     const mgrNames = [...s.gm, ...s.agm, ...s.shift].map(p => p.name);
     const listId = "stf-mentors-" + s.num;
     const tenure = p => { const h = p.doc.hired || p.firstSeen || "", mo = monthsSince(h); return mo == null ? "" : (p.doc.hired ? "" : "~") + mo.toFixed(0) + " mo"; };
+    const hipoSet = new Set(s.hipo);
     const tile = (p, sec) => {
-      const d = p.doc, sub = [tenure(p), money(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
-      const tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}">
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), money(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
+      const tags = [p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
     // One box per spot. Open seats (dashed) show how many people the box is short of its target.
-    const team = s.hipo.length + s.tm.length;
+    const team = s.tm.length;
     const bucket = (k, title, list, have, tk, note) => {
       const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
       const v = target == null ? null : have - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">${v} to fill</span>` : v > 0 ? `<span class="stf-badge over">+${v} over</span>` : `<span class="stf-badge ok">On target</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
-      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? "Drag someone here" : "Nobody here yet"}</div>` : "";
+      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? "Drag someone here to flag them. They stay in their own box too." : "Drag someone here") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
         <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}</header>
         <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
-    const secOf = p => ["gm", "agm", "shift", "hipo", "tm"].find(k => s[k].includes(p));
+    function secOf(p) { return ["gm", "agm", "shift", "tm"].find(k => s[k].includes(p)); }
     const drawer = p => {
-      const d = p.doc, sec = secOf(p), box = { gm: "GM", agm: "AGM", shift: "Shift", hipo: "HiPo", tm: "Team" };
+      const d = p.doc, sec = secOf(p), box = { gm: "GM", agm: "AGM", shift: "Shift", tm: "Team" };
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
         <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), money(p.rate) && money(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
-        ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}</div>
+        ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}
+            <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
           ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
         <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
           <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || "")}">` : hireCell(p, M.trackFrom)}</div></div>
@@ -739,7 +751,7 @@
         <div class="row"><b>${have}</b><span class="stf-muted">of</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T.src[k] === "set" ? T[k] : `<span class="stf-sug">~${T[k]}</span>`}</b>`}</div>
         ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: "suggested" }) }), k))}">~${sug} suggested</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
     const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open ~${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's ~${H.need} manager hours. Salaried managers cover ~${H.sal}, so shift managers need ~${Math.max(0, H.need - H.sal)} hours at ~${H.avgShift} h each. Crew worked ~${H.crew} hours a week at ~${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
-      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.hipo.length + s.tm.length, H && H.team)}
+      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.tm.length, H && H.team)}
         ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
@@ -750,11 +762,11 @@
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
         ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
-        ${bucket("hipo", "High Potential Team Members", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team", s.hipo.length ? "incl. HiPo" : "")}
+        ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
       ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors."}</div>
+      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors."}</div>
     </div>`;
   }
 
@@ -795,7 +807,7 @@
           if (x.comments && !p.doc.comments) d.comments = x.comments;
           if (x.mentor && !p.doc.mentor) d.mentor = x.mentor;
           if (x.hired instanceof Date && !p.doc.hired) d.hired = isoDay(x.hired.getTime());
-          if (t.hipo.includes(x)) d.section = "hipo";
+          if (t.hipo.includes(x)) { d.section = "hipo"; d.hipo = true; }
           if (Object.keys(d).length) { await saveDoc(p.eid, { fmStore: s.num, name: p.name, role: p.role || "", ...d, ...stamp() }); codes++; }
         }
       }
@@ -877,16 +889,32 @@
   function nextEid(t) { const l = tilesIn(t.closest(".stf-board"), t.dataset.sec), i = l.indexOf(t); return l[i + 1] ? l[i + 1].dataset.eid : null; }
   // Keyboard: Alt + arrow moves a tile one place; past either end of a box it goes to the next box.
   function keyMove(board, sel, t, step) {
-    const mine = tilesIn(board, t.dataset.sec), i = mine.indexOf(t), bi = BOX_ORDER.indexOf(t.dataset.sec);
+    const order = t.hasAttribute("data-copy") ? ["hipo"] : BOX_ORDER.filter(k => k !== "hipo");
+    const mine = tilesIn(board, t.dataset.sec), i = mine.indexOf(t), bi = order.indexOf(t.dataset.sec);
     let drop = null;
-    if (step < 0) drop = i > 0 ? { sec: t.dataset.sec, before: mine[i - 1].dataset.eid } : bi > 0 ? { sec: BOX_ORDER[bi - 1], before: null } : null;
-    else drop = i < mine.length - 1 ? { sec: t.dataset.sec, before: mine[i + 2] ? mine[i + 2].dataset.eid : null } : bi < BOX_ORDER.length - 1 ? { sec: BOX_ORDER[bi + 1], before: (tilesIn(board, BOX_ORDER[bi + 1])[0] || {}).dataset?.eid || null } : null;
+    if (step < 0) drop = i > 0 ? { sec: t.dataset.sec, before: mine[i - 1].dataset.eid } : bi > 0 ? { sec: order[bi - 1], before: null } : null;
+    else drop = i < mine.length - 1 ? { sec: t.dataset.sec, before: mine[i + 2] ? mine[i + 2].dataset.eid : null } : bi < order.length - 1 ? { sec: order[bi + 1], before: (tilesIn(board, order[bi + 1])[0] || {}).dataset?.eid || null } : null;
     if (!drop) return;
     const eid = t.dataset.eid;
-    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-eid="${global.CSS.escape(eid)}"]`); if (g) g.focus(); });
+    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${global.CSS.escape(eid)}"]`); if (g) g.focus(); });
   }
   // Save where a tile was dropped: its box ("slot") and the order of everyone in that box ("slotOrder").
   async function placeTile(board, sel, src, drop) {
+    const eid = src.dataset.eid, copy = src.hasAttribute("data-copy"), base = r => ({ fmStore: sel.num, name: r.dataset.name, role: r.dataset.role });
+    // High Potential is a flag: dropping in adds a copy (the person stays in their position box), dragging the copy out removes it.
+    if (drop.sec === "hipo" || copy) {
+      if (drop.sec !== "hipo") { await saveDoc(eid, { ...base(src), hipo: false, hipoOrder: null, ...stamp() }); rerenderLast(); return; }
+      const list = tilesIn(board, "hipo").filter(x => x.dataset.eid !== eid);
+      let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
+      if (at < 0) at = list.length;
+      list.splice(at, 0, src);
+      const jobs = list.map((r, i) => {
+        const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
+        if (!isSrc && d.hipoOrder === i) return null;
+        return saveDoc(r.dataset.eid, Object.assign({ ...base(r), hipoOrder: i }, isSrc ? { hipo: true, ...stamp() } : {}));
+      });
+      rerenderLast(); await Promise.all(jobs); rerenderLast(); return;
+    }
     const list = tilesIn(board, drop.sec).filter(x => x !== src);
     let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
     if (at < 0) at = list.length;
@@ -896,7 +924,7 @@
       const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
       if (!isSrc && d.slotOrder === i) return;
       const data = { fmStore: sel.num, name: r.dataset.name, role: r.dataset.role, slotOrder: i };
-      if (isSrc) Object.assign(data, { slot: drop.sec }, drop.sec === "hipo" || drop.sec === "tm" ? { section: drop.sec, hipo: drop.sec === "hipo" } : {}, stamp());
+      if (isSrc) Object.assign(data, { slot: drop.sec }, stamp());
       jobs.push(saveDoc(r.dataset.eid, data));
     });
     rerenderLast();
@@ -950,9 +978,14 @@
     const dr = el.querySelector(".stf-drawer");
     if (dr) {
       dr.querySelectorAll("[data-mv]").forEach(b => b.addEventListener("click", () => {
-        const t = el.querySelector(`.stf-tile[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
+        const t = el.querySelector(`.stf-tile:not([data-copy])[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
         if (t && b.dataset.mv !== t.dataset.sec) placeTile(el.querySelector(".stf-board"), sel, t, { sec: b.dataset.mv, before: null });
       }));
+      const hpc = dr.querySelector("[data-hp]");
+      if (hpc) hpc.addEventListener("change", () => {
+        const t = el.querySelector(`.stf-tile[data-copy][data-eid="${global.CSS.escape(dr.dataset.eid)}"]`) || el.querySelector(`.stf-tile:not([data-copy])[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
+        if (t) placeTile(el.querySelector(".stf-board"), sel, t, hpc.checked ? { sec: "hipo", before: null } : { sec: "tm", before: null }).then(() => renderNow());
+      });
       dr.addEventListener("keydown", e => { if (e.key === "Escape") { state.bpick = ""; renderNow(); } });
     }
     on("bpclose", "click", () => { state.bpick = ""; rerenderLast(); });
