@@ -325,7 +325,7 @@
 
   /* ---------- browser: render ---------- */
   const css = `
-  .home { max-width: 1180px; margin: 0 auto; }
+  .home { width: 100%; }
   .home .hhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
   .home .hhead h2 { font-family: var(--font-display); color: var(--navy); font-size: 1.15rem; letter-spacing: .04em; }
   .home .hhead .hsub { color: var(--muted); font-size: .8rem; }
