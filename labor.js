@@ -448,6 +448,9 @@
     const missing = [];
     if (punchTo < need) missing.push("TimePunches.csv");
     if (payTo < need) missing.push("Payroll.csv");
+    // BK Labor Variance report (Settings → Sales history): it also keeps sales history current
+    const SI = window.LeadMiSalesIndex, varTo = SI && SI.variance ? SI.variance.to || "" : null;
+    if (varTo != null && varTo < need) missing.push("Labor Variance report");
     return missing.length ? { missing, week: ymd(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 6)) + "|" + ymd(sun), punchTo } : null;
   }
   function weeklyPrompt() {
@@ -459,7 +462,7 @@
     const [a, b] = due.week.split("|"), fmt = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
     let el = old; if (!el) { el = document.createElement("div"); el.id = "weeklyBanner"; const anchor = document.getElementById("simBanner") || document.querySelector("header"); anchor.after(el); }
     el.innerHTML = `<span class="tag">WEEKLY UPLOAD</span><span>Upload last week's labor files (${fmt(a)} – ${fmt(b)}): <b>${due.missing.join(" and ")}</b>${due.punchTo ? ` · punches currently end ${fmt(due.punchTo)}` : ""}</span>
-      <button class="btn xs primary" onclick="setTab('labor');openLaborImport()">⬆ Upload now</button><button class="btn xs" onclick="localStorage.setItem('${key}','1');document.getElementById('weeklyBanner').remove()">Later today</button>`;
+      ${due.missing.some(m => m !== "Labor Variance report") ? `<button class="btn xs primary" onclick="setTab('labor');openLaborImport()">⬆ Punches &amp; payroll</button>` : ""}${due.missing.includes("Labor Variance report") ? `<button class="btn xs primary" onclick="openSalesImport()">⬆ Labor Variance</button>` : ""}<button class="btn xs" onclick="localStorage.setItem('${key}','1');document.getElementById('weeklyBanner').remove()">Later today</button>`;
   }
   window.labWeeklyPrompt = weeklyPrompt;
   function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); }   // each tab re-renders itself if it's the one showing
