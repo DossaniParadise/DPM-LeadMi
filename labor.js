@@ -709,6 +709,12 @@
     return { act, hit, sugg, miss };
   }
   // the import window goes full screen when there are name matches to review, so as many as possible fit in one screenshot
+  // [[DM name, items sorted by store then name], …] sorted by DM
+  function groupByDm(items, storeOf) {
+    const g = new Map();
+    items.forEach(x => { const d = storeInfo(storeOf(x)).dmName || "No District Manager"; if (!g.has(d)) g.set(d, []); g.get(d).push(x); });
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, xs]) => [d, xs.sort((a, b) => String(storeInfo(storeOf(a)).name).localeCompare(storeInfo(storeOf(b)).name) || (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name))]);
+  }
   function hrWide() { const m = document.querySelector("#labImpModal .modal"); if (m) m.classList.toggle("full", !!document.querySelector("#labImpList .hr-link")); }
   function hrPreview(HR) {
     const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
@@ -716,9 +722,9 @@
     const hrName = r => cleanName(r.f + " " + r.l);
     return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes (admins only). Hourly pay rates are not saved; those come from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
       <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
-      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath.</summary>
-        <div class="hrgrid" style="margin-top:6px;">${sg.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
-          <b>${esc(x.p.name)}</b><span class="muted">↔</span><b>${esc(hrName(x.row))}</b><span>${esc(storeInfo(x.p.store).name)}</span><span class="why">${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></label>`).join("")}</div>
+      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person. Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath.</summary>
+        <div class="hrdm" style="margin-top:6px;">${groupByDm(sg, x => x.p.store).map(([d, xs]) => `<section><h4>${esc(d)} <span>${xs.length} ${xs.length === 1 ? "person" : "people"} · ${new Set(xs.map(x => x.p.store)).size} ${new Set(xs.map(x => x.p.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid one">${xs.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
+          <b>${esc(x.p.name)}</b><span class="muted">↔</span><b>${esc(hrName(x.row))}</b><span>${esc(storeInfo(x.p.store).name)}</span><span class="why">${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></label>`).join("")}</div></section>`).join("")}</div>
         <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
       ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
