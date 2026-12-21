@@ -425,15 +425,15 @@
       h += `<div class="imp-file"><span class="k">Payroll</span><span>${esc(R.name)} · ${nf0.format(R.rows.length)} employees · ${h1(R.rows.reduce((a, x) => a + x.total, 0))} hrs · pay period <input type="date" id="labPayFrom" value="${plan.payFrom}"> – <input type="date" id="labPayTo" value="${plan.payTo}"></span></div>`;
     }
     if (P) {
-      const nm = x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span>`;
+      const nm = x => `<b>${esc(x.name)}</b> · ${esc(storeInfo(x.store).name)}`;
       const list = (title, arr, fmt) => arr.length ? `<details style="margin-top:6px;"><summary><b>${arr.length}</b> ${title}</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${arr.slice().sort((a, b) => String(a.name).localeCompare(b.name)).map(fmt).join("<br>")}</div></details>` : `<div style="margin-top:6px;" class="muted">0 ${title}</div>`;
       h += `<div class="sect">Roster changes</div>`;
       if (plan.baseline) h += `<div class="muted" style="font-size:.78rem;">First load: ${nf0.format(Object.keys(plan.seen).length)} people become the starting roster. From the next import on, new hires, people who stopped punching and transfers are tracked.</div>`;
       else {
         h += list("new hires (first time in the punch data)", plan.hires, x => `${nm(x)} · first punch ${dayLabel(x.first, true)}`);
         h += list("rehires (back after being inactive)", plan.rehires, x => `${nm(x)} · back ${dayLabel(x.first, true)}`);
-        h += list("transfers (home store changed)", plan.transfers, x => `${esc(x.name)} · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
-        h += list(`left (no punches in the ${LEAVE_DAYS} days before ${dayLabel(to, true)})`, plan.terms, x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span> · last punch ${dayLabel(x.lastSeen, true)}`);
+        h += list("transfers (home store changed)", plan.transfers, x => `<b>${esc(x.name)}</b> · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
+        h += list(`left (no punches in the ${LEAVE_DAYS} days before ${dayLabel(to, true)})`, plan.terms, x => `${nm(x)} · last punch ${dayLabel(x.lastSeen, true)}`);
         if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history. Hires and departures aren't recalculated.</div>`;
       }
     }
