@@ -92,7 +92,8 @@
         const v = c => { const cell = ps[XLSX.utils.encode_cell({ r, c })]; return cell ? cell.v : null; };
         const name = String(v(1) ?? "").trim();
         if (!name || /^name$/i.test(name) || /^john doe$/i.test(name)) continue;   // header and the template's sample row
-        const d = x => x instanceof Date ? isoDay(x.getTime()) : typeof x === "number" ? isoDay(Math.round((x - 25569) * 864e5) + new Date().getTimezoneOffset() * 6e4) : String(x || "");
+        // Excel serial dates count days in UTC; read them as UTC so a winter date imported in summer (or the reverse) doesn't land a day early.
+        const d = x => x instanceof Date ? isoDay(x.getTime()) : typeof x === "number" ? new Date(Math.round((x - 25569) * 864e5)).toISOString().slice(0, 10) : String(x || "");
         promos.push({ name, location: String(v(2) ?? ""), hired: d(v(3)), prevTitle: String(v(5) ?? ""), prevRate: v(6), newTitle: String(v(7) ?? ""), newRate: v(8), effective: d(v(9)) });
       }
     }
