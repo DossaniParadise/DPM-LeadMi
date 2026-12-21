@@ -98,12 +98,18 @@
   .modal.full .mb { flex: 1 1 auto; }
   .hrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 0 18px; font-size: .74rem; }
   .hrgrid .r { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr); gap: 6px; align-items: baseline; padding: 2px 4px; border-bottom: 1px solid var(--line); line-height: 1.25; }
-  .hrgrid.mis .r { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr) 118px; }
+  .hrgrid.mis .r { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, 1fr) 112px; }
   .hrgrid .r > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hrgrid .r .why { grid-column: 2 / -1; font-size: .66rem; color: var(--muted); margin-top: -2px; }
   .hrgrid.mis .r .why { grid-column: 1 / -1; }
   .hrgrid .h { font-weight: 800; color: var(--navy); font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--line); }
   .hrgrid .pill { font-size: .6rem; padding: 0 6px; }
+  .hrgrid.one { grid-template-columns: 1fr; }
+  .hrdm { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 12px 18px; align-items: start; }
+  .hrdm section { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 4px; background: var(--surface); }
+  .hrdm h4 { font-family: var(--font-display); color: var(--navy); font-size: .82rem; letter-spacing: .03em; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 2px solid var(--navy); }
+  .hrdm h4 span { font-family: inherit; font-weight: 500; color: var(--muted); font-size: .7rem; letter-spacing: 0; margin-left: 6px; }
+  @media (max-width: 700px) { .hrdm { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .hrgrid { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .lab .src-note { text-align: left; margin-left: 0; } }`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
@@ -721,23 +727,24 @@
     if (!(LM.hrRows || []).length) return null;
     const links = (LM.hrLinks || {}).links || {}, byKey = {}; LM.hrRows.forEach(r => byKey[hrKey(r)] = r);
     const { sugg, miss } = hrPlan(LM.hrRows), out = [];
-    const hrName = r => cleanName(r.f + " " + r.l), st = n => storeInfo(n).name || ("#" + n);
-    Object.entries(links).forEach(([eid, k]) => { const p = LM.people[eid], r = byKey[k]; if (p && r && p.status !== "inactive") out.push({ rti: p.name, hr: hrName(r), store: st(p.store), status: "Spelled differently (confirmed)", o: 0 }); });
-    sugg.forEach(x => out.push({ rti: x.p.name, hr: hrName(x.row), store: st(x.p.store), status: "Possible match, not confirmed yet", o: 1 }));
-    miss.forEach(p => out.push({ rti: p.name, hr: "", store: st(p.store), status: "Not found in HR report", o: 2 }));
-    return out.sort((a, b) => a.o - b.o || a.store.localeCompare(b.store) || String(a.rti).localeCompare(b.rti));
+    const hrName = r => cleanName(r.f + " " + r.l), st = n => storeInfo(n).name || ("#" + n), dm = n => storeInfo(n).dmName || "No District Manager";
+    Object.entries(links).forEach(([eid, k]) => { const p = LM.people[eid], r = byKey[k]; if (p && r && p.status !== "inactive") out.push({ rti: p.name, hr: hrName(r), store: st(p.store), dm: dm(p.store), status: "Spelled differently (confirmed)", o: 0 }); });
+    sugg.forEach(x => out.push({ rti: x.p.name, hr: hrName(x.row), store: st(x.p.store), dm: dm(x.p.store), status: "Possible match, not confirmed yet", o: 1 }));
+    miss.forEach(p => out.push({ rti: p.name, hr: "", store: st(p.store), dm: dm(p.store), status: "Not found in HR report", o: 2 }));
+    return out.sort((a, b) => a.dm.localeCompare(b.dm) || a.store.localeCompare(b.store) || a.o - b.o || String(a.rti).localeCompare(b.rti));
   }
   function openHrMismatches() {
     let m = $("hrMisModal");
     if (!m) { m = document.createElement("div"); m.className = "backdrop"; m.id = "hrMisModal"; document.body.appendChild(m); }
     const rows = hrMismatchRows();
-    const tsv = rows ? ["RTI name\tHR report name\tStore\tStatus"].concat(rows.map(r => [r.rti, r.hr, r.store, r.status].join("\t"))).join("\n") : "";
+    const tsv = rows ? ["District Manager\tStore\tRTI name\tHR report name\tStatus"].concat(rows.map(r => [r.dm, r.store, r.rti, r.hr, r.status].join("\t"))).join("\n") : "";
     const n = k => rows ? rows.filter(r => r.o === k).length : 0;
     m.innerHTML = `<div class="modal full"><div class="mh"><h3>Name mismatches for HR</h3><button class="x" onclick="closeModal('hrMisModal')">×</button></div><div class="mb">
       ${!rows ? `<p class="muted">Import the HR report first (Labor → Import).</p>` : `
-      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store · status.</p>
+      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report. Grouped by District Manager so each section can be snipped and sent. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store · status.</p>
       <div style="display:flex;gap:6px;margin-bottom:8px;"><button class="btn xs primary" id="hrMisCopy">Copy for Excel / email</button><button class="btn xs" id="hrMisCsv">⬇ Download CSV</button></div>
-      <div class="hrgrid mis">${rows.map(r => `<div class="r" title="${esc(r.rti + (r.hr ? " ↔ " + r.hr : "") + " · " + r.store + " · " + r.status)}"><b>${esc(r.rti)}</b><span class="muted">${r.hr ? "↔" : ""}</span><span>${r.hr ? `<b>${esc(r.hr)}</b>` : '<span class="muted">—</span>'}</span><span>${esc(r.store)}</span><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.o === 0 ? "Spelled differently" : r.o === 1 ? "Possible, not confirmed" : "Not in HR report")}</span></div>`).join("")}</div>`}</div></div>`;
+      <div class="hrdm">${[...new Set(rows.map(r => r.dm))].map(d => { const rs = rows.filter(r => r.dm === d);
+        return `<section><h4>${esc(d)} <span>${rs.length} ${rs.length === 1 ? "person" : "people"} · ${new Set(rs.map(r => r.store)).size} ${new Set(rs.map(r => r.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid mis one">${rs.map(r => `<div class="r" title="${esc(r.rti + (r.hr ? " ↔ " + r.hr : "") + " · " + r.store + " · " + r.status)}"><b>${esc(r.rti)}</b><span class="muted">${r.hr ? "↔" : ""}</span><span>${r.hr ? `<b>${esc(r.hr)}</b>` : '<span class="muted">—</span>'}</span><span>${esc(r.store)}</span><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.o === 0 ? "Spelled differently" : r.o === 1 ? "Possible, not confirmed" : "Not in HR report")}</span></div>`).join("")}</div></section>`; }).join("")}</div>`}</div></div>`;
     m.classList.add("active");
     if (!rows) return;
     $("hrMisCopy").onclick = () => navigator.clipboard.writeText(tsv).then(() => toast("Copied: paste into Excel or an email"), () => toast("Couldn't copy"));
