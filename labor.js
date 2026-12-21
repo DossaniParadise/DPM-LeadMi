@@ -145,7 +145,7 @@
   }
 
   /* ---------- derived ---------- */
-  let payIdx = {}, groupIdx = {};
+  let payIdx = {}, groupIdx = {}, rateMed = {};
   const scoped = () => !!(window.SESSION_SCOPED && window.SESSION_SCOPED());
   function applyScope() {   // non-admin sessions only keep their own stores' labor
     LM._all = LM._all || {};
@@ -167,6 +167,11 @@
     // rate + role: latest payroll seen for each person (labor_people), falling back to the newest payroll file
     payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
     Object.entries(LM.people || {}).forEach(([eid, p]) => { if (p.rate) payIdx[eid] = Object.assign({}, payIdx[eid] || {}, { empId: eid, rate: p.rate, role: p.payRole || (payIdx[eid] || {}).role || p.role, name: (payIdx[eid] || {}).name || p.name, store: (payIdx[eid] || {}).store || p.store, ot: 0 }); });
+    // People with no payroll rate yet (new hires since the last payroll file) get their store's median rate for their role
+    rateMed = {};
+    const bag = {}; const add = (k, v) => (bag[k] = bag[k] || []).push(v);
+    Object.values(payIdx).forEach(p => { if (p.rate > 0 && p.role !== "Mgmt Salary" && p.rate < 100) { add(p.role, p.rate); if (p.store) add(p.store + "|" + p.role, p.rate); } });
+    Object.entries(bag).forEach(([k, v]) => { v.sort((a, b) => a - b); rateMed[k] = v[Math.floor(v.length / 2)]; });
     const byEmp = {};
     LM.punches.forEach(p => (byEmp[p.empId] = byEmp[p.empId] || []).push(p));
     Object.values(byEmp).forEach(list => {   // OT estimate: hours past the weekly threshold, in punch order
@@ -217,7 +222,8 @@
       if (p.date < from || p.date > to) return;
       const s = S(p.store);
       const pay = payIdx[p.empId];
-      const role = pay ? pay.role : p.role, rate = pay ? pay.rate : 0, salaried = role === "Mgmt Salary" || !pay;
+      const role = pay ? pay.role : p.role, salaried = role === "Mgmt Salary";
+      const rate = pay ? pay.rate : salaried ? 0 : (rateMed[p.store + "|" + role] || rateMed[role] || 0);
       s.hours += p.hours; if (p.adj) s.adj++;
       const e = s.emps[p.empId] || (s.emps[p.empId] = { empId: p.empId, name: niceName(p.last, p.first) || (pay ? payName(pay.name) : ""), role, rate, hours: 0, otEst: 0, shifts: 0, adj: 0, salaried, weeks: {} });
       e.hours += p.hours; e.otEst += p.otEst || 0; e.shifts++; if (p.adj) e.adj++;
@@ -283,6 +289,9 @@
     return [...new Uint8Array(buf)].slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
   }
   const monthOf = iso => iso.slice(0, 7);
+  const LEAVE_DAYS = 14;   // someone counts as having left only after this many days with no punches, so short files don't create false departures
+  const HOME_DAYS = 14;    // home store = most hours over the last two weeks of saved + new punches
+  function addDays(iso, n) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
   function monthsBetween(from, to) { const out = []; let [y, m] = from.split("-").map(Number); const [ty, tm] = to.split("-").map(Number); while (y < ty || (y === ty && m <= tm)) { out.push(y + "-" + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return out; }
   const packP = p => ({ d: p.date, e: p.empId, f: p.first, l: p.last, r: p.role, i: p.inAt, o: p.outAt, h: p.hours, a: p.adj || "", tc: p.timecard || "" });
   const unpackP = (store, group, x) => ({ store, date: x.d, empId: x.e, first: x.f, last: x.l, role: x.r, inAt: x.i, outAt: x.o, hours: x.h, adj: x.a, timecard: x.tc, group });
@@ -364,7 +373,10 @@
       const replaced = LM.punches.filter(p => p.date >= from && p.date <= to).length;
       const seen = {};
       P.rows.forEach(p => { const s = seen[p.empId] || (seen[p.empId] = { first: p.date, last: p.date, store: p.store, role: p.role, name: niceName(p.last, p.first), hours: {} }); if (p.date < s.first) s.first = p.date; if (p.date >= s.last) { s.last = p.date; s.store = p.store; s.role = p.role; } s.hours[p.store] = (s.hours[p.store] || 0) + p.hours; });
-      Object.values(seen).forEach(s => { s.store = Object.entries(s.hours).sort((a, b) => b[1] - a[1])[0][0]; });   // home store = most hours
+      // home store = most hours over the last HOME_DAYS days (saved punches before this file + this file), so a short file doesn't flip it
+      const winFrom = addDays(to, -(HOME_DAYS - 1));
+      if (winFrom < from) { await loadMonths(monthsBetween(winFrom, from)); LM.punches.forEach(p => { const s = seen[p.empId]; if (s && p.date >= winFrom && p.date < from) s.hours[p.store] = (s.hours[p.store] || 0) + p.hours; }); }
+      Object.values(seen).forEach(s => { s.store = Object.entries(s.hours).sort((a, b) => b[1] - a[1])[0][0]; });
       const newest = !LM.available || to >= LM.available.to;
       Object.entries(seen).forEach(([eid, s]) => {
         const old = (LM.people || {})[eid];
@@ -373,8 +385,8 @@
         else if (newest && old.store !== s.store) plan.transfers.push({ eid, ...s, was: old });
       });
       if (newest && !plan.baseline) {
-        const inPay = new Set(R ? R.rows.map(r => r.empId) : []);
-        Object.values(LM.people).forEach(p => { if (p.status !== "inactive" && !seen[p._id] && !inPay.has(p._id) && p.lastSeen < from) plan.terms.push(p); });
+        const inPay = new Set(R ? R.rows.map(r => r.empId) : []), leaveBefore = addDays(to, -LEAVE_DAYS); plan.leaveBefore = leaveBefore;
+        Object.values(LM.people).forEach(p => { if (p.status !== "inactive" && !seen[p._id] && !inPay.has(p._id) && p.lastSeen < leaveBefore) plan.terms.push(p); });
       }
       plan.seen = seen; plan.replaced = replaced; plan.newest = newest;
       h += `<div class="imp-file"><span class="k">Time punches</span><span>${esc(P.name)} · ${nf0.format(P.rows.length)} punches · ${new Set(P.rows.map(x => x.store)).size} stores · <b>${dayLabel(from, true)} – ${dayLabel(to, true)}</b>${replaced ? ` · replaces ${nf0.format(replaced)} punches already saved for these dates` : ""}</span></div>`;
@@ -393,7 +405,7 @@
         h += list("new hires (first time in the punch data)", plan.hires, x => `${nm(x)} · first punch ${dayLabel(x.first, true)}`);
         h += list("rehires (back after being inactive)", plan.rehires, x => `${nm(x)} · back ${dayLabel(x.first, true)}`);
         h += list("transfers (home store changed)", plan.transfers, x => `${esc(x.name)} · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
-        h += list(`left (no punches since before ${dayLabel(from, true)}, not on this payroll)`, plan.terms, x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span> · last punch ${dayLabel(x.lastSeen, true)}`);
+        h += list(`left (no punches in the ${LEAVE_DAYS} days before ${dayLabel(to, true)})`, plan.terms, x => `${esc(x.name)} <span class="muted">${esc(storeInfo(x.store).name)}</span> · last punch ${dayLabel(x.lastSeen, true)}`);
         if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history. Hires and departures aren't recalculated.</div>`;
       }
     }
@@ -499,7 +511,7 @@
     const q = ui.q.toLowerCase();
     const shown = all.filter(s => (!ui.dm || (s.info.dmId || s.info.dmName) === ui.dm) && (!q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q)));
     $("labNote").innerHTML = usePayrollOT()
-      ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. Salaried hours aren't costed.", "How it's calculated")
+      ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. People with no payroll rate yet use their store's typical rate for their role. Salaried hours aren't costed.", "How it's calculated")
       : tipHtml(`This date range doesn't match a payroll period, so overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week. Salaried hours aren't costed.`, "Overtime estimated");
     const T = { hours: 0, hourly: 0, ot: 0, cost: 0, unc: 0, hc: 0, roles: {}, days: {} };
     shown.forEach(s => {
