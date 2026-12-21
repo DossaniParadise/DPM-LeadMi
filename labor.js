@@ -388,18 +388,28 @@
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
     afterData(true);
   }
-  // Imports before the check-with-GM change marked people "left" after 2 weeks with no punches. Turn those into "check with GM".
+  // One-time repairs, run when an admin loads (each is a no-op once fixed):
+  //  - imports before the check-with-GM change marked people "left" after 2 weeks with no punches: they become "check with GM"
+  //  - an older punch file imported before history-only imports existed added false hires/rehires and reactivated past staff
   async function migrateOldTerms() {
     if (!(typeof isAdmin === "function" && isAdmin()) || !fsReady()) return;
-    const fix = Object.entries(LM.people || {}).filter(([, p]) => p.status === "inactive" && (p.events || []).length && (() => { const e = p.events[p.events.length - 1]; return e.t === "term" && !e.auto && !e.by; })());
-    if (!fix.length) return;
-    const now = Date.now(), b = FS.writeBatch(FS.db);
-    fix.slice(0, 400).forEach(([eid, p]) => {
-      const ev = p.events.slice(), e = ev[ev.length - 1]; ev[ev.length - 1] = Object.assign({}, e, { t: "check" });
-      Object.assign(p, { status: "check", checkSince: e.d, events: ev, updatedAt: now });
-      b.set(FS.doc(FS.db, "labor_people", eid), { status: "check", checkSince: e.d, events: ev, updatedAt: now }, { merge: true });
+    const base = (LM.imports || []).filter(i => i.baseline).reduce((m, i) => !m || i.from < m ? i.from : m, "");
+    const now = Date.now(), fixes = [];
+    Object.entries(LM.people || {}).forEach(([eid, p]) => {
+      let ev = (p.events || []).slice(), status = p.status, changed = false;
+      if (base) { const keep = ev.filter(e => !((e.t === "hire" || e.t === "rehire") && e.d < base)); if (keep.length !== ev.length) { ev = keep; changed = true; } }
+      const last = ev[ev.length - 1];
+      if (last && last.t === "term" && !last.auto && !last.by && status !== "check") { ev[ev.length - 1] = Object.assign({}, last, { t: "check" }); status = "check"; changed = true; }
+      else if (base && (!status || status === "active") && p.lastSeen && p.lastSeen < base && !(last && last.t === "leave")) { status = "inactive"; changed = true; }   // only seen in older history: past staff
+      if (!changed) return;
+      const upd = { status, events: ev, updatedAt: now }; if (status === "check" && p.status !== "check") upd.checkSince = (last && last.d) || p.lastSeen || "";
+      Object.assign(p, upd); fixes.push([eid, upd]);
     });
-    try { await b.commit(); } catch (e) { console.warn("migrate terms", e); }
+    for (let i = 0; i < fixes.length; i += 400) {
+      const b = FS.writeBatch(FS.db); fixes.slice(i, i + 400).forEach(([eid, upd]) => b.set(FS.doc(FS.db, "labor_people", eid), upd, { merge: true }));
+      try { await b.commit(); } catch (e) { console.warn("repair people", e); return; }
+    }
+    if (fixes.length) console.info("LeadMi: repaired " + fixes.length + " roster entries");
   }
   function afterData(resetRange) {
     rebuildIndexes(); invalidate();
