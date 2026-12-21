@@ -27,7 +27,7 @@
   function roleKey(v) { v = String(v || "").trim(); if (ROLE[v]) return v; if (/salar/i.test(v)) return "Mgmt Salary"; if (/hr|hourly/i.test(v) && /mg|man/i.test(v)) return "Mgmt Hrly"; if (/manager/i.test(v)) return "Manager"; return "Crew"; }
 
   const LM = window.LM = window.LM || { payroll: [], punches: [], range: null, findmi: null, stores: {}, importedAt: null, files: {} };
-  const ui = { from: "", to: "", dm: "", q: "", sort: "dm", dir: 1, sel: null };
+  const ui = { from: "", to: "", dm: "", q: "", sort: "dm", dir: 1, sel: null, open: new Set() };   // open = District Manager groups expanded in the store table
   let cache = null;   // compute() result for the current filters (without DM/search filters)
 
   /* ---------- styles (scoped under .lab) ---------- */
@@ -74,6 +74,8 @@
   .lab table.t tr.st:hover td { background: var(--tint); }
   .lab table.t tr.st.sel td { background: var(--tint-2); }
   .lab table.t tr.grp td { background: var(--surface-2); font-weight: 800; color: var(--navy); border-top: 2px solid var(--line-2); }
+  .lab table.t tr.grp.tog { cursor: pointer; } .lab table.t tr.grp.tog:hover td { filter: brightness(.97); }
+  .lab table.t tr.grp .car { display: inline-block; width: 14px; color: var(--muted); }
   .lab table.t tr.grp td .sub { font-weight: 600; color: var(--muted); font-size: .72rem; }
   .lab table.t tr.tot td { font-weight: 800; border-top: 2px solid var(--navy); }
   .lab .sname { font-weight: 700; } .lab .snum { font-size: .7rem; color: var(--muted); margin-left: 4px; }
@@ -314,8 +316,14 @@
     Object.values(stores).forEach(s => { if (s.info.node) byNode[s.info.node.id] = s; });
     return { list: Object.values(stores).filter(s => s.hc > 0), byNode };
   }
-  function getCache() { if (!cache) cache = LM.punches.length ? compute() : { list: [], byNode: {} }; return cache; }
-  function invalidate() { cache = null; }
+  // results are kept per date range, so going back to a period you've already seen is instant
+  let cacheByRange = {};
+  function getCache() {
+    const k = ui.from + "_" + ui.to;
+    if (!cacheByRange[k]) { cacheByRange[k] = LM.punches.length ? compute() : { list: [], byNode: {} }; const ks = Object.keys(cacheByRange); if (ks.length > 12) delete cacheByRange[ks[0]]; }
+    return cache = cacheByRange[k];
+  }
+  function invalidate() { cache = null; cacheByRange = {}; }
 
   /* Labor summary for a hierarchy node (store, DM, DO, VP) — used on the People tree cards */
   function storesUnder(n) {
@@ -454,8 +462,8 @@
       <button class="btn xs primary" onclick="setTab('labor');openLaborImport()">⬆ Upload now</button><button class="btn xs" onclick="localStorage.setItem('${key}','1');document.getElementById('weeklyBanner').remove()">Later today</button>`;
   }
   window.labWeeklyPrompt = weeklyPrompt;
-  function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); if (typeof window.render === "function") try { window.render(); } catch (e) {} }
-  async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); } }
+  function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); }   // each tab re-renders itself if it's the one showing
+  async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); invalidate(); } }
 
   /* ---------- import: preview the change, then apply (like FindMi's batch import) ---------- */
   let pending = {}, plan = null;
@@ -709,7 +717,7 @@
       log("ok", "Import finished");
       toast(P ? `Imported ${dayLabel(plan.from, true)} – ${dayLabel(plan.to, true)}` : R ? "Payroll imported" : "HR report imported: start dates and salaries");
       $("labImpModal").classList.remove("active");
-      loadedMonths = new Set(); dayDocs = {};
+      loadedMonths = new Set(); dayDocs = {}; if (FSync.refresh) FSync.refresh("labor_days");
       await loadData();
     } catch (e) {
       console.warn("import", e);
@@ -812,7 +820,8 @@
     h += `<div class="layout2 ${sel ? "has-detail" : ""}"><div style="min-width:0;">`;
     h += `<div class="card"><h2>Hours by day <span class="r">${legendHTML()}</span></h2>${dayChart(T.days, "labChartAll")}</div>`;
     h += changesCard(shown);
-    h += `<div class="card"><h2>Stores by District Manager${tipHtml("Click a store to see its people and day-by-day hours.")}</h2>${storeTable(shown, sel)}</div>`;
+    const nDm = new Set(shown.map(s => s.info.dmId || s.info.dmName)).size, canFold = ui.sort === "dm" && !ui.dm && !ui.q && nDm > 1;
+    h += `<div class="card"><h2>Stores by District Manager${tipHtml("Click a District Manager to show their stores, then a store to see its people and day-by-day hours.")}${canFold ? `<span class="r"><button class="btn xs" data-fold="${ui.open.size >= nDm ? "none" : "all"}">${ui.open.size >= nDm ? "Collapse all" : "Expand all"}</button></span>` : ""}</h2>${storeTable(shown, sel)}</div>`;
     h += `</div>${sel ? detailHTML(sel) : ""}</div>`;
     body.innerHTML = h;
     wireChart("labChartAll", T.days);
@@ -874,7 +883,7 @@
     const col = COLS.find(c => c.k === ui.sort);
     const sorter = (a, b) => { if (!col) return a.info.name.localeCompare(b.info.name); const va = col.v(a), vb = col.v(b); return (typeof va === "string" ? va.localeCompare(vb) : va - vb) * ui.dir; };
     const groups = {};
-    list.forEach(s => { const k = s.info.dmId || s.info.dmName; (groups[k] = groups[k] || { name: s.info.dmName, doName: s.info.doName, known: !!s.info.dmId, stores: [] }).stores.push(s); });
+    list.forEach(s => { const k = s.info.dmId || s.info.dmName; (groups[k] = groups[k] || { key: k, name: s.info.dmName, doName: s.info.doName, known: !!s.info.dmId, stores: [] }).stores.push(s); });
     const gl = Object.values(groups).sort((a, b) => (b.known - a.known) || a.name.localeCompare(b.name));
     let h = `<div class="tbl-wrap"><table class="t"><thead><tr>${COLS.map(c => `<th class="${c.cls || ""} ${ui.sort === c.k ? "sorted" : ""}" data-sort="${c.k}">${c.k.startsWith("hc_") ? `<span class="roledot" style="background:${ROLE[c.k.slice(3)].color}"></span>` : ""}${c.l}${ui.sort === c.k ? (ui.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>`;
     const row = s => `<tr class="st ${sel === s ? "sel" : ""}" data-store="${esc(s.num)}">${COLS.map(c => c.k === "name" ? `<td class="l"><span class="sname">${esc(s.info.name.replace(/ · #\d+$/, ""))}</span><span class="snum">#${esc(s.info.node ? s.info.node.num : s.num)}</span></td>` : `<td>${c.f(c.v(s))}</td>`).join("")}</tr>`;
@@ -884,7 +893,9 @@
       const p = pct(a.ot, a.hourly);
       return `<td class="l">${label}${extra ? ` <span class="sub">${extra}</span>` : ""}</td>${ROLES.map(r => `<td>${a.roles[r.key]}</td>`).join("")}<td>${a.hc}</td><td>${nf0.format(a.hours)}</td><td>${h1(a.ot)}</td><td><span class="pill ${otClass(p)}">${nf1.format(p)}%</span></td><td>${usd0.format(a.cost)}</td><td>${usd2.format(a.hourly ? a.hcost / a.hourly : 0)}</td><td>${h1(a.hc ? a.hours / a.hc : 0)}</td>`;
     };
-    if (ui.sort === "dm") gl.forEach(g => { h += `<tr class="grp">${sub(esc(g.name), `${g.stores.length} store${g.stores.length === 1 ? "" : "s"}${g.doName ? " · Director " + esc(g.doName) : ""}`, g.stores)}</tr>`; g.stores.sort(sorter).forEach(s => h += row(s)); });
+    const allOpen = !!(ui.dm || ui.q) || gl.length <= 1;
+    const isOpen = g => allOpen || ui.open.has(g.key) || (sel && g.stores.includes(sel));
+    if (ui.sort === "dm") gl.forEach(g => { const o = isOpen(g); h += `<tr class="grp ${allOpen ? "" : "tog"}" ${allOpen ? "" : `data-dmk="${esc(g.key)}" tabindex="0" role="button" aria-expanded="${o}"`}>${sub((allOpen ? "" : `<span class="car">${o ? "▾" : "▸"}</span>`) + esc(g.name), `${g.stores.length} store${g.stores.length === 1 ? "" : "s"}${g.doName ? " · Director " + esc(g.doName) : ""}`, g.stores)}</tr>`; if (o) g.stores.sort(sorter).forEach(s => h += row(s)); });
     else list.slice().sort(sorter).forEach(s => h += row(s));
     if (list.length > 1) h += `<tr class="tot">${sub("All shown stores", "", list)}</tr>`;
     h += `</tbody></table></div>`;
@@ -922,7 +933,7 @@
     dz.addEventListener("dragleave", () => dz.classList.remove("over"));
     dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); takeFiles([...e.dataTransfer.files]); });
     $("labImpApply").addEventListener("click", applyImport);
-    const rerange = async () => { await ensureRange(); invalidate(); renderLabor(); fire(); };
+    const rerange = async () => { await ensureRange(); cache = null; renderLabor(); window.dispatchEvent(new CustomEvent("leadmi-data")); };
     const av = () => LM.available || LM.range || {};
     $("labFrom").addEventListener("change", e => { ui.from = e.target.value || av().from || ""; if (ui.to < ui.from) ui.to = ui.from; rerange(); });
     $("labTo").addEventListener("change", e => { ui.to = e.target.value || av().to || ""; if (ui.from > ui.to) ui.from = ui.to; rerange(); });
@@ -936,10 +947,13 @@
       const th = e.target.closest("[data-sort]");
       if (th) { const k = th.dataset.sort; if (ui.sort === k) ui.dir *= -1; else { ui.sort = k; ui.dir = (k === "name" || k === "dm") ? 1 : -1; } renderLabor(); return; }
       if (e.target.closest("[data-close-detail]")) { ui.sel = null; renderLabor(); return; }
+      const dk = e.target.closest("[data-dmk]"); if (dk) { const k = dk.dataset.dmk; ui.open.has(k) ? ui.open.delete(k) : ui.open.add(k); renderLabor(); return; }
+      const fo = e.target.closest("[data-fold]"); if (fo) { if (fo.dataset.fold === "all") getCache().list.forEach(s => ui.open.add(s.info.dmId || s.info.dmName)); else ui.open.clear(); renderLabor(); return; }
       const ps = e.target.closest("[data-pstat]"); if (ps) { setPersonStatus(ps.dataset.eid, ps.dataset.pstat); return; }
       const tr = e.target.closest("tr.st");
       if (tr) { ui.sel = ui.sel === tr.dataset.store ? null : tr.dataset.store; renderLabor(); }
     });
+    $("labBody").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-dmk]")) { e.preventDefault(); e.target.click(); } });
     loadData();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
