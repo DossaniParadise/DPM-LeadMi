@@ -6,12 +6,12 @@ It's plain static files with no build step: `index.html`, `labor.js`, `staffing.
 
 ## Sign in
 
-**Email code (once the server is set up):** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by `api/leadmi-login.js` in the **fixmi-notify** Vercel project, which hands back a Firebase custom token for `dpm-trainmi`.
+**Email code (once the server is set up):** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by [`api/leadmi-login.js`](api/leadmi-login.js), which runs on Vercel in the **dpm-leadmi** project (it deploys this repository on every push to `main`; the page itself stays on GitHub Pages) and hands back a Firebase custom token for `dpm-trainmi`. Tests: `node --test tests/leadmi-login.test.js`.
 
 One-time setup:
 1. Firebase console → **dpm-trainmi** → **Authentication** → **Get started** (no sign-in provider needs to be turned on; custom tokens just need Authentication enabled).
 2. Firebase console → **dpm-trainmi** → Project settings → **Service accounts** → **Generate new private key**. It downloads a JSON file.
-3. Vercel → **fixmi-notify** → Settings → Environment Variables → add `LEADMI_SERVICE_ACCOUNT` (Production) with the whole contents of that JSON file, then redeploy. Delete the downloaded file afterwards.
+3. Vercel → **dpm-leadmi** → Settings → Environment Variables → add `LEADMI_SERVICE_ACCOUNT` (Production) with the whole contents of that JSON file, and `POSTMARK_TOKEN` (Production) with the Postmark server API token. Then redeploy. Delete the downloaded key file afterwards.
 
 Until step 3 is done, the server says it isn't ready and LeadMi keeps the older sign-in below.
 
