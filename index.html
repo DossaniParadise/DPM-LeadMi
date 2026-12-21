@@ -690,6 +690,7 @@
     <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
     <div class="set-tabs seg" id="setTabs">
       <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
+      <button data-pane="uploads" onclick="setPane('uploads')" class="admin-only">Uploads</button>
       <button data-pane="certs" onclick="setPane('certs')">Certificates</button>
       <button data-pane="stores" onclick="setPane('stores')">Stores</button>
       <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
@@ -755,6 +756,7 @@
       </div>
       </div>
       <div class="set-pane" data-pane="sales" id="setPaneSales"></div>
+      <div class="set-pane" data-pane="uploads" id="setPaneUploads"></div>
       <div class="err" id="setErr"></div>
     </div>
     <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
@@ -2255,7 +2257,8 @@ window.setPane = function (k) {
   document.querySelectorAll("#setModal .set-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
   document.querySelectorAll("#setTabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === k));
   // Save/Cancel only matter for panes with saved fields
-  document.querySelector("#setModal .mf").style.display = k === "sales" ? "none" : "";
+  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" ? "none" : "";
+  if (k === "uploads" && window.LMUploads) LMUploads.pane();
 };
 let edDraft = null;
 function renderEditors() {
@@ -2562,7 +2565,8 @@ function startFirestore() {
 })();
 </script>
 <script src="fsync.js?v=20261221b"></script>
-<script src="labor.js?v=20261221h"></script>
+<script src="labor.js?v=20261221i"></script>
+<script src="uploads.js?v=20261221a"></script>
 <script src="staffing.js?v=20261221g" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221d"></script>
 <script src="home.js?v=20261221g"></script>
