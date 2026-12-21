@@ -1053,8 +1053,10 @@
         <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
       ${sel ? benchSheet(sel, M) : ""}
-      ${summary}
-      ${solo || (summary && (state.bdm || !(state.bq || state.bf))) ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`}`;
+      ${(() => {   // a stat-card filter or search puts the matching stores first, above the District Manager table
+        const list = solo || (summary && (state.bdm || !(state.bq || state.bf))) ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`;
+        return summary && !state.bdm && (state.bq || state.bf) ? list + summary : summary + list;
+      })()}`;
     el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
