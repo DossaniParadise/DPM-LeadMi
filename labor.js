@@ -94,6 +94,17 @@
   .imp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
   .lbr { display: flex; gap: 8px; flex-wrap: wrap; font-size: .7rem; color: var(--ink-2); margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
   .lbr b { font-variant-numeric: tabular-nums; }
+  .modal.full { max-width: none; width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: none; }
+  .modal.full .mb { flex: 1 1 auto; }
+  .hrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 0 18px; font-size: .74rem; }
+  .hrgrid .r { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr); gap: 6px; align-items: baseline; padding: 2px 4px; border-bottom: 1px solid var(--line); line-height: 1.25; }
+  .hrgrid.mis .r { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr) 118px; }
+  .hrgrid .r > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hrgrid .r .why { grid-column: 2 / -1; font-size: .66rem; color: var(--muted); margin-top: -2px; }
+  .hrgrid.mis .r .why { grid-column: 1 / -1; }
+  .hrgrid .h { font-weight: 800; color: var(--navy); font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--line); }
+  .hrgrid .pill { font-size: .6rem; padding: 0 6px; }
+  @media (max-width: 700px) { .hrgrid { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .lab .src-note { text-align: left; margin-left: 0; } }`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
@@ -520,7 +531,7 @@
   let pending = {}, plan = null;
   window.openLaborImport = function () {
     if (typeof isAdmin === "function" && !isAdmin()) { toast("Only admins can import labor files"); return; }
-    pending = {}; plan = null; IL.lines = []; logRender(); $("labImpList").innerHTML = ""; $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
+    pending = {}; plan = null; IL.lines = []; logRender(); $("labImpList").innerHTML = ""; hrWide(); $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
   };
   const serialDay = v => {   // Excel serial number or M/D/YYYY text -> YYYY-MM-DD ("00/00/0000" -> "")
     if (typeof v === "number" && v > 0) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
@@ -609,7 +620,7 @@
     let h = "";
     plan = null;
     if (!P && !R && !HR) { $("labImpList").innerHTML = ""; $("labImpApply").disabled = true; return; }
-    if (!P && !R) { plan = { hrOnly: true }; $("labImpList").innerHTML = hrPreview(HR); $("labImpApply").disabled = false; return; }
+    if (!P && !R) { plan = { hrOnly: true }; $("labImpList").innerHTML = hrPreview(HR); $("labImpApply").disabled = false; hrWide(); return; }
     if (R && !P && !(LM.imports || []).length) { $("labImpList").innerHTML = `<div class="err">Import the matching TimePunches.csv with the first payroll file.</div>`; $("labImpApply").disabled = true; return; }
     const ds = P ? P.rows.map(x => x.date).sort() : [];
     const from = P ? ds[0] : (LM.imports[0] || {}).from, to = P ? ds[ds.length - 1] : (LM.imports[0] || {}).to;
@@ -673,7 +684,7 @@
       }
     }
     if (HR) h += hrPreview(HR);
-    $("labImpList").innerHTML = h;
+    $("labImpList").innerHTML = h; hrWide();
     $("labImpApply").disabled = false;
   }
   // exact name matches, confirmed links, then fuzzy guesses for the rest (an admin ticks the right ones; unticked guesses are remembered as "not them")
@@ -691,15 +702,17 @@
     });
     return { act, hit, sugg, miss };
   }
+  // the import window goes full screen when there are name matches to review, so as many as possible fit in one screenshot
+  function hrWide() { const m = document.querySelector("#labImpModal .modal"); if (m) m.classList.toggle("full", !!document.querySelector("#labImpList .hr-link")); }
   function hrPreview(HR) {
     const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
     const sg = sugg.sort((a, b) => (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name));
     const hrName = r => cleanName(r.f + " " + r.l);
     return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes (admins only). Hourly pay rates are not saved; those come from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
       <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
-      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person.</summary>
-        <div style="max-height:260px;overflow:auto;font-size:.76rem;padding:4px 0 0 4px;">${sg.map(x => `<label style="display:flex;gap:6px;align-items:baseline;padding:2px 0;"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
-          <span><b>${esc(x.p.name)}</b> (RTI) ↔ <b>${esc(hrName(x.row))}</b> (HR report) · ${esc(storeInfo(x.p.store).name)} <span class="muted">· ${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></span></label>`).join("")}</div>
+      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath.</summary>
+        <div class="hrgrid" style="margin-top:6px;">${sg.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
+          <b>${esc(x.p.name)}</b><span class="muted">↔</span><b>${esc(hrName(x.row))}</b><span>${esc(storeInfo(x.p.store).name)}</span><span class="why">${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></label>`).join("")}</div>
         <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
       ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
@@ -720,13 +733,11 @@
     const rows = hrMismatchRows();
     const tsv = rows ? ["RTI name\tHR report name\tStore\tStatus"].concat(rows.map(r => [r.rti, r.hr, r.store, r.status].join("\t"))).join("\n") : "";
     const n = k => rows ? rows.filter(r => r.o === k).length : 0;
-    m.innerHTML = `<div class="modal" style="max-width:860px;"><div class="mh"><h3>Name mismatches for HR</h3><button class="x" onclick="closeModal('hrMisModal')">×</button></div><div class="mb">
+    m.innerHTML = `<div class="modal full"><div class="mh"><h3>Name mismatches for HR</h3><button class="x" onclick="closeModal('hrMisModal')">×</button></div><div class="mb">
       ${!rows ? `<p class="muted">Import the HR report first (Labor → Import).</p>` : `
-      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report.</p>
+      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store · status.</p>
       <div style="display:flex;gap:6px;margin-bottom:8px;"><button class="btn xs primary" id="hrMisCopy">Copy for Excel / email</button><button class="btn xs" id="hrMisCsv">⬇ Download CSV</button></div>
-      <div class="tbl-wrap" style="max-height:60vh;overflow:auto;"><table class="t"><thead><tr><th class="l">RTI name (punches)</th><th class="l">HR report name</th><th class="l">Store</th><th class="l">Status</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="l"><b>${esc(r.rti)}</b></td><td class="l">${r.hr ? esc(r.hr) : '<span class="muted">—</span>'}</td><td class="l">${esc(r.store)}</td><td class="l"><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.status)}</span></td></tr>`).join("")}
-      </tbody></table></div>`}</div></div>`;
+      <div class="hrgrid mis">${rows.map(r => `<div class="r" title="${esc(r.rti + (r.hr ? " ↔ " + r.hr : "") + " · " + r.store + " · " + r.status)}"><b>${esc(r.rti)}</b><span class="muted">${r.hr ? "↔" : ""}</span><span>${r.hr ? `<b>${esc(r.hr)}</b>` : '<span class="muted">—</span>'}</span><span>${esc(r.store)}</span><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.o === 0 ? "Spelled differently" : r.o === 1 ? "Possible, not confirmed" : "Not in HR report")}</span></div>`).join("")}</div>`}</div></div>`;
     m.classList.add("active");
     if (!rows) return;
     $("hrMisCopy").onclick = () => navigator.clipboard.writeText(tsv).then(() => toast("Copied: paste into Excel or an email"), () => toast("Couldn't copy"));
