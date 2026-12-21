@@ -418,12 +418,6 @@
   .stf .stf-fbar .lnk{background:none;border:0;color:var(--navy,#251d7f);font-weight:700;text-decoration:underline;cursor:pointer;font-size:.74rem}
   .stf .stf-list{flex:1;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px;background:var(--surface-2,#f7f8fb)}
   .stf .stf-grp{font-size:.66rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--navy,#251d7f);padding:8px 4px 2px;grid-column:1/-1}
-  .stf .stf-grp.tg{font-family:inherit;display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:6px;padding:8px 10px}
-  .stf .stf-grp.tg:hover,.stf .stf-grp.tg:focus-visible{border-color:var(--navy,#251d7f)}
-  .stf .stf-grp.tg[aria-expanded="true"]{background:var(--tint,#eef0fb)}
-  .stf .stf-grp.tg .chev{width:1em;font-size:.8rem}
-  .stf .stf-grp.tg .n{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted,#5b6070);font-size:.72rem}
-  .stf .stf-grp.tg .n b{color:var(--danger,#b42318)}
   .stf .stf-dmc{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:6px;padding:6px 9px;display:flex;flex-direction:column;gap:4px}
   .stf .stf-dmc:hover{border-color:var(--navy,#251d7f)}
   .stf .stf-dmc.on{border:2px solid var(--navy,#251d7f);background:var(--tint,#eef0fb);padding:5px 8px}
@@ -811,16 +805,7 @@
     const tags = [state.bdm && dmGroups(M).length > 1 ? `${esc(state.bdm)}'s stores` : "", state.bf ? "with " + esc(BF[state.bf].txt) : "", q ? `matching "${esc(state.bq)}"` : ""].filter(Boolean);
     let grid = "";
     if (!st.length) grid = `<div class="stf-empty" style="grid-column:1/-1">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
-    else if (showDm && !state.bdm) {
-      // Each DM's stores start folded under their name; a filter or search opens every match.
-      const fold = !state.bf && !q;
-      [...new Set(st.map(s => s.dm))].forEach(dm => {
-        const list = st.filter(s => s.dm === dm), open = !fold || state.bopen.has(dm) || !!(sel && sel.dm === dm);
-        const hire = list.filter(s => !s.gm.length || !s.agm.length || s.shift.length < s.target).length;
-        grid += fold ? `<button type="button" class="stf-grp tg" data-grptog="${esc(dm)}" aria-expanded="${open}"><span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${esc(dm)}<span class="n">${list.length} store${list.length === 1 ? "" : "s"}${hire ? ` · <b>${hire} hiring</b>` : ""}</span></button>` : `<div class="stf-grp">${esc(dm)}</div>`;
-        if (open) grid += list.map(storeTile).join("");
-      });
-    }
+    else if (showDm && !state.bdm) { let last = null; st.forEach(s => { if (s.dm !== last) { last = s.dm; grid += `<div class="stf-grp">${esc(s.dm)}</div>`; } grid += storeTile(s); }); }
     else grid = st.map(storeTile).join("");
     return `<section class="stf-col st"><header><span class="ttl">Stores</span><span class="cnt">${st.length}</span></header>
       ${tags.length ? `<div class="stf-fbar" role="status"><span>Showing ${tags.join(" · ")}</span><button type="button" class="lnk" data-clearall>Show all</button></div>` : ""}
@@ -1076,7 +1061,7 @@
     loadIdeal(M.stores.map(s => s.num));
     // A GM lands right on their own store's bench sheet.
     const S = G.session(), me = S ? (S.refId || S.email || S.role || "") : "";
-    if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; state.bopen = new Set(); if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
+    if (state.landed !== me && M.stores.length) { state.landed = me; state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = who === "gm" && M.stores.length === 1 ? M.stores[0].num : ""; }
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
@@ -1100,7 +1085,6 @@
       </div>
       ${solo ? benchSheet(sel, M) : `<div class="stf-cols">${multi && (who === "do" || who === "all") ? dmColumn(M) : ""}${storeColumn(M, sel, multi)}</div>`}`;
     el.querySelectorAll("[data-clearall]").forEach(b => b.addEventListener("click", () => { state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = ""; rerenderLast(); }));
-    el.querySelectorAll("[data-grptog]").forEach(b => b.addEventListener("click", () => { const d = b.dataset.grptog; if (state.bopen.has(d)) { state.bopen.delete(d); if (state.bsel && (M.stores.find(x => x.num === state.bsel) || {}).dm === d) state.bsel = ""; } else state.bopen.add(d); rerenderLast(); }));
     el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
     el.querySelectorAll(".stf-tilec[data-bnum]").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const L = el.querySelector(".stf-col.st .stf-list"); if (L) L.scrollTop = 0; const c = el.querySelector(".stf-cols"); if (c) c.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
@@ -1140,7 +1124,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bopen: new Set(), copen: new Set(), bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", copen: new Set(), bpick: "", pStore: "" };
 
   function pips(have, target) {
     let h = "";
