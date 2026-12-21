@@ -525,7 +525,11 @@
           else if ((old.events || []).some(e => e.t === "hire" && e.d > s.first)) plan.unhire.push({ eid, ...s });   // they were already here; not a new hire after all
           return;
         }
-        if (!old) { if (!plan.baseline) plan.hires.push({ eid, ...s }); }
+        if (!old) {
+          // a file that also reaches back before the saved data: people who first punched before then aren't new hires
+          if (!plan.baseline && LM.available && s.first < LM.available.from) plan.history.push({ eid, ...s, past: s.last < addDays(to, -LEAVE_DAYS) });
+          else if (!plan.baseline) plan.hires.push({ eid, ...s });
+        }
         else if (old.status === "inactive") plan.rehires.push({ eid, ...s, was: old });
         else if (old.store !== s.store) plan.transfers.push({ eid, ...s, was: old });
       });
@@ -557,6 +561,7 @@
         h += list("transfers (home store changed)", plan.transfers, x => `<b>${esc(x.name)}</b> · ${esc(storeInfo(x.was.store).name)} → ${esc(storeInfo(x.store).name)}`);
         h += list(`no punches in 2 weeks: check with the GM (not marked as left)`, plan.checks, x => `${nm(x)} · last punch ${dayLabel(x.lastSeen, true)}`);
         h += list(`left (still no punches ${GONE_DAYS / 7} weeks after their last one, following the GM check)`, plan.terms, x => `${nm(x)} · last punch ${dayLabel(x.lastSeen, true)}`);
+        if (plan.newest && plan.history.length) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file reaches back before the data already saved. ${plan.history.length} people first punched before then, so they aren't counted as new hires${plan.history.some(x => x.past) ? `; ${plan.history.filter(x => x.past).length} of them stopped punching more than 2 weeks before the end of the file and are saved as past staff` : ""}.</div>`;
         if (!plan.newest) h += `<div class="muted" style="font-size:.76rem;margin-top:6px;">This file is older than data already saved, so it only fills in history: no hires, departures or transfers.${plan.history.length ? ` ${plan.history.length} people only appear in this older file; they're saved as past staff, not added to today's roster.` : ""}${plan.unhire.length ? ` ${plan.unhire.length} people marked as new hires earlier already show up here, so that "new hire" is removed.` : ""}</div>`;
       }
     }
@@ -613,6 +618,7 @@
             return;
           }
           p.name = s.name;
+          if (histSet.has(eid) && plan.history.find(x => x.eid === eid).past) { if (!p.lastSeen || s.last >= p.lastSeen) { p.lastSeen = s.last; p.store = s.store; p.role = s.role; } p.status = "inactive"; return; }
           if (!p.lastSeen || s.last >= p.lastSeen) { p.lastSeen = s.last; p.store = s.store; p.role = s.role; }
           if (hireSet.has(eid)) p.events.push({ t: "hire", d: s.first, store: s.store, role: s.role });
           if (reSet.has(eid)) p.events.push({ t: "rehire", d: s.first, store: s.store, role: s.role });
