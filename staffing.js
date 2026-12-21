@@ -398,7 +398,13 @@
   .stf .stf-bar select,.stf .stf-bar input[type=date],.stf .stf-bar input[type=search]{font-size:.8rem;padding:6px 8px;border:1px solid var(--line-2,#cbd5e1);border-radius:7px;background:var(--surface,#fff);height:32px}
   .stf .stf-bar label.chk{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;color:var(--ink-2,#334155)}
   .stf .stf-scroll{max-height:62vh;overflow:auto}
-  .stf .stf-sug{color:#7c3aed;font-style:italic;font-weight:700}
+  .stf .stf-sug{color:var(--ink-2,#334155);font-weight:600}
+  .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
+  .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
+  .stf .stf-gap{font-weight:800;white-space:nowrap}
+  .stf .stf-gap.need{color:var(--bad,#b91c1c)}
+  .stf .stf-gap.ok{color:var(--ok,#15803d)}
+  .stf .stf-gap.over{color:var(--muted)}
   .stf .stf-tgs{display:flex;gap:10px;flex-wrap:wrap}
   .stf .stf-tg{border:1px solid var(--line,#dee1e8);border-radius:8px;padding:8px 10px;min-width:130px;background:var(--surface,#fff)}
   .stf .stf-tg .l{font-size:.64rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#64748b)}
@@ -492,7 +498,7 @@
   function canSetTargets() {
     return G.canEdit();   // who may edit is set per person in Settings → People & access
   }
-  // "/6" for a set target, "/~5" in the suggestion color otherwise
+  // "goal 6" under a count; hover says whether a manager set it or it is suggested from punches
   // Why a target is what it is, in plain words (shown on hover / keyboard focus)
   function whyTarget(T, k) {
     const src = T.src[k], v = T[k], H = T.hist;
@@ -500,18 +506,23 @@
     if (src === "set") return `Target of ${v} ${label} set by ${T.by || "a manager"}${T.at ? " on " + new Date(T.at).toLocaleDateString() : ""}.`;
     if (src === "default" || !H) return `Company default of ${v} ${label}: not enough punch history at this store to suggest a number yet.`;
     const wk = `${H.weeks.toFixed(1)} weeks of punches`;
-    if (k === "shift") return `About ${v} shift managers. The store is open ~${H.open} hours a week, and the company runs ~${H.ratio} managers per open hour, so it needs ~${H.need} manager hours. Salaried managers cover ~${H.sal}, leaving ~${Math.max(0, H.need - H.sal)} hours for shift managers at ~${H.avgShift} hours each. Based on ${wk}.`;
-    if (k === "team") return `About ${v} team members. Crew worked ~${H.crew} hours a week here, and a team member averages ~${H.avgCrew} hours a week. Based on ${wk}.`;
+    if (k === "shift") return `About ${v} shift managers. The store is open about ${H.open} hours a week, and the company runs about ${H.ratio} managers per open hour, so it needs about ${H.need} manager hours. Salaried managers cover about ${H.sal}, leaving about ${Math.max(0, H.need - H.sal)} hours for shift managers at about ${H.avgShift} hours each. Based on ${wk}.`;
+    if (k === "team") return `About ${v} team members. Crew worked about ${H.crew} hours a week here, and a team member averages about ${H.avgCrew} hours a week. Based on ${wk}.`;
     return `${v} ${label}.`;
   }
   function tgt(T, k) {
     const v = T[k], src = T.src[k], why = esc(whyTarget(T, k));
-    return src === "set" ? `<span class="stf-muted" data-tip="${why}" tabindex="0">/${v}</span>` : `<span class="stf-sug" data-tip="${why}" tabindex="0">/~${v}</span>`;
+    return `<span class="stf-goal" data-tip="${why}" tabindex="0">goal ${v}</span>`;
+  }
+  // Plain-words gap: "Hire 2" / "Full" / "1 extra", with an icon so it doesn't rely on color
+  function gapCell(n, tipText) {
+    const t = tipText ? ` tabindex="0" data-tip="${esc(tipText)}"` : "";
+    return n < 0 ? `<span class="stf-gap need"${t}>⚠ Hire ${-n}</span>` : n > 0 ? `<span class="stf-gap over"${t}>${n} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`;
   }
   // Variance to fill = hourly people on the plan (shift managers + team members) minus their targets, like the store bench plan sheets
   function varianceTip(s) {
-    const sg = n => (n > 0 ? "+" : "") + n, team = s.tm.length;
-    return `Shift managers ${s.shift.length} of ${s.T.src.shift === "set" ? "" : "~"}${s.target} (${sg(s.varShift)}) + team members ${team} of ${s.T.src.team === "set" ? "" : "~"}${s.T.team} (${sg(s.varTeam)}) = ${sg(s.variance)}. Negative means people to hire or promote.`;
+    const w = n => n < 0 ? `hire ${-n}` : n > 0 ? `${n} extra` : "full";
+    return `Shift managers: ${s.shift.length}, goal ${s.target} (${w(s.varShift)}). Team members: ${s.tm.length}, goal ${s.T.team} (${w(s.varTeam)}). Total: ${w(s.variance)}.`;
   }
   function liveReady(fnum) {
     return Object.entries(BENCH.docs).filter(([id, d]) => d && d.fmStore === fnum && !id.startsWith("promo_") && !id.startsWith("target_") && /^(R|R1)$/.test(d.code || ""))
@@ -685,19 +696,19 @@
     if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
     const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
     const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
-    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">Variance${tip("Shift managers plus team members on the plan, minus their targets. Hover a number for the breakdown.")}</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let h = `<div class="stf-scroll"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
     let last = null;
     rows.forEach(s => {
       if (s.dm !== last) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
         const v = sum(g, x => x.variance);
-        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · GMs ${sum(g, x => Math.min(1, x.gm.length))}/${g.length} · AGMs ${sum(g, x => Math.min(1, x.agm.length))}/${g.length} · shift ${sum(g, x => x.shift.length)}/${sum(g, x => x.target)} · team ${sum(g, x => x.tm.length)}/${sum(g, x => x.T.team)} · variance ${v > 0 ? "+" : ""}${v} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="13">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
       }
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
         <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
         <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
-        <td class="n">${pips(s.shift.length, s.target)}<b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
-        <td class="n"><b tabindex="0" data-tip="${esc(varianceTip(s))}" style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></td>
+        <td class="n"><b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
+        <td class="n">${gapCell(s.variance, varianceTip(s))}</td>
         <td class="n"><b>${s.tm.length}</b>${tgt(s.T, "team")}</td>
         ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
         <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
@@ -712,7 +723,7 @@
     const listId = "stf-mentors-" + s.num;
     const tenure = p => {
       const hr = !p.doc.hired && hrRec(p), h = p.doc.hired || (hr && hr.n) || p.firstSeen || "", mo = monthsSince(h);
-      return mo == null ? "" : (p.doc.hired || hr ? "" : "~") + (mo >= 12 ? (mo / 12).toFixed(1) + " yrs" : mo.toFixed(0) + " mo");
+      return mo == null ? "" : (mo < 1 ? "new" : (p.doc.hired || hr ? "" : "about ") + (mo >= 12 ? (mo / 12).toFixed(1) + " years" : mo.toFixed(0) + (Math.round(mo) === 1 ? " month" : " months")));
     };
     const hipoSet = new Set(s.hipo);
     const tile = (p, sec) => {
@@ -728,7 +739,7 @@
     const bucket = (k, title, list, have, tk, note) => {
       const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
       const v = target == null ? null : have - target;
-      const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">${v} to fill</span>` : v > 0 ? `<span class="stf-badge over">+${v} over</span>` : `<span class="stf-badge ok">On target</span>`;
+      const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? "Drag someone here to flag them. They stay in their own box too." : "Drag someone here") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
@@ -755,15 +766,15 @@
     };
     const T = s.T, H = T.hist, canT = canSetTargets();
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
-        <div class="row"><b>${have}</b><span class="stf-muted">of</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T.src[k] === "set" ? T[k] : `<span class="stf-sug">~${T[k]}</span>`}</b>`}</div>
-        ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: "suggested" }) }), k))}">~${sug} suggested</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
-    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open ~${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's ~${H.need} manager hours. Salaried managers cover ~${H.sal}, so shift managers need ~${Math.max(0, H.need - H.sal)} hours at ~${H.avgShift} h each. Crew worked ~${H.crew} hours a week at ~${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
+        <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
+        ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
+    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open about ${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's about ${H.need} manager hours. Salaried managers cover about ${H.sal}, so shift managers need about ${Math.max(0, H.need - H.sal)} hours at about ${H.avgShift} h each. Crew worked about ${H.crew} hours a week at about ${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
       <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.tm.length, H && H.team)}
         ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")}</div></div>
-        <span class="stf-note">Variance to fill <b tabindex="0" data-tip="${esc(varianceTip(s))}" style="color:${s.variance < 0 ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${s.variance > 0 ? "+" : ""}${s.variance}</b></span>
+        <span class="stf-note">To hire: ${gapCell(s.variance, varianceTip(s))}</span>
         <button class="btn xs" data-act="bclose">Close</button></div></div>
       ${targetPanel}
       <div class="stf-board">
@@ -952,7 +963,7 @@
         <div class="stat"><div class="l">Stores</div><div class="v">${scoped.length}</div><div class="s">${dms.length} District Manager${dms.length === 1 ? "" : "s"}</div></div>
         <div class="stat ${tot.gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v">${tot.gmOpen}</div><div class="s">per FindMi</div></div>
         <div class="stat ${tot.agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v">${tot.agmOpen}</div><div class="s">per FindMi</div></div>
-        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}<span class="stf-muted" style="font-size:1rem">/${tot.target}</span></div><div class="s">shift-manager variance ${tot.shift - tot.target > 0 ? "+" : ""}${tot.shift - tot.target}${scoped.some(s => s.T.src.shift !== "set") ? ` · <span class="stf-sug">~ = suggested</span>` : ""}</div></div>
+        <div class="stat ${tot.shift < tot.target ? "warn" : "ok"}"><div class="l">Shift managers</div><div class="v">${tot.shift}</div><div class="s">goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}</div></div>
         <div class="stat ok"><div class="l">Ready now / ≤1 mo</div><div class="v">${tot.ready}</div><div class="s">coded R or R1</div></div>
         <div class="stat ${tot.risk ? "bad" : ""}"><div class="l">At risk</div><div class="v">${tot.risk}</div><div class="s">coded AR</div></div>
       </div>
@@ -960,7 +971,7 @@
         <select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">
         <span class="grow"></span>
-        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Purple ~ numbers are suggestions from punch history until someone sets a target.`)}
+        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
       ${sel ? benchSheet(sel, M) : ""}
       <div class="stf-panel">${benchRollup(M)}</div>`;
@@ -1031,7 +1042,7 @@
   function countCell(list, target) {
     const n = list.length, cls = n >= target ? "" : "c-bad";
     const names = list.map(m => m.name + (m.guess ? "?" : "")).join(", ");
-    return `<td class="n"><b class="${cls}" style="${n < target ? "color:var(--bad,#b91c1c)" : ""}">${n}/${target}</b>${names ? `<div class="stf-who" title="${esc(names)}">${esc(names)}</div>` : `<div class="stf-who" style="color:var(--bad,#b91c1c)">Open</div>`}</td>`;
+    return `<td class="n"><b class="${cls}" style="${n < target ? "color:var(--bad,#b91c1c)" : ""}">${n < target ? (n ? "⚠ " + n : "⚠ Open") : "✓ " + n}</b>${names ? `<div class="stf-who" title="${esc(names)}">${esc(names)}</div>` : `<div class="stf-who" style="color:var(--bad,#b91c1c)">Open</div>`}</td>`;
   }
   const STATUS_TXT = { bad: "No GM", warn: "Short", watch: "Thin bench", ok: "On target" };
 
@@ -1070,13 +1081,13 @@
       if (r.dm !== lastDm) {
         const grp = rows.filter(x => x.dm === r.dm);
         const s = grp.reduce((a, x) => a + Math.min(x.shift.length, x.targets.shift), 0), t = grp.reduce((a, x) => a + x.targets.shift, 0);
-        h += `<tr class="stf-dm"><td colspan="8">District Manager: ${esc(r.dm)} <span class="stf-muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · shift managers ${s}/${t}</span></td></tr>`;
+        h += `<tr class="stf-dm"><td colspan="8">District Manager: ${esc(r.dm)} <span class="stf-muted" style="font-weight:600">· ${grp.length} store${grp.length === 1 ? "" : "s"} · ${t - s > 0 ? `hire ${t - s} shift manager${t - s === 1 ? "" : "s"}` : "shift managers full"}</span></td></tr>`;
         lastDm = r.dm;
       }
       h += `<tr class="stf-row ${state.sel === r.num ? "sel" : ""}" data-num="${esc(r.num)}">
         <td><b>${esc(r.name)}</b> <span class="stf-muted">#${esc(r.num || "—")}</span>${!r.hasPunches ? ` <span class="pill na">no punches</span>` : ""}</td>
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
-        <td class="n">${pips(r.shift.length, r.targets.shift)}<b>${r.shift.length}</b>${tgt(r.targets, "shift")}${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
+        <td class="n"><b>${r.shift.length}</b>${tgt(r.targets, "shift")}${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
         <td class="n">${r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`}</td>
         <td class="n"><b>${r.crew.length}</b>${tgt(r.targets, "team")}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
