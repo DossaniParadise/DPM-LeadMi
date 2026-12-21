@@ -438,10 +438,6 @@
   .stf .stf-tilec .r .k{flex:0 0 72px;color:var(--muted,#64748b);font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding-top:1px}
   .stf .stf-tilec .r .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .stf .stf-tilec .f{margin-top:3px}
-  .stf .stf-frac{font-variant-numeric:tabular-nums;color:var(--muted,#64748b);font-weight:600}
-  .stf .stf-frac b{font-size:.86rem}
-  .stf .stf-frac b.up{color:var(--ok,#15803d)}
-  .stf .stf-frac b.dn{color:var(--bad,#b91c1c)}
   .stf .stf-tilec .f:empty{display:none}
   .stf .stf-spot{margin-bottom:6px}
   .stf .stf-spot > .stf-panel{box-shadow:none}
@@ -785,16 +781,14 @@
     else body = rows.map(one).join("");
     return `<section class="stf-col dm"><header><span class="ttl">District Managers</span><span class="cnt">${rows.length}</span></header><div class="stf-list">${body}</div></section>`;
   }
-  // Have / goal: the top number is green at or over the goal, red under it.
-  const frac = (have, goal) => `<span class="stf-frac" title="${have} now, goal ${goal}"><b class="${have >= goal ? "up" : "dn"}">${have}</b>/${goal}</span>`;
   function storeTile(s) {
     const seat = (l, list) => `<div class="r"><span class="k">${l}</span>${list.length ? `<span class="v">${esc(list.map(p => p.name).join(", "))}</span>` : '<b class="v" style="color:var(--bad,#b91c1c)">⚠ Open</b>'}</div>`;
     const w = IDEAL.data[s.num], rr = s.counts.R + s.counts.R1;
     return `<button type="button" class="stf-tilec ${state.bsel === s.num ? "on" : ""}" data-bnum="${esc(s.num)}" title="Open ${esc(s.name)}'s bench sheet">
-      <div class="h"><b>${esc(s.name)}</b><span class="num">#${esc(s.num)}</span><span class="grow"></span>${s.variance < 0 ? gapCell(s.variance, varianceTip(s)) : ""}</div>
+      <div class="h"><b>${esc(s.name)}</b><span class="num">#${esc(s.num)}</span><span class="grow"></span>${gapCell(s.variance, varianceTip(s))}</div>
       ${seat("GM", s.gm)}${seat("AGM", s.agm)}
-      <div class="r"><span class="k">Shift mgrs</span><span class="v">${frac(s.shift.length, s.target)}</span></div>
-      <div class="r"><span class="k">Team</span><span class="v">${frac(s.tm.length, s.T.team)}</span></div>
+      <div class="r"><span class="k">Shift mgrs</span><span class="v"><b>${s.shift.length}</b> <span class="stf-muted">goal ${s.target}</span></span></div>
+      <div class="r"><span class="k">Team</span><span class="v"><b>${s.tm.length}</b> <span class="stf-muted">goal ${s.T.team}</span></span></div>
       <div class="f">${w ? `<span>${idealCell(w)}</span>` : ""}${rr ? `<span class="stf-chip">${rr} ready</span>` : ""}${s.counts.AR ? `<span class="stf-chip bad">${s.counts.AR} at risk</span>` : ""}</div></button>`;
   }
   function storeColumn(M, sel, showDm) {
