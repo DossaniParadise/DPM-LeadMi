@@ -18,7 +18,12 @@
      last year is shown as closed.
    Hour-by-hour shape = average of the last 8 same weekdays with real
    hourly detail (days whose sales all sit in one block are skipped).
-   Backtested on Oct 24 – Dec 18, 2026: 11.7% average daily error, no bias.
+   Days that look unusual (under 60% of the same weekday in the 3 weeks
+   before: snow, storms, closures) are left out of the trend, the recent
+   average and the last-year match. Super Bowl Sunday counts as a holiday.
+   Backtested one week ahead: 9.9% average daily error on 2025 (the company
+   sales plan in the Daily Sales Comparison workbook was 12.2% on the same
+   store-days), and 11.5% on Oct 24 – Dec 18, 2026. No bias.
 
    Staffing guide (Settings): people on the floor each open hour =
    max(minimum, base + hourly sales ÷ sales per extra person). Defaults
@@ -47,7 +52,7 @@
     const p = (m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const tg = nthDow(y, 10, 4, 4);
     const list = { [p(1, 1)]: "New Year's Day", [easter(y)]: "Easter", [lastDow(y, 4, 1)]: "Memorial Day", [p(7, 4)]: "July 4th", [nthDow(y, 8, 1, 1)]: "Labor Day",
-                   [tg]: "Thanksgiving", [addDays(tg, 1)]: "Day after Thanksgiving", [p(12, 24)]: "Christmas Eve", [p(12, 25)]: "Christmas", [p(12, 31)]: "New Year's Eve" };
+                   [nthDow(y, 1, 0, 2)]: "Super Bowl Sunday", [tg]: "Thanksgiving", [addDays(tg, 1)]: "Day after Thanksgiving", [p(12, 24)]: "Christmas Eve", [p(12, 25)]: "Christmas", [p(12, 31)]: "New Year's Eve" };
     return (HCACHE[y] = list);
   }
   const holidayOf = iso => holidays(+iso.slice(0, 4))[iso] || "";
@@ -65,17 +70,28 @@
   const lastDate = S => { let m = ""; S.forEach((v, k) => { if (v.t > 0 && k > m) m = k; }); return m; };
   const tot = (S, iso) => { const x = S.get(iso); return x && x.t > 0 ? x.t : 0; };
 
+  // An unusual day (snow, storm, a closure) shouldn't set the baseline. A day is unusual if Ops marked
+  // it (S.skip, from the Daily Sales Comparison notes) or its sales fell under 60% of the same
+  // weekday in the 3 weeks before. Only earlier days are compared, so a forecast never peeks ahead.
+  const ODD_SHARE = 0.6;
+  function odd(S, d) {
+    if (S.skip && S.skip.has(d)) return true;
+    const memo = S._odd || (S._odd = new Map()); if (memo.has(d)) return memo.get(d);
+    const x = tot(S, d); let r = false;
+    if (x) { const n = [-7, -14, -21].map(k => tot(S, addDays(d, k))).filter(Boolean); if (n.length >= 2) r = x < ODD_SHARE * n.reduce((a, v) => a + v, 0) / n.length; }
+    memo.set(d, r); return r;
+  }
   // the store's recent trend: last 8 weeks vs the same weeks a year earlier (both days present, no holidays)
   function trendAt(S, asOf) {
     let a = 0, b = 0, n = 0;
-    for (let i = 0; i < 56; i++) { const d = addDays(asOf, -i); if (holidayOf(d)) continue; const x = tot(S, d), y = tot(S, addDays(d, -364)); if (x && y) { a += x; b += y; n++; } }
+    for (let i = 0; i < 56; i++) { const d = addDays(asOf, -i); if (holidayOf(d) || odd(S, d) || odd(S, addDays(d, -364))) continue; const x = tot(S, d), y = tot(S, addDays(d, -364)); if (x && y) { a += x; b += y; n++; } }
     return n >= 21 ? Math.min(1.6, Math.max(0.6, a / b)) : null;
   }
   // weighted average of the last 4 same weekdays on or before asOf (skips holidays and closed days)
   function recentAt(S, iso, asOf) {
     const W = [0.4, 0.3, 0.2, 0.1]; let d = iso, k = 0, s = 0, w = 0, guard = 0;
     while (addDays(d, 0) > asOf) d = addDays(d, -7);
-    while (k < 4 && guard++ < 12) { const x = tot(S, d); if (x && !holidayOf(d)) { s += x * W[k]; w += W[k]; k++; } d = addDays(d, -7); }
+    while (k < 4 && guard++ < 12) { const x = tot(S, d); if (x && !holidayOf(d) && !odd(S, d)) { s += x * W[k]; w += W[k]; k++; } d = addDays(d, -7); }
     return k >= 2 ? s / w : null;
   }
   // average share of the day in each quarter-hour, from the last 8 same weekdays with real hourly detail
@@ -103,7 +119,7 @@
     }
     // same weekday last year; if that day was a holiday, use the same weekday a week either side instead
     let ly = tot(S, addDays(iso, -364));
-    if (holidayOf(addDays(iso, -364))) { const alt = [-371, -357].map(k => addDays(iso, k)).filter(d => !holidayOf(d)).map(d => tot(S, d)).filter(Boolean); ly = alt.length ? alt.reduce((x, y) => x + y, 0) / alt.length : 0; }
+    if (holidayOf(addDays(iso, -364)) || odd(S, addDays(iso, -364))) { const alt = [-371, -357].map(k => addDays(iso, k)).filter(d => !holidayOf(d) && !odd(S, d)).map(d => tot(S, d)).filter(Boolean); ly = alt.length ? alt.reduce((x, y) => x + y, 0) / alt.length : 0; }
     const A = ly && trend ? ly * trend : null, B = out.typical;
     const wB = Math.max(0.2, 0.5 - 0.3 * Math.min(1, gap / 56));
     if (A != null && B != null) { out.total = A * (1 - wB) + B * wB; out.method = "last year × trend, blended with recent weeks"; }
@@ -134,7 +150,7 @@
   // business-day hour order: 5 AM through 4 AM
   const HOURS = Array.from({ length: 24 }, (_, i) => (i + 5) % 24);
 
-  const core = { seriesFrom, forecastDay, hourly, staffFor, openHours, trendAt, recentAt, holidayOf, holidayLastYear, lastDate, addDays, HOURS, DEFAULT_GUIDE };
+  const core = { seriesFrom, forecastDay, hourly, staffFor, openHours, trendAt, recentAt, odd, holidayOf, holidayLastYear, lastDate, addDays, HOURS, DEFAULT_GUIDE };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.Forecast = core;
 
