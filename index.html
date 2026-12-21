@@ -638,7 +638,7 @@
     <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" onclick="closeModal('labImpModal')">×</button></div>
     <div class="mb">
       <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. You can also drop the <b>HR report</b> (.xlsx) once for seniority dates and salaried managers' pay; pay rates and ZIP codes in it are not saved. <b>Nothing is saved until you press Apply.</b>
+        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. You can also drop the <b>HR report</b> (.xlsx) once for seniority dates, salaried managers' pay and home ZIP codes (admins only); hourly pay rates in it are not saved. <b>Nothing is saved until you press Apply.</b>
       </p>
       <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files (or the HR report .xlsx) here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,text/csv,.xlsx" multiple style="display:none;"></div>
       <div id="labImpList" style="margin-top:10px;"></div>
@@ -1970,11 +1970,39 @@ function laborFocus(f) {
   return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore(${jsq(f.num)});return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
 }
 function hrOf(e) { return window.LMHR && LMHR.loaded() ? LMHR.find(e.eid, e.name, e.storeNum) : null; }
-function yearsTag(e) { return window.LMHR && LMHR.loaded() ? LMHR.tag(e.eid, e.name, e.storeNum) : ""; }
+function yearsTag(e) { return window.LMHR && LMHR.loaded() ? LMHR.tag(e.eid, e.name, e.storeNum) + homeTag(e) : ""; }
+/* Home ZIP (HR report, admins only): distance to their store and whether another store is closer.
+   Distances are straight-line between ZIP centers (zips.js, loaded on first use), so treat them as rough. */
+let zipsState = 0;   // 0 not asked, 1 loading, 2 ready
+function zipLL(z) {
+  if (zipsState === 2) return (window.LM_ZIPS || {})[z] || null;
+  if (zipsState === 0) { zipsState = 1; const s = document.createElement("script"); s.src = "zips.js?v=20261221a";
+    s.onload = () => { zipsState = 2; window.dispatchEvent(new CustomEvent("leadmi-data")); if (typeof render === "function") render(); }; s.onerror = () => { zipsState = 0; }; document.body.appendChild(s); }
+  return null;
+}
+function storeZip(node) { const m = String(node && node.address || "").match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/); return m ? m[1] : ""; }
+function milesLL(a, b) { const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r, h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2; return 7917.5 * Math.asin(Math.min(1, Math.sqrt(h))); }
+function homeInfo(e) {
+  if (!isAdmin()) return null;
+  const r = hrOf(e); if (!r || !r.z) return null;
+  const out = { zip: r.z }, home = zipLL(r.z); if (!home) return out;
+  const own = storeIndex[digits(e.storeNum)], ownLL = own && zipLL(storeZip(own));
+  if (ownLL) out.own = milesLL(home, ownLL);
+  let best = null;
+  Object.values(storeIndex).forEach(n => { if (n === own) return; const ll = zipLL(storeZip(n)); if (!ll) return; const d = milesLL(home, ll); if (!best || d < best.d) best = { n, d }; });
+  if (best && out.own != null && best.d + 3 < out.own) out.closer = best;   // flag only when another store is at least 3 miles closer
+  return out;
+}
+function homeTag(e) {
+  const h = homeInfo(e); if (!h || !h.closer) return "";
+  return `<span class="pill warn" tabindex="0" data-tip="${esc(`Home ZIP ${h.zip} is about ${Math.round(h.own)} mi from this store and ${Math.round(h.closer.d)} mi from ${h.closer.n.name}. Straight-line between ZIP centers, from the HR report. Admins only.`)}">Closer to #${esc(h.closer.n.num)}</span>`;
+}
 function hrKv(e) {
   const r = hrOf(e); if (!r || !r.n) return "";
   const d = iso => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  return `<dt>Experience</dt><dd>${esc(LMHR.label(r.n))} <span class="sub">since ${esc(d(r.n))}</span></dd>${r.h && r.h !== r.n ? `<dt>Current hire</dt><dd>${esc(d(r.h))}</dd>` : ""}`;
+  const hm = homeInfo(e);
+  const home = hm ? `<dt>Home ZIP</dt><dd>${esc(hm.zip)}${hm.own != null ? ` <span class="sub">· about ${Math.round(hm.own)} mi from this store</span>` : ""}${hm.closer ? `<br><span class="sub">Closer to ${esc(hm.closer.n.name)} (about ${Math.round(hm.closer.d)} mi)</span>` : ""}</dd>` : "";
+  return `<dt>Experience</dt><dd>${esc(LMHR.label(r.n))} <span class="sub">since ${esc(d(r.n))}</span></dd>${r.h && r.h !== r.n ? `<dt>Current hire</dt><dd>${esc(d(r.h))}</dd>` : ""}${home}`;
 }
 function talentSection(e) {
   if (!canSeeTalent(e)) return "";
@@ -2669,7 +2697,7 @@ function startFirestore() {
 })();
 </script>
 <script src="fsync.js?v=20261221b"></script>
-<script src="labor.js?v=20261221i"></script>
+<script src="labor.js?v=20261221j"></script>
 <script src="uploads.js?v=20261221a"></script>
 <script src="staffing.js?v=20261221g" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221f"></script>
