@@ -406,9 +406,9 @@
   .stf .stf-scroll{max-height:62vh;overflow:auto}
   .stf .stf-wide{overflow-x:auto}
   .stf .stf-caret{display:inline-block;width:1em;color:var(--navy,#251d7f)}
-  .stf tr.stf-exp > td{padding:0 0 12px 22px;background:var(--tint,#eef0fb);border-bottom:2px solid var(--navy,#251d7f)}
-  .stf .stf-inl{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:8px;overflow-x:auto}
-  .stf .stf-inl th{position:static}
+  .stf tr.stf-st td{font-size:.8rem;padding-top:6px;padding-bottom:6px}
+  .stf tr.stf-st td:first-child{padding-left:34px;border-left:3px solid var(--navy,#251d7f)}
+  .stf .stf-sn{display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
   .stf .stf-sug{color:var(--ink-2,#334155);font-weight:600}
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
@@ -737,7 +737,21 @@
     const line = r => `<tr class="stf-row stf-dmrow ${open(r) ? "sel" : ""}" data-dmpick="${esc(r.dm)}" aria-expanded="${open(r)}" title="${open(r) ? "Click to close" : `Click to see ${esc(r.dm)}'s stores`}">
         <td><b><span class="stf-caret" aria-hidden="true">${open(r) ? "▾" : "▸"}</span> ${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
         <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td><td class="n">${idealCell(idealSum(r.list), r.list.filter(s => IDEAL.data[s.num]).length + " of " + r.n + " stores")}</td>
-        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>${open(r) ? `<tr class="stf-exp"><td colspan="9">${benchRollup(M, true)}</td></tr>` : ""}`;
+        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>${open(r) ? storeLines(r) : ""}`;
+    // The DM's stores, as indented rows of this same table, lined up under the DM's columns.
+    const who1 = list => list.length ? list.map(p => esc(p.name)).join(", ") : "";
+    const seat = list => list.length ? `<span class="stf-sn">${who1(list)}</span>` : '<b style="color:var(--bad,#b91c1c)">⚠ Open</b>';
+    const storeLines = r => {
+      let L = r.list.slice();
+      if (state.bf) L = L.filter(BF[state.bf].fn);
+      const q = state.bq.toLowerCase(); if (q) L = L.filter(s => (s.name + " " + s.num + " " + s.people.map(p => p.name).join(" ")).toLowerCase().includes(q));
+      if (!L.length) return `<tr class="stf-st"><td colspan="9" class="stf-muted">No stores match.</td></tr>`;
+      return L.map(s => `<tr class="stf-row stf-brow stf-st ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}" title="Open ${esc(s.name)}'s bench sheet">
+        <td>${esc(s.name)} <span class="stf-muted">#${esc(s.num)}</span></td><td class="n"></td><td class="n">${seat(s.gm)}</td><td class="n">${seat(s.agm)}</td>
+        <td class="n"><b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td><td class="n">${gapCell(s.variance, varianceTip(s))}</td>
+        <td class="n">${idealCell(IDEAL.data[s.num])}</td><td class="n">${s.counts.R + s.counts.R1 ? `<b>${s.counts.R + s.counts.R1}</b>` : '<span class="stf-muted">0</span>'}</td>
+        <td class="n">${s.counts.AR ? `<b>${s.counts.AR}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`).join("");
+    };
     let body = "";
     if (byDo) {
       const dos = [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort();
