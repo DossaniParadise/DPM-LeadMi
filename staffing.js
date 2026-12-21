@@ -407,41 +407,9 @@
   .stf .stf-scroll{max-height:62vh;overflow:auto}
   .stf .stf-wide{overflow-x:auto}
   .stf .stf-caret{display:inline-block;width:1em;color:var(--navy,#251d7f)}
-  .stf .stf-cols{display:flex;gap:8px;align-items:stretch;height:calc(100vh - 120px);min-height:480px}
-  .stf .stf-col{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--red,#e8091b);border-radius:8px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;min-width:0}
-  .stf .stf-col.dm{flex:0 0 clamp(280px, 19vw, 400px)}
-  .stf .stf-col.st{flex:1 1 auto}
-  .stf .stf-col > header{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line,#dee1e8);background:var(--surface-2,#f7f8fb)}
-  .stf .stf-col .ttl{font-family:var(--font-display,serif);font-size:.72rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy,#251d7f)}
-  .stf .stf-col .cnt{background:var(--navy,#251d7f);color:#fff;font-size:.68rem;font-weight:700;padding:1px 7px;border-radius:999px}
-  .stf .stf-fbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;background:var(--tint,#eef0fb);border-bottom:1px solid #c7c3f1;font-size:.74rem;color:var(--navy,#251d7f);font-weight:600}
-  .stf .stf-fbar .lnk{background:none;border:0;color:var(--navy,#251d7f);font-weight:700;text-decoration:underline;cursor:pointer;font-size:.74rem}
-  .stf .stf-list{flex:1;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px;background:var(--surface-2,#f7f8fb)}
-  .stf .stf-grp{font-size:.66rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--navy,#251d7f);padding:8px 4px 2px;grid-column:1/-1}
-  .stf .stf-dmc{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:6px;padding:6px 9px;display:flex;flex-direction:column;gap:4px}
-  .stf .stf-dmc:hover{border-color:var(--navy,#251d7f)}
-  .stf .stf-dmc.on{border:2px solid var(--navy,#251d7f);background:var(--tint,#eef0fb);padding:5px 8px}
-  .stf .stf-dmc.dim{opacity:.5}
-  .stf .stf-dmc .t{display:flex;justify-content:space-between;gap:8px;font-size:.84rem}
-  .stf .stf-dmc .t .stf-muted{font-size:.72rem;white-space:nowrap}
-  .stf .stf-dmc .c,.stf .stf-tilec .f{display:flex;flex-wrap:wrap;gap:4px;font-size:.72rem}
-  .stf .stf-chip{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:var(--surface-2,#f1f5f9);border:1px solid var(--line,#dee1e8);font-weight:700;font-size:.7rem;white-space:nowrap}
-  .stf .stf-chip.bad{color:var(--bad,#b91c1c);border-color:#fecaca;background:#fef2f2}
-  .stf .stf-tiles2{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px;align-content:start;align-items:start}
-  .stf .stf-tilec{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:6px;padding:6px 9px;display:flex;flex-direction:column;gap:2px;box-shadow:0 1px 2px rgba(0,0,0,.03);min-width:0}
-  .stf .stf-tilec:hover{border-color:var(--navy,#251d7f)}
-  .stf .stf-tilec.on{border:2px solid var(--navy,#251d7f);padding:5px 8px}
-  .stf .stf-tilec .h{display:flex;align-items:center;gap:6px;font-size:.86rem;margin-bottom:2px}
-  .stf .stf-tilec .h .num{color:var(--muted,#64748b);font-size:.74rem}
-  .stf .stf-tilec .h .grow{flex:1}
-  .stf .stf-tilec .r{display:flex;gap:8px;font-size:.76rem;line-height:1.35}
-  .stf .stf-tilec .r .k{flex:0 0 72px;color:var(--muted,#64748b);font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding-top:1px}
-  .stf .stf-tilec .r .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .stf .stf-tilec .f{margin-top:3px}
-  .stf .stf-tilec .f:empty{display:none}
-  .stf .stf-spot{margin-bottom:6px}
-  .stf .stf-spot > .stf-panel{box-shadow:none}
-  @media (max-width: 900px){ .stf .stf-cols{flex-direction:column;height:auto;min-height:0} .stf .stf-col.dm{flex:none} .stf .stf-col .stf-list{overflow:visible} .stf .stf-col.dm .stf-list{max-height:40vh;overflow-y:auto} }
+  .stf tr.stf-exp > td{padding:0 0 12px 22px;background:var(--tint,#eef0fb);border-bottom:2px solid var(--navy,#251d7f)}
+  .stf .stf-inl{background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:8px;overflow-x:auto}
+  .stf .stf-inl th{position:static}
   .stf .stf-sug{color:var(--ink-2,#334155);font-weight:600}
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
@@ -759,51 +727,29 @@
     const S = G.session(), r = S && S.role;
     return r === "manager" ? "gm" : r === "coach" ? "dm" : r === "director" ? "do" : "all";
   }
-  // FindMi-style columns: District Managers on the left, their stores as tiles on the right.
-  // Clicking a DM filters the stores beside it, so nothing opens at the bottom of the page.
-  function dmGroups(M) {
+  // One row per District Manager, for DOs and the office: where are the open seats?
+  function dmSummary(M) {
     const by = {};
     M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
-    return Object.values(by).map(g => {
+    const rows = Object.values(by).map(g => {
       const L = g.list, sum = f => L.reduce((a, s) => a + f(s), 0);
-      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), hire: sum(s => Math.max(0, -s.variance)), match: state.bf ? L.filter(BF[state.bf].fn).length : L.length });
-    }).sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
-  }
-  function dmColumn(M) {
-    const rows = dmGroups(M);
+      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(s => Math.max(0, -s.variance)), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
+    });
+    if (rows.length < 2) return "";
+    rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
     const byDo = viewer() === "all" && rows.some(r => r.doName);
-    const chip = (t, bad) => `<span class="stf-chip ${bad ? "bad" : ""}">${t}</span>`;
-    const one = r => `<button type="button" class="stf-dmc ${state.bdm === r.dm ? "on" : ""} ${state.bf && !r.match ? "dim" : ""}" data-dmpick="${esc(r.dm)}" aria-pressed="${state.bdm === r.dm}" title="${state.bdm === r.dm ? "Showing this DM's stores. Click again to show all." : `Show ${esc(r.dm)}'s stores`}">
-        <div class="t"><b>${esc(r.dm)}</b><span class="stf-muted">${state.bf ? `${r.match} of ${r.n}` : r.n} store${r.n === 1 ? "" : "s"}</span></div>
-        <div class="c">${r.gmOpen ? chip(`⚠ ${r.gmOpen} GM open`, 1) : ""}${r.agmOpen ? chip(`⚠ ${r.agmOpen} AGM open`, 1) : ""}${r.hire ? chip(`Hire ${r.hire}`) : chip("✓ Full")}${(w => w ? `<span class="stf-chip">${idealCell(w)}</span>` : "")(idealSum(r.list))}</div></button>`;
+    const cell = (v, bad) => v ? `<b${bad ? ' style="color:var(--bad,#b91c1c)"' : ""}>${bad ? "⚠ " : ""}${v}</b>` : '<span class="stf-muted">✓ 0</span>';
+    const open = r => state.bdm === r.dm;
+    const line = r => `<tr class="stf-row stf-dmrow ${open(r) ? "sel" : ""}" data-dmpick="${esc(r.dm)}" aria-expanded="${open(r)}" title="${open(r) ? "Click to close" : `Click to see ${esc(r.dm)}'s stores`}">
+        <td><b><span class="stf-caret" aria-hidden="true">${open(r) ? "▾" : "▸"}</span> ${esc(r.dm)}</b></td><td class="n">${r.n}</td><td class="n">${cell(r.gmOpen, 1)}</td><td class="n">${cell(r.agmOpen, 1)}</td>
+        <td class="n"><b>${r.shift}</b><span class="stf-goal">goal ${r.target}</span></td><td class="n">${gapCell(-r.hire, `${r.hire} people to hire across ${r.n} stores`)}</td><td class="n">${idealCell(idealSum(r.list), r.list.filter(s => IDEAL.data[s.num]).length + " of " + r.n + " stores")}</td>
+        <td class="n">${r.ready ? `<b>${r.ready}</b>` : '<span class="stf-muted">0</span>'}</td><td class="n">${r.risk ? `<b>${r.risk}</b>` : '<span class="stf-muted">0</span>'}</td></tr>${open(r) ? `<tr class="stf-exp"><td colspan="9">${benchRollup(M, true)}</td></tr>` : ""}`;
     let body = "";
-    if (byDo) [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort().forEach(d => { body += `<div class="stf-grp">${esc(d)}</div>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(one).join(""); });
-    else body = rows.map(one).join("");
-    return `<section class="stf-col dm"><header><span class="ttl">District Managers</span><span class="cnt">${rows.length}</span></header><div class="stf-list">${body}</div></section>`;
-  }
-  function storeTile(s) {
-    const seat = (l, list) => `<div class="r"><span class="k">${l}</span>${list.length ? `<span class="v">${esc(list.map(p => p.name).join(", "))}</span>` : '<b class="v" style="color:var(--bad,#b91c1c)">⚠ Open</b>'}</div>`;
-    const w = IDEAL.data[s.num], rr = s.counts.R + s.counts.R1;
-    return `<button type="button" class="stf-tilec ${state.bsel === s.num ? "on" : ""}" data-bnum="${esc(s.num)}" title="Open ${esc(s.name)}'s bench sheet">
-      <div class="h"><b>${esc(s.name)}</b><span class="num">#${esc(s.num)}</span><span class="grow"></span>${gapCell(s.variance, varianceTip(s))}</div>
-      ${seat("GM", s.gm)}${seat("AGM", s.agm)}
-      <div class="r"><span class="k">Shift mgrs</span><span class="v"><b>${s.shift.length}</b> <span class="stf-muted">goal ${s.target}</span></span></div>
-      <div class="r"><span class="k">Team</span><span class="v"><b>${s.tm.length}</b> <span class="stf-muted">goal ${s.T.team}</span></span></div>
-      <div class="f">${w ? `<span>${idealCell(w)}</span>` : ""}${rr ? `<span class="stf-chip">${rr} ready</span>` : ""}${s.counts.AR ? `<span class="stf-chip bad">${s.counts.AR} at risk</span>` : ""}</div></button>`;
-  }
-  function storeColumn(M, sel, showDm) {
-    let st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
-    if (state.bf) st = st.filter(BF[state.bf].fn);
-    const q = state.bq.toLowerCase();
-    if (q) st = st.filter(s => (s.name + " " + s.num + " " + s.dm + " " + s.people.map(p => p.name).join(" ")).toLowerCase().includes(q));
-    const tags = [state.bdm && dmGroups(M).length > 1 ? `${esc(state.bdm)}'s stores` : "", state.bf ? "with " + esc(BF[state.bf].txt) : "", q ? `matching "${esc(state.bq)}"` : ""].filter(Boolean);
-    let grid = "";
-    if (!st.length) grid = `<div class="stf-empty" style="grid-column:1/-1">${M.hasPeople ? "No stores match." : "Import time punches on the Labor tab to build the bench plan."}</div>`;
-    else if (showDm && !state.bdm) { let last = null; st.forEach(s => { if (s.dm !== last) { last = s.dm; grid += `<div class="stf-grp">${esc(s.dm)}</div>`; } grid += storeTile(s); }); }
-    else grid = st.map(storeTile).join("");
-    return `<section class="stf-col st"><header><span class="ttl">Stores</span><span class="cnt">${st.length}</span></header>
-      ${tags.length ? `<div class="stf-fbar" role="status"><span>Showing ${tags.join(" · ")}</span><button type="button" class="lnk" data-clearall>Show all</button></div>` : ""}
-      <div class="stf-list">${sel ? `<div class="stf-spot">${benchSheet(sel, M)}</div>` : ""}<div class="stf-tiles2">${grid}</div></div></section>`;
+    if (byDo) {
+      const dos = [...new Set(rows.map(r => r.doName || "No Director of Operations"))].sort();
+      dos.forEach(d => { body += `<tr class="stf-dm"><td colspan="9">Director of Operations: ${esc(d)}</td></tr>` + rows.filter(r => (r.doName || "No Director of Operations") === d).map(line).join(""); });
+    } else body = rows.map(line).join("");
+    return `<div class="stf-panel"><div class="stf-sec" style="padding-bottom:0;border-bottom:0"><h4><span>By District Manager · most open seats first</span><span>Click a District Manager to open their stores</span></h4></div><div class="stf-wide"><table class="stf-dmt"><thead><tr><th>District Manager</th><th class="n">Stores</th><th class="n">GM seats open</th><th class="n">AGM seats open</th><th class="n">Shift managers</th><th class="n">To hire</th><th class="n" title="Last full week, all of the DM's stores together: hours worked vs BK Ideal hours">Labor vs BK Ideal</th><th class="n" title="Coded R or R1">Ready now / ≤1 mo</th><th class="n" title="Coded AR">At risk</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
@@ -829,6 +775,34 @@
     ready: { txt: "someone coded R or R1", fn: s => s.counts.R + s.counts.R1 > 0 },
     risk: { txt: "someone coded AR (at risk)", fn: s => s.counts.AR > 0 },
   };
+  function benchRollup(M, inline) {
+    let st = state.bdm ? M.stores.filter(s => s.dm === state.bdm) : M.stores;
+    if (state.bf) st = st.filter(BF[state.bf].fn);
+    const q = state.bq.toLowerCase();
+    const rows = q ? st.filter(s => (s.name + " " + s.num + " " + s.dm + " " + s.people.map(p => p.name).join(" ")).toLowerCase().includes(q)) : st;
+    if (!rows.length) return `<div class="stf-empty">${M.hasPeople ? (state.bf ? `No stores with ${esc(BF[state.bf].txt)}${state.bdm || q ? " match" : ""}.` : "No stores match.") : "Import time punches on the Labor tab to build the bench plan."}</div>`;
+    const sum = (list, f) => list.reduce((a, s) => a + f(s), 0);
+    const nameCell = list => list.length ? list.map(p => `${esc(p.name)}${p.doc.code ? " " + codePill(p.doc.code) : ""}`).join("<br>") : '<span style="color:var(--bad,#b91c1c);font-weight:700">Open</span>';
+    let h = `<div class="${inline ? "stf-inl" : "stf-scroll"}"><table><thead><tr><th>Store</th><th>GM</th><th>AGM</th><th class="n">Shift mgrs</th><th class="n">To hire${tip("How many shift managers and team members the store still needs to reach its goals. Hover a cell for the breakdown.")}</th><th class="n" title="Last full week: hours worked vs BK Ideal hours, from the BK Labor Variance report">Labor vs BK Ideal</th><th class="n">Team</th>${["R", "R1", "R2", "MIT", "AR"].map(c => `<th class="n" title="${esc(CODE_LABEL[c])}">${c}</th>`).join("")}<th class="n" title="Shift managers and team members coded R, R1 or R2">Candidates</th></tr></thead><tbody>`;
+    let last = null;
+    rows.forEach(s => {
+      if (s.dm !== last && !inline) {
+        last = s.dm; const g = rows.filter(x => x.dm === s.dm);
+        const v = sum(g, x => x.variance);
+        h += `<tr class="stf-dm"><td colspan="14">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
+      }
+      h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
+        <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
+        <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
+        <td class="n"><b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
+        <td class="n">${gapCell(s.variance, varianceTip(s))}</td>
+        <td class="n">${idealCell(IDEAL.data[s.num])}</td>
+        <td class="n"><b>${s.tm.length}</b>${tgt(s.T, "team")}</td>
+        ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
+        <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
+    });
+    return h + "</tbody></table></div>";
+  }
 
   function benchSheet(s, M) {
     if (!s) return "";
@@ -1061,7 +1035,7 @@
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const solo = who === "gm" && M.stores.length === 1 && !!sel;
-    const multi = dmGroups(M).length > 1;   // DOs and the office: District Managers column beside the stores
+    const summary = who === "do" || who === "all" ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
     el.innerHTML = `
       ${solo ? "" : `<div class="stf-cards">
         ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
@@ -1071,17 +1045,19 @@
         ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "coded R or R1")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "coded AR")}
       </div>`}
+      ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
       <div class="stf-bar">
         ${solo ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">`}
         <span class="grow"></span>
         <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
-      ${solo ? benchSheet(sel, M) : `<div class="stf-cols">${multi && (who === "do" || who === "all") ? dmColumn(M) : ""}${storeColumn(M, sel, multi)}</div>`}`;
-    el.querySelectorAll("[data-clearall]").forEach(b => b.addEventListener("click", () => { state.bf = ""; state.bq = ""; if (who !== "dm") state.bdm = ""; state.bsel = ""; rerenderLast(); }));
+      ${sel ? benchSheet(sel, M) : ""}
+      ${summary}
+      ${solo || (summary && (state.bdm || !(state.bq || state.bf))) ? "" : `<div class="stf-panel">${benchRollup(M)}</div>`}`;
     el.querySelectorAll("[data-dmpick]").forEach(tr => tr.addEventListener("click", () => { state.bdm = state.bdm === tr.dataset.dmpick ? "" : tr.dataset.dmpick; state.bsel = ""; rerenderLast(); }));
     el.querySelectorAll("[data-bfil]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.bfil; state.bf = k && state.bf !== k ? k : ""; state.bsel = ""; state.bpick = ""; rerenderLast(); }));
-    el.querySelectorAll(".stf-tilec[data-bnum]").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const L = el.querySelector(".stf-col.st .stf-list"); if (L) L.scrollTop = 0; const c = el.querySelector(".stf-cols"); if (c) c.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
+    el.querySelectorAll("tr.stf-brow").forEach(tr => tr.addEventListener("click", () => { state.bsel = state.bsel === tr.dataset.bnum ? "" : tr.dataset.bnum; rerenderLast(); if (state.bsel) setTimeout(() => { const p = el.querySelector(".stf-panel.accent"); if (p) p.scrollIntoView({ block: "start", behavior: "smooth" }); }, 30); }));
     const on = (act, ev, fn) => { const x = el.querySelector(`[data-act="${act}"]`); if (x) x.addEventListener(ev, fn); };
     on("bdm", "change", e => { state.bdm = e.target.value; state.bsel = ""; renderNow(e.target); });
     on("bq", "input", e => { state.bq = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="bq"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
