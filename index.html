@@ -685,16 +685,18 @@ function fmtPhone(raw) {
   return d.length === 10 ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : String(raw || "").trim();
 }
 function titleCase(w) { return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w; }
-function personName(raw) {   // "HORRELL, JACOB E" -> "Jacob E Horrell"
-  let s = String(raw || "").trim();
-  const fix = t => t.split("-").map(titleCase).join("-");
-  if (s.includes(",")) {
-    const [last, ...rest] = s.split(",");
-    return (rest.join(",").trim().split(/\s+/).map(fix).join(" ") + " " + last.trim().split(/\s+/).map(fix).join(" ")).trim();
-  }
-  return s.split(/\s+/).map(fix).join(" ");
+/* One name cleaner for every source (FindMi, Paycom punches/payroll, roster).
+   "HORRELL, JACOB E" -> "Jacob E Horrell". Words typed in mixed case (McKenzie, DeLeon) are kept as typed;
+   only ALL-CAPS or all-lowercase words are re-cased, and accented letters (María, José) stay intact. */
+function cleanName(raw) {
+  let s = String(raw || "").replace(/\s+/g, " ").trim();
+  if (s.includes(",")) { const [last, ...rest] = s.split(","); s = (rest.join(",").trim() + " " + last.trim()).trim(); }
+  const word = w => (w === w.toUpperCase() || w === w.toLowerCase()) ? w.toLowerCase().replace(/(^|['\u2019-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : w;
+  return s.split(" ").map(word).join(" ");
 }
-function normName(n) { return String(n || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
+window.cleanName = cleanName;
+function personName(raw) { return cleanName(raw); }
+function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
 function samePerson(a, b) {
   const A = normName(personName(a)).split(" ").filter(Boolean), B = normName(personName(b)).split(" ").filter(Boolean);
   if (!A.length || !B.length) return false;
@@ -2044,7 +2046,7 @@ function startFirestore() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="labor.js?v=20261219d"></script>
-<script src="staffing.js?v=20261219d" onerror="this.remove()"></script>
+<script src="labor.js?v=20261221a"></script>
+<script src="staffing.js?v=20261221a" onerror="this.remove()"></script>
 </body>
 </html>
