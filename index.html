@@ -45,6 +45,7 @@
   .menu-btn { display: none; }
   .tab i { display: none; font-style: normal; }
   .tab .ts { display: none; }
+  table.pc-t { display: none; }
   .hbtn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 6px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .hbtn:hover { background: rgba(255,255,255,.2); }
   .hbtn.on { background: var(--red); border-color: var(--red); }
@@ -399,15 +400,9 @@
     body .lab .mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     body .lab .strip .stat .v { font-size: 1.05rem; }
     body .lab table.t { font-size: .78rem; }
-    body .lab table.t td, body .lab table.t th { padding: 7px 7px; }
-    body .lab table.t td.l:first-child, body .lab table.t th.l:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); white-space: normal; min-width: 128px; max-width: 150px; box-shadow: 1px 0 0 var(--line); }
-    body .lab table.t th.l:first-child { z-index: 2; background: var(--surface-2); }
-    body .lab table.t tr.grp td.l:first-child { background: var(--surface-2); }
     body .lab table.t tr.grp td.l { letter-spacing: .02em; }
     body .lab table.t tr.grp td .sub { display: block; font-size: .66rem; }
-    body .lab table.t tr.st.sel td.l:first-child { background: var(--tint-2); }
     body .lab table.t .snum { display: block; margin-left: 0; }
-    body .lab .ldetail table.t td.l:first-child { min-width: 120px; }
     body .lab .tbl-wrap { -webkit-overflow-scrolling: touch; }
 
     /* ---- Bench & Staffing tab (layout only) ---- */
@@ -421,12 +416,7 @@
     body .stf .stf-bar > input[type=date] { flex: 1 1 124px; height: 40px; min-width: 0; padding: 6px; }
     body .stf .stf-bar .grow:empty { display: none; }
     body .stf table { font-size: .78rem; }
-    body .stf th, body .stf td { padding: 7px 8px; }
     body .stf .stf-scroll { max-height: none; -webkit-overflow-scrolling: touch; }
-    body .stf .stf-scroll td:first-child:not([colspan]), body .stf .stf-scroll th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--line); min-width: 120px; }
-    body .stf .stf-scroll th:first-child { z-index: 2; background: var(--surface-2); }
-    body .stf tr.stf-row:hover td:first-child { background: var(--surface-2); }
-    body .stf tr.stf-row.sel td:first-child { background: var(--tint-2); }
     body .stf .stf-who { max-width: 140px; }
     body .stf td input[type=date] { width: 150px !important; padding: 6px; }
     body .stf .stf-sec { padding: 10px 12px; }
@@ -469,6 +459,48 @@
     .set-tabs button { text-align: center; }
     .cert-row > * { min-width: 0; }
     .cert-row[style*="150px"] { grid-template-columns: 110px minmax(0, 1fr) 36px !important; }
+  }
+  /* ---- phones: tables become cards. No sideways scrolling: each row is a card, its first cell the title,
+     the other cells label/value pairs (labels come from the column headers, see phoneCards()). ---- */
+  @media (max-width: 760px) {
+    .tbl-wrap, .stf-scroll, .htbl, body .lab .tbl-wrap, body .stf .stf-scroll, body .home .htbl { overflow: visible !important; max-height: none !important; }
+    table.pc, table.pc > tbody { display: block; width: 100%; }
+    table.pc > thead, table.pc tr.pc-head { display: none !important; }
+    table.pc tr { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 11px 12px; border-bottom: 1px solid var(--line); background: transparent; }
+    table.pc.pc4 tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    table.pc td, table.pc th { display: block; padding: 0 !important; border: 0 !important; text-align: left !important; white-space: normal !important; min-width: 0 !important; max-width: none !important; width: auto !important; position: static !important; box-shadow: none !important; background: transparent !important; font-size: .9rem; overflow-wrap: anywhere; }
+    table.pc td::before, table.pc th::before { content: attr(data-label); display: block; font-size: .6rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
+    table.pc [data-label=""]::before { display: none; }
+    table.pc tr > :first-child { grid-column: 1 / -1; font-size: .95rem; font-weight: 700; color: var(--ink); }
+    table.pc tr > :first-child::before { display: none; }
+    table.pc tr.pc-span > * { grid-column: 1 / -1; }
+    table.pc .pc-hide { display: none !important; }
+    table.pc tr[data-store], table.pc tr[data-num], table.pc tr[data-bnum], table.pc tr.row { cursor: pointer; position: relative; padding-right: 28px; }
+    table.pc tr[data-store]::after, table.pc tr[data-num]::after, table.pc tr[data-bnum]::after, table.pc tr.row::after { content: "›"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 1.4rem; color: var(--faint); }
+    table.pc tr.sel { background: var(--tint-2) !important; box-shadow: inset 3px 0 0 var(--navy); }
+    table.pc tr.grp, table.pc tr.stf-dm, table.pc tr.tot { background: var(--tint) !important; }
+    table.pc tr.grp > :first-child, table.pc tr.stf-dm > :first-child { color: var(--navy); }
+    table.pc tr.grp .sub, table.pc tr.stf-dm .stf-muted { display: block; font-size: .72rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+    table.pc tr.tot { border-top: 2px solid var(--navy); }
+    table.pc .snum, table.pc .stf-muted { margin-left: 4px; }
+    table.pc .stf-pips { display: none; }
+    table.pc .stf-who { max-width: none; margin: 0; white-space: normal; }
+    body .lab .card, body .stf .stf-panel, body .home .hcard { overflow: hidden; }
+    body .lab .card > .tbl-wrap, body .stf .stf-panel > .stf-scroll { margin: 0 -10px; }
+    table.pc .pill { white-space: normal; display: inline-block; }
+    body #staffingView .stf-bar > .seg, #viewSeg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; border-radius: 12px; }
+    #viewSeg { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+    body #staffingView .stf-bar > .seg button, #viewSeg button { white-space: normal; line-height: 1.2; text-align: center; padding: 8px 6px; }
+    table.pc-off { display: none !important; }
+    table.pc-t { display: table !important; width: 100%; }
+    table.pc-t th, table.pc-t td { text-align: right !important; padding: 5px 6px !important; }
+    table.pc-t tr > :first-child { text-align: left !important; white-space: normal; }
+    table.pc-t tr:first-child th { font-size: .6rem; text-transform: uppercase; letter-spacing: .06em; }
+    .home table.pc.hhtab tr > :first-child { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+    #simBanner { position: static; gap: 4px 8px; padding: 6px 12px; font-size: .74rem; }
+    #simBanner .tag { display: none; }
+    #simBanner > span:not(.tag) { flex: 1 1 0; min-width: 0; }
+    #simBanner button { min-height: 30px; padding: 4px 10px; }
   }
   /* landscape phones: short viewport — keep header compact, let strip go to one row */
   @media (max-height: 480px) and (orientation: landscape) {
@@ -2024,6 +2056,46 @@ document.addEventListener("click", e => {
   if (!tr || window.innerWidth > 900) return;
   setTimeout(() => { const d = document.querySelector("#staffingView .stf-detail"); if (d) d.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60);
 });
+/* Phones: tables turn into cards (CSS "table.pc"). Each cell gets its column header as data-label,
+   and columns that matter less on a small screen are hidden. Runs whenever the page re-renders. */
+const PHONE_HIDE = new Set(["crew", "hourly mgmt", "manager", "salaried mgmt", "$ / hr", "hrs / head", "r", "r1", "r2", "mit", "ar", "role", "vs normal", "peak people"]);
+function phoneCards() {
+  if (!window.matchMedia("(max-width: 760px)").matches) return;
+  // Wide "metrics across, days/hours along the top" tables (Today tab): flip them so each day or hour is a row.
+  document.querySelectorAll("main table.hhtab:not(.pc-t)").forEach(t => {
+    const rows = [...t.rows]; if (!rows.length || rows[0].cells.length <= 5) return;
+    const sig = t.innerHTML.length + ":" + rows.length; let f = t.nextElementSibling;
+    if (f && f.classList.contains("pc-t") && f.dataset.sig === String(sig)) return;
+    if (!f || !f.classList.contains("pc-t")) { f = document.createElement("table"); f.className = t.className + " pc-t"; t.after(f); }
+    f.dataset.sig = sig; t.classList.add("pc-off");
+    const n = rows[0].cells.length, cellHTML = (r, i) => (r.cells[i] ? r.cells[i].outerHTML.replace(/^<t[dh]/, "<td").replace(/<\/t[dh]>$/, "</td>") : "<td></td>");
+    let h = "<tr>" + rows.map(r => `<th>${r.cells[0] ? r.cells[0].innerHTML : ""}</th>`).join("") + "</tr>";
+    for (let i = 1; i < n; i++) h += "<tr>" + rows.map((r, k) => k === 0 ? `<th>${r.cells[i] ? r.cells[i].innerHTML : ""}</th>` : cellHTML(r, i)).join("") + "</tr>";
+    f.innerHTML = h;
+  });
+  document.querySelectorAll("main table:not(.pc-t):not(.pc-off), .modal table").forEach(t => {
+    if (t.classList.contains("hhtab") && t.rows[0] && t.rows[0].cells.length <= 5) return;
+    const rows = [...t.rows]; if (!rows.length) return;
+    const head = (t.tHead && t.tHead.rows[0]) || rows.find(r => !r.querySelector("td"));
+    if (!head) return;
+    const labels = []; [...head.cells].forEach(c => { const x = c.cloneNode(true); x.querySelectorAll(".itip, .roledot").forEach(e => e.remove()); const txt = x.textContent.replace(/[▲▼]/g, "").replace(/\s+/g, " ").trim(); for (let k = 0; k < (c.colSpan || 1); k++) labels.push(txt); });
+    const hideable = !!t.closest("#labBody, #staffingView, #homeView");
+    t.classList.add("pc"); t.classList.toggle("pc4", labels.length > 9 && !hideable);
+    rows.forEach(r => {
+      if (r === head || r.parentElement === t.tHead) { r.classList.add("pc-head"); return; }
+      let col = 0; const cells = [...r.cells];
+      r.classList.toggle("pc-span", cells.length === 1 && labels.length > 1);
+      cells.forEach(c => { const lab = labels[col] || ""; if (c.dataset.label !== lab) c.dataset.label = lab; c.classList.toggle("pc-hide", hideable && col > 0 && PHONE_HIDE.has(lab.toLowerCase())); col += c.colSpan || 1; });
+    });
+  });
+}
+(function () {
+  let q = 0; const run = () => { q = 0; phoneCards(); };
+  const kick = () => { if (!q) q = requestAnimationFrame(run); };
+  const start = () => { new MutationObserver(kick).observe(document.body, { childList: true, subtree: true }); kick(); };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+  window.addEventListener("resize", kick);
+})();
 window.setTab = function (t) {
   currentTab = t;
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
