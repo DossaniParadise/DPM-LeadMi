@@ -148,6 +148,27 @@ test("not right now: GMs, DMs and Directors switch a could-move-up flag at their
   await assertFails(setDoc(doc(as("viewer"), "bench", "d101"), mu("viewer@x.com", true), { merge: true }));
 });
 
+test("closer-store suggestions: the store's admins, District Manager and Director read them; GMs and the office don't", async () => {
+  await env.withSecurityRulesDisabled(async c => { for (const n of ["101", "103"]) await setDoc(doc(c.firestore(), "labor_home_store", n), { store: n, v: 2, out: [{ n: "Someone", z: "75201" }], in: [] }); });
+  await assertSucceeds(getDoc(doc(dm(), "labor_home_store", "101")));
+  await assertSucceeds(getDoc(doc(DO(), "labor_home_store", "103")));
+  await assertSucceeds(getDoc(doc(admin(), "labor_home_store", "103")));
+  await assertSucceeds(getDoc(doc(bk(), "labor_home_store", "101")));       // the Burger King admin: Burger Kings only
+  await assertFails(getDoc(doc(bk(), "labor_home_store", "103")));
+  await assertFails(getDoc(doc(cs(), "labor_home_store", "101")));          // the c-store admin: not Burger Kings
+  await assertFails(getDoc(doc(as("coach", ["", "103"]), "labor_home_store", "101")));   // a DM at another store
+  await assertFails(setDoc(doc(bk(), "labor_home_store", "101"), { store: "101", v: 2, out: [] }));   // only an all-stores admin writes
+  await assertFails(getDoc(doc(dm(), "labor_home_store", "103")));          // not their store
+  await assertFails(getDoc(doc(gm(), "labor_home_store", "101")));          // GMs don't see home ZIPs
+  await assertFails(getDoc(doc(support(), "labor_home_store", "101")));
+  await assertFails(getDoc(doc(as("viewer"), "labor_home_store", "101")));
+  await assertFails(getDocs(collection(dm(), "labor_home_store")));          // no listing every store
+  await assertSucceeds(getDocs(query(collection(dm(), "labor_home_store"), where("store", "in", ["101", "102"]))));
+  await assertFails(setDoc(doc(dm(), "labor_home_store", "101"), { store: "101", v: 2, out: [] }));
+  await assertSucceeds(setDoc(doc(admin(), "labor_home_store", "101"), { store: "101", v: 2, out: [] }));
+  await assertFails(setDoc(doc(admin(), "labor_home_store", "101"), { store: "101", out: [] }));   // v 2 only
+});
+
 test("only admins import or change settings, so nobody can make themselves an editor", async () => {
   for (const db of [gm(), dm(), support()]) {
     for (const [col, id] of [["config", "app"], ["config", "auth"], ["config", "sales_index"], ["config", "labor_guide"], ["labor_days", "d101"], ["labor_people", "d101"], ["labor_payroll", "p"], ["labor_pay_store", "d101"], ["labor_hr", "roster"], ["labor_hr_store", "d101"], ["labor_cost_store", "d101"], ["labor_imports", "1"], ["sales_hourly", "101_2026-12"], ["sales_imports", "1"], ["login_codes", "x"]])
