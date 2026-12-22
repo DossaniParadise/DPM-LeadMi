@@ -481,8 +481,8 @@
   .tmctl label, .tmcol label { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; }
   .tmbox .htsl input[type=range] { width: 320px; accent-color: var(--navy); } .tmbox .htsl b { font-size: 1.3rem; color: var(--navy); min-width: 3.2em; }
   .tmbox .hnote { font-size: .76rem; color: var(--muted); line-height: 1.5; margin: 4px 0; }
-  .tmcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); column-gap: 12px; margin-top: 10px; }
-  .tmcol { grid-row: span 7; display: grid; grid-template-rows: subgrid; row-gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; align-content: start; }
+  .tmcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(8, auto); column-gap: 12px; margin-top: 10px; }
+  .tmcol { grid-row: span 8; display: grid; grid-template-rows: subgrid; row-gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; align-content: start; }
   @media (max-width: 900px) { .tmcols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 12px; } .tmcol { grid-row: auto; grid-template-rows: none; } }
   .tmviews { display: flex; gap: 6px; align-items: center; font-size: .78rem; color: var(--muted); margin-top: 8px; }
   .tmopen { font-size: .78rem; line-height: 1.45; }
@@ -501,6 +501,10 @@
   .tmbox table.tmtab th { font-size: .64rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .tmbox .tmdays td { padding: 3px 6px; }
   .tmverdict { margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: .82rem; border-left: 4px solid var(--line); background: var(--surface-2, #f6f6fa); }
+  .tmneed { background: #eef2ff; border-radius: 10px; padding: 8px 10px; }
+  .tmbox .tmbig { display: flex; align-items: baseline; gap: 10px; } .tmbox .tmbig b { font-size: 2.4rem; line-height: 1.05; color: var(--navy); min-width: 0; } .tmbox .tmbig span { font-weight: 600; }
+  .tmhave { margin-top: 2px; } .tmgap { font-weight: 700; } .tmgap.ok { color: #15803d; } .tmgap.short { color: #b91c1c; } .tmgap.over { color: #b45309; }
+  .tmbox .tmstep input[type=range] { width: 140px; } .tmbox .tmstep b { font-size: 1rem; min-width: 4.6em; } .tmbox .tmstep span { font-size: .72rem; min-width: 13em; }
   .tmhelp { font-size: .78rem; margin-top: 2px; }
   .tmchk { margin: 6px 0 10px; } .tmchk summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--accent, #2a2a86); }
   .tmcheck { margin-top: 6px; } .tmcheck { max-width: 1100px; } .tmbox table.tmcheck td, .tmbox table.tmcheck th { vertical-align: top; text-align: left; } .tmbox table.tmcheck td:last-child, .tmbox table.tmcheck th:last-child { text-align: right; } .tmcheck td:first-child { width: 30%; } .tmcheck td:nth-child(2) { width: 16%; }
@@ -674,6 +678,14 @@
   const TM = { open: false, view: "week", stores: [], adj: {}, k: {}, pics: {}, g: null };
   const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct"];
   const expLabel = y => y >= 1 ? nf1(y) + " yrs" : Math.round(y * 12) + " mo";
+  // crew factors as 5 named steps; the % behind each step shows in small text
+  const STEPS = [0, 5, 10, 15, 20], STEP_NAMES = ["None", "Low", "Medium", "High", "Very high"];
+  const stepIdx = v => STEPS.reduce((b, x, i) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? i : b, 0);
+  const stepNote = (id, v) => !v ? "no effect" : id === "tmExp" ? `+${v}% hrs per year newer` : `+${v}% hrs per 10 pts more new hires`;
+  function stepCtl(id, label, v, tip) {
+    const i = stepIdx(+v || 0);
+    return `<label class="htsl tmstep" title="${tip}">${label} <input id="${id}" type="range" min="0" max="4" step="1" value="${i}"><b id="${id}V">${STEP_NAMES[i]}</b><span class="hmuted" id="${id}S">${stepNote(id, +v || 0)}</span></label>`;
+  }
   function tmGuide() { return Object.assign({}, GUIDE, TM.g, { adj: Object.assign({}, GUIDE.adj || {}, TM.adj) }); }
   // the pay period holding today: two weeks from the latest payroll period LeadMi has, else two weeks from this Monday
   function payPeriod(today) {
@@ -708,7 +720,7 @@
     return g.map(x => `${DOWS[dowOf(x.from)]}${x.to !== x.from ? "–" + DOWS[dowOf(x.to)] : ""} ${x.lab}`).join(" · ");
   }
   function tmSections(num) {
-    const p = TM.pics[num], blank = t => ({ info: t, lw: "", tiles: "", why: "", detail: "" });
+    const p = TM.pics[num], blank = t => ({ need: "", info: t, lw: "", tiles: "", why: "", detail: "" });
     if (!p) return blank(`<div class="hnote">Loading…</div>`);
     if (p.none) return blank(`<div class="hnote">No sales history loaded for this store.</div>`);
     const G = tmGuide(), sp = spmhFor(G, num), own = +((G.adj || {})[num]) || 0, PS = periodsFor(p.today);
@@ -720,6 +732,14 @@
         if (!s || !s.n) return `<span class="hmuted">Crew experience: no start dates for this store's crew</span>`;
         const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)} on average</b> <span class="hmuted">(company ${expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""} · ${s.n} people${s.missing ? `, ${s.missing} without a start date left out` : ""})</span>
           <br><b>${s.fresh} new in the last 90 days</b> <span class="hmuted">(${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})</span>`; })()}</div>`;
+    // people: the number they judge by. This week's need next to who the store has now
+    const N = weekNeed({ num, week: R.week.D }), E0 = crewExp(), s0 = E0 && E0.by[num];
+    if (N) {
+      const need = N.crew + N.shift, hv = N.have ? N.have.crew + N.have.shift : s0 ? s0.n + s0.missing : null, gap = hv == null ? null : need - hv;
+      out.need = `<div class="tmneed"><div class="tmsec">People needed this week</div>
+        <div class="tmbig"><b>${need}</b> <span>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</span></div>
+        <div class="tmhave">${hv == null ? `<span class="hmuted">Roster not loaded</span>` : `Has now <b>${hv}</b>${N.have ? ` <span class="hmuted">(${N.have.crew} crew + ${N.have.shift} shift)</span>` : ` <span class="hmuted">hourly people</span>`} · <span class="tmgap ${Math.abs(gap) <= 1 ? "ok" : gap > 0 ? "short" : "over"}">${Math.abs(gap) <= 1 ? "about right" : gap > 0 ? `${gap} short` : `${-gap} more than needed`}</span>`}</div></div>`;
+    } else out.need = `<div class="tmsec">People needed this week</div><div class="hnote">No sales plan for this week yet.</div>`;
     // last full week of the Labor Variance report: what these settings would have suggested vs what happened
     const w = p.lv && p.lv.last;
     if (w) {
@@ -738,11 +758,10 @@
         <div><b>${nf0.format(r.hours)}</b> hrs</div><div class="hmuted">${nf0.format(r.open)} open hrs · ${r.open ? nf1(r.hours / r.open) : "–"} avg on floor</div></div>`; }).join("")}</div>
       <div class="tmnote">${TM.k[num] != null ? `Sales typed: ${pctS(TM.k[num] - 1)} vs forecast · <a href="#" data-tmfc="${esc(num)}">back to forecast</a>` : "Forecast sales, actual where loaded"}</div>`;
     // where the chosen period's hours come from, factor by factor
-    const N = weekNeed({ num, week: R.week.D });
     const parts = [[`Sales ÷ ${usd(sp)}`, V.fromSales - V.exp - V.newh], ["Crew experience", V.exp, true], ["New hires", V.newh, true], [`Minimum ${G.min} people`, V.floorTop], ["Fixed open/close/prep", V.fixed], ["Rush help", V.rush]];
     out.why = `<div class="tmsec">Where the ${nf0.format(V.hours)} hours come from · ${esc(V.per.label)}</div>
       <table class="hhtab tmtab">${parts.map(([l, v, sg]) => `<tr><td>${l}</td><td>${Math.abs(v) > 0.5 ? (v > 0 ? "+" : "−") + nf0.format(Math.abs(v)) : "–"}</td></tr>`).join("")}<tr><td><b>Suggested</b></td><td><b>${nf0.format(V.hours)}</b></td></tr></table>
-      <div class="tmnote">${N ? `This week needs <b>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</b>${N.have ? ` · on roster ${N.have.crew} crew, ${N.have.shift} shift` : ""}` : ""}</div>`;
+`;
     // the days (week or pay period) or the weeks (month)
     const rows = TM.view === "month" ? (() => { const W = []; V.D.forEach(x => { const k = mondayOf(x.iso), l = W[W.length - 1]; if (l && l.k === k) { l.sales += x.sales; l.hours += x.hours; l.open += x.open; l.to = x.iso; } else W.push({ k, from: x.iso, to: x.iso, sales: x.sales, hours: x.hours, open: x.open }); });
         return W.map(x => `<tr><td>${dlab(x.from, { month: "short", day: "numeric" })}–${x.to.slice(8).replace(/^0/, "")}</td><td>${usdK(x.sales)}</td><td><b>${nf0.format(x.hours)}</b></td><td class="hmuted">${x.open}</td></tr>`); })()
@@ -750,7 +769,7 @@
     out.detail = `<table class="hhtab tmtab tmdays"><tr><th>${TM.view === "month" ? "Week" : "Day"}</th><th>Sales</th><th>Hours</th><th>Open</th></tr>${rows.join("")}</table>`;
     return out;
   }
-  const SECS = ["info", "lw", "tiles", "why", "detail"];
+  const SECS = ["need", "info", "lw", "tiles", "why", "detail"];
   function tmColHead(num, i) {
     const all = visibleStores().map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1]));
     return `<select data-tmstore="${i}">${all.map(([n, nm]) => `<option value="${esc(n)}" ${n === num ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select>`;
@@ -780,13 +799,13 @@
         <label class="htsl tmsm">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
         <label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
         <label>Fixed hrs a day (open, close, prep) <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
-        <label title="Extra sales hours for a greener crew: this % for each year the store's crew averages newer than the company, less for a more experienced crew.">Newer crew: + % hours per year <input id="tmExp" type="number" min="0" max="30" step="1" value="${G.expPct}" style="width:56px"></label>
-        <label title="Extra sales hours for a store with more people hired in the last 90 days: this % for each 10 points above the company's share, less below it.">New hires: + % hours per 10 pts <input id="tmNew" type="number" min="0" max="30" step="1" value="${G.newPct}" style="width:56px"></label>
+        ${stepCtl("tmExp", "Crew experience", G.expPct, "Extra sales hours for a greener crew, fewer for a more experienced one")}
+        ${stepCtl("tmNew", "New hires", G.newPct, "Extra sales hours for a store with more of its crew hired in the last 90 days, fewer with less")}
         <label>Rush help, extra people <input id="tmRush" type="number" min="0" max="4" step="1" value="${G.rush}" style="width:52px"></label>
         <span class="grow"></span>
         <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>Save for all stores</button>
       </div>
-      <div class="hnote tmhelp">How the crew boxes work: at <b>10</b>, a crew 1 year newer than the company average gets 10% more sales hours, and 1 year more experienced gets 10% fewer. New hires at <b>10</b>: a store with 25% of its crew hired in the last 90 days, against 15% for the company, gets 10% more. 0 turns either off. Together they never move a store more than 30%.</div>
+      <div class="hnote tmhelp">Crew sliders: how much a store's crew moves its hours, from None to Very high. At Medium, a crew 1 year newer than the company average gets 10% more sales hours (1 year more experienced, 10% fewer), and a store with 10 points more of its crew hired in the last 90 days gets 10% more. Together they never move a store more than 30%. Drag and watch the people counts; nothing is saved until you press Save.</div>
       <div class="hnote tmmath">${esc(tmWords(G))}</div>
       <div class="hnote" id="tmChain"></div>
       <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per man hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
@@ -855,7 +874,7 @@
   function tmRefresh(skip) {   // numbers moved: redraw the sections, but leave the box being typed in alone
     const G = tmGuide(), saved = Object.assign({}, DEFAULT_GUIDE, GUIDE);
     const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
-    set("tmSpV", usd(G.spmh)); set("tmPctV", (G.salesPct > 0 ? "+" : "") + G.salesPct + "%");
+    set("tmSpV", usd(G.spmh)); [["tmExp", G.expPct], ["tmNew", G.newPct]].forEach(([id, v]) => { set(id + "V", STEP_NAMES[stepIdx(+v || 0)]); set(id + "S", stepNote(id, +v || 0)); }); set("tmPctV", (G.salesPct > 0 ? "+" : "") + G.salesPct + "%");
     const mm = document.querySelector(".tmmath"); if (mm) mm.textContent = tmWords(G);
     const b = document.querySelector("[data-tmsave]"); if (b) b.disabled = !FACTORS.some(k => +G[k] !== +saved[k]);
     const cache = {};
@@ -876,8 +895,8 @@
     else if (t.id === "tmMin") g.min = Math.max(1, +t.value || 1);
     else if (t.id === "tmFix") g.fixed = Math.max(0, +t.value || 0);
     else if (t.id === "tmRush") g.rush = Math.max(0, Math.round(+t.value || 0));
-    else if (t.id === "tmExp") g.expPct = Math.min(30, Math.max(0, +t.value || 0));
-    else if (t.id === "tmNew") g.newPct = Math.min(30, Math.max(0, +t.value || 0));
+    else if (t.id === "tmExp") g.expPct = STEPS[+t.value] || 0;
+    else if (t.id === "tmNew") g.newPct = STEPS[+t.value] || 0;
     else if (t.dataset.tmadj) TM.adj[t.dataset.tmadj] = +t.value || 0;
     else if (t.dataset.tmsales) {   // typed sales for one period: the store's whole forecast scales to match
       const n = t.dataset.num, p = TM.pics[n]; if (!p || p.none) return;
