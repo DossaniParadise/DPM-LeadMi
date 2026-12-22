@@ -57,6 +57,27 @@ test("roles follow LeadMi's order", () => {
   assert.equal(r("nobody@x.com"), null);
 });
 
+test("Settings → Admins ticks decide who is an admin", async () => {
+  const M = Object.assign({}, MASTER, { admins: Object.assign({}, MASTER.admins, { r: { email: "rahim@dossaniparadise.com", tier: "overwatch" }, x: { email: "only@dossaniparadise.com", tier: "overwatch" } }),
+    vps: Object.assign({}, MASTER.vps, { v2: { email: "Rahim@dossaniparadise.com" } }), areaCoaches: Object.assign({}, MASTER.areaCoaches, { c9: { email: "Claudia@dossaniparadise.com" } }) });
+  const r = (e, on) => handler._t.roleFor(M, e, on);
+  assert.equal(r("Claudia@dossaniparadise.com"), "admin");
+  assert.equal(r("claudia@dossaniparadise.com", { "claudia@dossaniparadise.com": false }), "coach");
+  assert.equal(handler._t.roleFor(MASTER, "claudia@dossaniparadise.com", { "claudia@dossaniparadise.com": true }), null, "gone from FindMi");
+  assert.equal(r("cee@dossaniparadise.com", { "cee@dossaniparadise.com": true }), "admin");
+  assert.equal(r("rahim@dossaniparadise.com"), "admin");
+  assert.equal(r("rahim@dossaniparadise.com", { "rahim@dossaniparadise.com": false }), "support");
+  assert.equal(r("only@dossaniparadise.com", { "only@dossaniparadise.com": false }), null);
+  assert.equal(r("itsupport@dossaniparadise.com", { "itsupport@dossaniparadise.com": false }), "admin", "can't be locked out");
+  // and the list is read from the database when access is renewed
+  db["config/admins"] = { fields: { on: { mapValue: { fields: { "dee@dossaniparadise.com": { booleanValue: true } } } } } };
+  const on = await call({ action: "refresh", idToken: idToken({ lmEmail: "dee@dossaniparadise.com", lmRole: "coach" }) });
+  db["config/admins"].fields.on.mapValue.fields["dee@dossaniparadise.com"].booleanValue = false;
+  const off = await call({ action: "refresh", idToken: idToken({ lmEmail: "dee@dossaniparadise.com", lmRole: "admin" }) });
+  delete db["config/admins"];
+  assert.equal(on.body.role, "admin"); assert.equal(off.body.role, "coach");
+});
+
 test("status, send, wrong code, right code, one use", async () => {
   assert.deepEqual((await call({ action: "status" })).body.ready, true);
   assert.equal((await call({ action: "send", email: "nobody@x.com" })).code, 404);
