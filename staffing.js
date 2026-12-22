@@ -397,6 +397,14 @@
   .stf .stf-heat .c.gap{outline:2px solid var(--red,#e8091b);outline-offset:-2px}
   .stf .stf-heat .hd{color:var(--muted,#64748b);text-align:center;align-self:end}
   .stf .stf-heat .rl{color:var(--ink-2,#334155);font-weight:700;align-self:center}
+  .stf .stf-covtile{margin:0 14px 12px;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm)}
+  .stf .stf-covtile>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px}
+  .stf .stf-covtile>summary::-webkit-details-marker{display:none}
+  .stf .stf-covtile>summary:hover{background:var(--tint,#eef0fb)}
+  .stf .stf-covtile>summary .car{color:var(--muted,#64748b);transition:transform .12s}
+  .stf .stf-covtile[open]>summary .car{transform:rotate(90deg)}
+  .stf .stf-covtile[open]>summary{border-bottom:1px solid var(--line,#dee1e8);border-radius:12px 12px 0 0}
+  .stf .stf-covtile .stf-covbody{overflow-x:auto}
   .stf .stf-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.72rem;color:var(--muted,#64748b);align-items:center}
   .stf .stf-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
   .stf .stf-empty{padding:36px 20px;text-align:center;color:var(--muted,#64748b);font-size:.85rem}
@@ -894,6 +902,21 @@
     return h + "</tbody></table></div>";
   }
 
+  // Hour-by-hour coverage for the open store's sheet. compute() covers every store, so it's kept for a short while.
+  let COV = null;
+  global.addEventListener("leadmi-data", () => { COV = null; });
+  function coverageFor(LM) {
+    if (!COV || COV.LM !== LM || Date.now() - COV.at > 60000) COV = { LM, at: Date.now(), res: compute(LM, {}) };
+    return COV.res;
+  }
+  function covTile(s) {
+    const res = lastMount && lastMount.LM ? coverageFor(lastMount.LM) : null, r = res && res.rows.find(x => x.num === s.num);
+    if (!r) return "";
+    const when = res.from ? `${fmtDay(res.from)} – ${fmtDay(res.to)}` : "";
+    const pill = !r.hasPunches ? `<span class="pill na">No punches in these dates</span>` : r.gapHours ? `<span class="pill bad">${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"} with crew and no manager</span>` : `<span class="pill ok">A manager on every hour</span>`;
+    return `<details class="stf-covtile" data-covtile ${state.covOpen ? "open" : ""}><summary><span class="car">▸</span><b>Hour-by-hour coverage</b>${pill}<span class="stf-note">${esc(when)}</span><span class="grow"></span><span class="stf-note">${state.covOpen ? "Click to fold" : "Click to see each hour"}</span></summary>
+      <div class="stf-covbody">${heatInner(r, res)}</div></details>`;
+  }
   function benchSheet(s, M) {
     if (!s) return "";
     const edit = G.canEdit();
@@ -961,6 +984,7 @@
         ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
         ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
+      ${covTile(s)}
       ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
       <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors."}</div>
@@ -1189,12 +1213,17 @@
       dr.addEventListener("keydown", e => { if (e.key === "Escape") { state.bpick = ""; renderNow(); } });
     }
     on("bpclose", "click", () => { state.bpick = ""; rerenderLast(); });
+    const ct = el.querySelector("[data-covtile]");
+    if (ct) {
+      ct.addEventListener("toggle", () => { if (state.covOpen !== ct.open) { state.covOpen = ct.open; const n = ct.querySelector("summary .grow + .stf-note"); if (n) n.textContent = ct.open ? "Click to fold" : "Click to see each hour"; } });
+      ct.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerenderLast(); }));
+    }
     if (sel) bindBenchBoard(el, sel);
   }
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "", covOpen: false };
 
   function pips(have, target) {
     let h = "";
@@ -1269,12 +1298,8 @@
     return kind === "crew" ? `rgba(14,116,144,${a})` : kind === "gap" ? `rgba(232,9,27,${a})` : `rgba(37,29,127,${a})`;
   }
 
-  function detail(r, res) {
-    if (!r) return "";
-    const person = (m, extra) => `<div class="stf-person"><span>${esc(m.name)}${m.guess ? ' <span class="pill info" title="Guessed from salaried punches; FindMi has no GM/AGM for this store">guess</span>' : ""}${m.train ? ' <span class="pill train">training</span>' : ""}</span><span class="h">${extra}</span></div>`;
-    const mgrLine = (list, title, target) => `<div class="stf-sec"><h4><span>${title}</span><span>${list.length}/${target}</span></h4>${list.length ? list.map(m => person(m, m.onClock === false ? '<span style="color:var(--warn,#b45309)">no punches</span>' : (m.hours || 0).toFixed(1) + " h")).join("") : '<div class="stf-person" style="color:var(--bad,#b91c1c)">Open seat</div>'}</div>`;
-    const benchSec = `<div class="stf-sec"><h4><span>Bench</span><span>${r.ready.length} ready now or within a month</span></h4>${r.ready.length ? r.ready.map(x => `<div class="stf-person"><span>${esc(x.name)}</span><span class="pill ok">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") : '<div class="stf-note">Nobody coded R or R1 yet.</div>'}<button class="btn xs" data-open-bench="${esc(fmNumOf(r.num))}" style="margin-top:6px">Open bench plan</button></div>`;
-
+  // Hour-by-hour coverage for one store (managers, crew, hours with no manager), shared by the old coverage view and the Bench Plan sheet.
+  function heatInner(r, res) {
     const H = r.heat, mode = state.heatMode;
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
     let max = 0; grid.forEach(row => row.forEach(v => { if (v > max) max = v; }));
@@ -1292,6 +1317,24 @@
     hm += `</div>`;
     const worst = Object.entries(r.gapByDowHour).sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([k, n]) => { const [d, h] = k.split("|"); return `${DOW[d]} ${hourLabel(+h)}m (${n}×)`; });
+    return `<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : "day"}</span></h4>
+          <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
+        <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
+        <div class="stf-sec stf-legend">
+          ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
+            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
+        </div>
+        <div class="stf-sec"><h4><span>Where coverage breaks${tip(`An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.`)}</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="stf-note">A manager was on the clock every hour crew was working.</div>'}
+</div>
+`;
+  }
+
+  function detail(r, res) {
+    if (!r) return "";
+    const person = (m, extra) => `<div class="stf-person"><span>${esc(m.name)}${m.guess ? ' <span class="pill info" title="Guessed from salaried punches; FindMi has no GM/AGM for this store">guess</span>' : ""}${m.train ? ' <span class="pill train">training</span>' : ""}</span><span class="h">${extra}</span></div>`;
+    const mgrLine = (list, title, target) => `<div class="stf-sec"><h4><span>${title}</span><span>${list.length}/${target}</span></h4>${list.length ? list.map(m => person(m, m.onClock === false ? '<span style="color:var(--warn,#b45309)">no punches</span>' : (m.hours || 0).toFixed(1) + " h")).join("") : '<div class="stf-person" style="color:var(--bad,#b91c1c)">Open seat</div>'}</div>`;
+    const benchSec = `<div class="stf-sec"><h4><span>Bench</span><span>${r.ready.length} ready now or within a month</span></h4>${r.ready.length ? r.ready.map(x => `<div class="stf-person"><span>${esc(x.name)}</span><span class="pill ok">${esc(CODE_LABEL[x.code] || x.code)}</span></div>`).join("") : '<div class="stf-note">Nobody coded R or R1 yet.</div>'}<button class="btn xs" data-open-bench="${esc(fmNumOf(r.num))}" style="margin-top:6px">Open bench plan</button></div>`;
+
 
     const shiftList = r.shift.map(e => person(e, e.hours.toFixed(1) + " h · last " + fmtDay(e.last))).join("") || '<div class="stf-person" style="color:var(--bad,#b91c1c)">None on the clock</div>';
     const other = r.otherSal.length ? `<div class="stf-sec"><h4><span>Other salaried on the clock</span><span>${r.otherSal.length}</span></h4>${r.otherSal.map(e => person(e, e.hours.toFixed(1) + " h")).join("")}<div class="stf-note">Salaried punches that FindMi doesn't list as this store's GM or AGM (could be an MIT, a cover manager, or FindMi needs updating).</div></div>` : "";
@@ -1303,17 +1346,7 @@
         <div class="stf-sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev || r.joined.length || r.left.length ? `<div class="stf-note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">Joined:</b> ${esc(r.joined.map(e => e.name + " (" + e.why + ")").join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">Left:</b> ${esc(r.left.map(e => e.name + " (" + e.why + ")").join(", "))}` : ""}${!r.joined.length && !r.left.length ? "No manager changes this period." : ""}</div>` : ""}</div>
         ${other}${benchSec}
       </div>
-      <div class="stf-panel">
-        <div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : "day"}</span></h4>
-          <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
-        <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
-        <div class="stf-sec stf-legend">
-          ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
-            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
-        </div>
-        <div class="stf-sec"><h4><span>Where coverage breaks${tip(`An hour counts as "no manager" when crew logged 30+ minutes in it and managers (GM, AGM, shift) logged under 30.`)}</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : '<div class="stf-note">A manager was on the clock every hour crew was working.</div>'}
-</div>
-      </div>
+      <div class="stf-panel">${heatInner(r, res)}</div>
     </div>`;
   }
 
@@ -1366,10 +1399,9 @@
     lastMount = { container, LM }; pendingRender = false;
     startBench();
     const edit = G.canEdit();
-    const tabs = [["bench", "Bench plan"], ["coverage", "Staffing & coverage"]];
+    state.view = "bench";   // Staffing & coverage is now a tile on each store's sheet; renderCoverage stays for bringing the old view back
     container.innerHTML = `<div class="stf">
-      <div class="stf-bar"><h2 class="stf-title">Bench &amp; Staffing</h2>
-        <div class="seg">${tabs.map(([k, l]) => `<button data-view="${k}" class="${state.view === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="stf-bar"><h2 class="stf-title">Bench Plan</h2>
         <span class="grow"></span>
       </div>
       ${BENCH.err ? `<div class="stf-note" style="color:var(--bad,#b91c1c)">${esc(BENCH.err)}</div>` : ""}
@@ -1395,6 +1427,14 @@
     });
   }
 
+  // Which Director, District Manager and store Bench Plan has open, so Certifications can open the same one (and back).
+  global.LMBenchPlace = {
+    get: () => ({ do: state.bdo, dm: state.bdm, store: state.bsel }),
+    set(p) {
+      const S = G.session(); state.landed = S ? (S.refId || S.email || S.role || "") : "";   // don't let the first-visit landing undo this
+      state.bdo = p.do || ""; state.bdm = p.dm || ""; state.bsel = p.store || ""; state.bpick = ""; state.bf = ""; state.bq = "";
+    }
+  };
   global.renderStaffing = render;
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   global.LeadMiStaffing = { compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };

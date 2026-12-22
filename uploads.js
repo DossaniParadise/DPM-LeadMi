@@ -61,9 +61,9 @@
     const pays = LM.payrollPeriods || [];
     const list = [
       { id: "punches", label: "Time punches", file: "TimePunches.csv", every: "Every Monday", need: P.week, loaded: (LM.available || {}).to || "",
-        go: "setTab('labor');openLaborImport()", btn: "Labor import" },
+        go: "openLaborImport()", btn: "Labor import" },
       { id: "payroll", label: "Payroll", file: "Payroll.csv", every: "Every Monday", need: P.week, loaded: pays.length ? pays[pays.length - 1].to || "" : "",
-        go: "setTab('labor');openLaborImport()", btn: "Labor import" }
+        go: "openLaborImport()", btn: "Labor import" }
     ];
     if (root.openSalesImport) {
       // the Labor Variance importer lives in sales.js; listed once sales.js can read it
@@ -108,6 +108,9 @@
         <td class="l">${x.loaded ? esc(fmt(x.loaded)) : '<span class="muted">nothing yet</span>'}</td>
         <td class="l">${x.done ? `<span class="pill ok">Done</span> <span class="sub">next ${esc(fmtS(x.nextDue))}</span>` : x.dueNow ? `<span class="pill bad">Due ${esc(fmtS(x.need.dueOn))}</span>` : `<span class="pill na">Next ${esc(fmtS(x.nextDue))}</span>`}</td>
         <td class="l"><button class="btn xs ${x.dueNow ? "primary" : ""}" onclick="closeModal('setModal');${x.go}">⬆ Upload</button></td></tr>`).join("")}
+      ${(() => { const H = (root.LM || {}).hrFile; return `<tr><td class="l"><b>HR report</b><div class="sub">Advanced Report Writer .xlsx: start dates</div></td><td class="l">When it changes</td><td class="l">Everyone on it</td>
+        <td class="l">${H && H.at ? esc(fmt(ymd(new Date(H.at)))) : '<span class="muted">nothing yet</span>'}</td><td class="l">${H ? `<span class="pill ok">Loaded</span>` : `<span class="pill na">Not loaded</span>`}</td>
+        <td class="l"><button class="btn xs" onclick="closeModal('setModal');openLaborImport()">⬆ Upload</button></td></tr>`; })()}
       </tbody></table></div>
       ${root.openHrMismatches && (root.LM || {}).hrRows && root.LM.hrRows.length ? `<div style="margin-top:12px;"><button class="btn xs" onclick="closeModal('setModal');openHrMismatches()">Name mismatches for HR</button> <span class="sub">RTI names that don't match the HR report, to send to HR</span></div>` : ""}`;
   }
