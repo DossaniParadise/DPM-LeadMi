@@ -525,11 +525,12 @@
     const d = BENCH.docs["target_" + fnum] || {}, h = storeHistory(LM)[fnum] || null;
     // the suggestion is LeadMi's one people count (Sales → Tune's blend of weekly sales and hours) once that store's sales
     // have loaded; until then, or without sales history, the punch-history suggestion below
-    const L = typeof global.LMPeopleGoal === "function" ? global.LMPeopleGoal(fnum) : null;
+    const L0 = typeof global.LMPeopleGoal === "function" ? global.LMPeopleGoal(fnum) : null, wait = !!(L0 && L0.loading), L = wait ? null : L0;
     const isSet = k => d[k] !== undefined && d[k] !== null && d[k] !== "" && !isNaN(+d[k]);
-    const pick = (k, sug, def, ls) => isSet(k) ? { v: +d[k], src: "set" } : ls != null ? { v: ls, src: "leadmi" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
-    const t = { gm: pick("gm", null, 1), agm: pick("agm", null, 1), shift: pick("shift", h && h.shift, DEFAULT_TARGETS.shift, L && L.shift), team: pick("team", h && h.team, 0, L && L.crew) };
-    return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, goal: L, by: d.by || "", at: d.at || 0 };
+    // while LeadMi is still counting (sales, punches or HR still loading) the goal says so instead of showing a stand-in that changes
+    const pick = (k, sug, def, ls, w) => isSet(k) ? { v: +d[k], src: "set" } : w ? { v: sug != null ? sug : def, src: "loading" } : ls != null ? { v: ls, src: "leadmi" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
+    const t = { gm: pick("gm", null, 1), agm: pick("agm", null, 1), shift: pick("shift", h && h.shift, DEFAULT_TARGETS.shift, L && L.shift, wait), team: pick("team", h && h.team, 0, L && L.crew, wait) };
+    return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, goal: L, counting: wait && (!isSet("shift") || !isSet("team")), by: d.by || "", at: d.at || 0 };
   }
   function canSetTargets() {
     return G.canEdit();   // who may edit is set per person in Settings → People & access
@@ -539,6 +540,7 @@
   function whyTarget(T, k) {
     const src = T.src[k], v = T[k], H = T.hist;
     const label = { shift: "shift managers", team: "team members", gm: "GM", agm: "AGM" }[k];
+    if (src === "loading") return `LeadMi is still counting this store's ${label}: sales, punches or HR are still loading.`;
     if (src === "set") return `Target of ${v} ${label} set by ${T.by || "a manager"}${T.at ? " on " + new Date(T.at).toLocaleDateString() : ""}.`;
     if (src === "leadmi" && T.goal) return `${v} ${label}: LeadMi's count for this store (${T.goal.label}), from an average week of sales.\nAdmins set how it's counted in Settings → Tune people formula.\nType a goal to set your own.`;
     if (src === "default" || !H) return `Company default of ${v} ${label}: not enough punch history at this store to suggest a number yet.`;
@@ -549,13 +551,14 @@
   }
   function tgt(T, k) {
     const v = T[k], src = T.src[k], why = esc(whyTarget(T, k));
-    return `<span class="stf-goal" data-tip="${why}" tabindex="0">goal ${v}</span>`;
+    return `<span class="stf-goal" data-tip="${why}" tabindex="0">goal ${src === "loading" ? "…" : v}</span>`;
   }
   // Plain-words gap: "Hire 2" / "Full" / "1 extra", with an icon so it doesn't rely on color
   // A store's badge shows the shortage first: extra team members don't cover missing shift managers.
   function storeGap(s) {
     const short = Math.max(0, -s.varShift) + Math.max(0, -s.varTeam), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
+    if (s.T && s.T.counting) return `<span class="stf-gap"${t}>Counting…</span>`;
     const up = upCount(s);
     return (short ? `<span class="stf-gap need"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over"${t}>${extra} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`)
       + (up ? ` <span class="stf-gap up"${t}>⬆ ${up} to consider promoting</span>` : "");
@@ -1104,8 +1107,9 @@
     const items = [
       !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
       !s.agm.length ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
-      s.varShift < 0 ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.shift.length}, goal ${s.target})` } : null,
-      s.varTeam < 0 ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.tm.length}, goal ${s.T.team})` } : null,
+      s.T.counting ? { text: "Counting the goal…", tip: "LeadMi is still loading sales, punches or HR for this store." } : null,
+      s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.shift.length}, goal ${s.target})` } : null,
+      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.tm.length}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
       (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
@@ -1818,6 +1822,6 @@
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) LMOrg.go({}); rerenderLast(); window.scrollTo({ top: 0 }); };
-  global.LeadMiStaffing = { ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
+  global.LeadMiStaffing = { history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);

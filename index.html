@@ -748,7 +748,7 @@ Roster, certificates, talent notes, bench plans and labor history are saved in L
 </div>
 <div class="backdrop" id="setModal">
   <div class="modal wide">
-    <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
+    <div class="mh"><h3>Settings</h3><button class="btn primary admin-only" id="setTune" style="margin-left:auto;margin-right:8px" onclick="closeModal('setModal'); if (window.LMOpenTuner) LMOpenTuner();" title="How many people LeadMi asks each store for: weekly sales, hours, or a blend. Admins only.">Tune people formula</button><button class="x" onclick="closeModal('setModal')">×</button></div>
     <div class="set-tabs seg" id="setTabs">
       <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
       <button data-pane="uploads" onclick="setPane('uploads')" class="all-admin-only">Uploads</button>
