@@ -138,7 +138,7 @@
   }
   // forecast sales per clock hour (index 0 = midnight) from a day forecast
   function hourly(f) { const h = new Float64Array(24); if (!f || !f.shape) return h; for (let i = 0; i < QH; i++) h[i >> 2] += f.shape[i] * f.total; return h; }
-  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
+  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, perTM: 0, crewHrs: 0, mgrRatio: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
   // open: true/false from the store's FindMi hours; undefined = unknown, so go by sales
   function staffFor(sales, G, open) { G = G || DEFAULT_GUIDE; if (open === false || (open === undefined && sales < G.open)) return 0; return Math.max(G.min, Math.round(G.base + sales / G.per)); }
   // SPMH: the store's target sales per man hour (company target + the store's own +/− $)
@@ -601,7 +601,7 @@
   .tmcmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 4px; } .tmc .hk { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .tmc.alt > b { font-size: 1.35rem; color: var(--muted); } .tmc.alt .hk { opacity: .8; } .wayt { display: inline-flex; gap: 4px; align-items: center; font-size: .8rem; } .wayt .btn { padding: 3px 10px; }
   .tmc > b { display: inline-block; font-size: 2rem; line-height: 1.1; color: var(--navy); } .tmc:last-child > b { color: var(--ink); } .tmcs { font-size: .74rem; color: var(--ink-2); }
-  .tmgaps { margin-top: 4px; font-size: .86rem; } .tmact { margin-top: 4px; font-size: .95rem; }
+  .tmgaps { margin-top: 4px; font-size: .86rem; } .tmmatch { font-size: .78rem; margin-top: 2px; width: fit-content; } .tmact { margin-top: 4px; font-size: .95rem; }
   .tmhave { margin-top: 2px; } .tmgap { font-weight: 700; } .tmgap.ok { color: #15803d; } .tmgap.short { color: #b91c1c; } .tmgap.over { color: #b45309; }
   .tmbox .tmstep input[type=range] { width: 140px; } .tmbox .tmstep b { font-size: 1rem; min-width: 4.6em; } .tmbox .tmstep span.hmuted { font-size: .72rem; min-width: 13em; }
   .tmtiles2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tmavg b { font-size: 1.15rem; }
@@ -701,16 +701,19 @@
     for (let i = 0; i < 364; i++) { const x = tot(S, addDays(asOf, -i)); if (x) { t += x; n++; } }
     return n >= 28 ? { v: n >= 350 ? t : t * 364 / n, days: n, full: n >= 350 } : null;
   }
-  const perTM = A => A < LOW ? DIV_LOW : A >= HIGH ? DIV_HIGH : DIV_LOW + (DIV_HIGH - DIV_LOW) * (A - LOW) / (HIGH - LOW);
+  function perTM(A, G) {   // sales per team member: BK's $1,200 under $1.2M a year, $1,500 from $1.5M; Tune can move both (small stores stay at 80%)
+    const hi = +((G || {}).perTM) > 0 ? +G.perTM : DIV_HIGH, lo = hi * DIV_LOW / DIV_HIGH;
+    return A < LOW ? lo : A >= HIGH ? hi : lo + (hi - lo) * (A - LOW) / (HIGH - LOW);
+  }
   function weekNeed(p) {
     const hours = p.week.reduce((a, x) => a + (x.hours || 0), 0), open = p.week.reduce((a, x) => a + (x.open || 0), 0);
     const sales = p.week.reduce((a, x) => a + (+(x.val != null ? x.val : x.sales) || 0), 0);
     if (!(sales > 0)) return null;
-    const Y = yearSales(p.S, p.asOf), A = Y ? Y.v : sales * 52, div = perTM(A), base = sales / div;
-    const G = withExp(p.G || guideFor(p.num)), d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
+    const Y = yearSales(p.S, p.asOf), A = Y ? Y.v : sales * 52;
+    const G = withExp(p.G || guideFor(p.num)), div = perTM(A, G), base = sales / div, d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
     const R = rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R ? null : haveFrom(p.num);
-    return { sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num)) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    return { sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
@@ -727,18 +730,53 @@
     return (way || getWay()) === "hours" && Q ? { crew: Q.crew, shift: Q.shift, why: spmhWhy(Q), label: "by hours", way: "hours" } : { crew: N.crew, shift: N.shift, why: needWhy(N), label: "by weekly sales", way: "sales" };
   }
   const wayToggle = () => { const w = getWay(); return `<span class="wayt"><span class="hmuted tmtip" tabindex="0" data-tip="Pick which count leads.\nWeekly sales: BK's roster rule.\nHours: this week's suggested hours turned into people.\nOnly changes your screen.">Count people by</span> <button class="btn ${w === "sales" ? "primary" : ""}" data-way="sales">Weekly sales</button><button class="btn ${w === "hours" ? "primary" : ""}" data-way="hours">Hours</button></span>`; };
-  function spmhNeed(hours, open, R, spmh) {
-    const H = R && R.targets && R.targets.hist, ratio = (H && H.ratio) || 1.5, avgShift = (H && H.avgShift) || 35, avgCrew = (H && H.avgCrew) || 25;
+  /* Hours a week per person, from punches: the last 6 full weeks (Mon–Sun) of punches loaded, per role (Crew, Mgmt Hrly).
+     A person's first week (when they started inside the punch history) and last week (when they stopped) are left out,
+     since a part week would pull the average down. Kept per store and for every store of the same brand. */
+  const PH_WEEKS = 6, PH_MIN = 12;   // fewer than 12 person-weeks at a store: too few to trust
+  let PH = { key: "", v: null };
+  function punchHours() {
+    const P = (root.LM && root.LM.punches) || [], key = P.length + "|" + (P.length ? P[0].date + P[P.length - 1].date : "");
+    if (PH.key === key) return PH.v;
+    let lo = "9999", hi = ""; const first = {}, last = {};
+    P.forEach(p => { if (!p.date || !p.empId) return; if (p.date < lo) lo = p.date; if (p.date > hi) hi = p.date;
+      if (!first[p.empId] || p.date < first[p.empId]) first[p.empId] = p.date; if (!last[p.empId] || p.date > last[p.empId]) last[p.empId] = p.date; });
+    if (!hi) { PH = { key, v: null }; return null; }
+    const to = dowOf(hi) === 0 ? hi : addDays(mondayOf(hi), -1), from = addDays(mondayOf(to), -7 * (PH_WEEKS - 1)), ew = {};
+    P.forEach(p => { if (p.date < from || p.date > to || (p.role !== "Crew" && p.role !== "Mgmt Hrly")) return;
+      const wk = mondayOf(p.date), k = p.empId + "|" + wk, e = ew[k] || (ew[k] = { store: p.store, role: p.role === "Crew" ? "crew" : "shift", h: 0, wk, emp: p.empId }); e.h += +p.hours || 0; });
+    const by = {}, br = {}, add = (o, k, role, h) => { const x = o[k] || (o[k] = { crew: { h: 0, n: 0 }, shift: { h: 0, n: 0 } }); x[role].h += h; x[role].n++; };
+    Object.values(ew).forEach(e => {
+      if (first[e.emp] > lo && mondayOf(first[e.emp]) === e.wk) return;        // started that week
+      if (last[e.emp] < addDays(hi, -7) && mondayOf(last[e.emp]) === e.wk) return;  // stopped that week
+      add(by, e.store, e.role, e.h); add(br, (SIDX()[e.store] || {}).brand || "bk", e.role, e.h); });
+    PH = { key, v: { from, to, by, br } }; return PH.v;
+  }
+  // { crew, shift } average hours a week, for the store and for its brand; n = person-weeks behind each
+  function hoursPer(num) {
+    const V = punchHours(); if (!V) return null;
+    const avg = x => x && x.n ? { v: x.h / x.n, n: x.n } : null, s = V.by[num], b = V.br[(SIDX()[num] || {}).brand || "bk"];
+    return { from: V.from, to: V.to, store: { crew: avg(s && s.crew), shift: avg(s && s.shift) }, co: { crew: avg(b && b.crew), shift: avg(b && b.shift) } };
+  }
+  function spmhNeed(hours, open, R, spmh, G, num) {
+    const H = R && R.targets && R.targets.hist, g = G || {}, P = num != null ? hoursPer(num) : null;
+    // hours per person: the Tune slider if set, else every store of the brand (a short-staffed store's own long weeks would hide its shortage)
+    const pick = role => +((P && P.co[role]) || {}).v || 0, own = role => P && P.store[role] && P.store[role].n >= PH_MIN ? P.store[role].v : null;
+    const avgCrew = +g.crewHrs > 0 ? +g.crewHrs : pick("crew") || 25, avgShift = pick("shift") || 35, ratio = +g.mgrRatio > 0 ? +g.mgrRatio : (H && H.ratio) || 1.5;
     const sal = H && H.sal ? H.sal : (R ? R.gm.length + R.agm.length : 2) * 45, mgr = Math.min(hours, open * ratio), crewH = Math.max(0, hours - mgr);
-    return { hours, open, spmh, ratio, avgShift, avgCrew, sal, mgr, crewH, shift: Math.max(0, Math.ceil((mgr - sal) / avgShift)), crew: Math.ceil(crewH / avgCrew), fromPunches: !!H };
+    return { hours, open, spmh, ratio, avgShift, avgCrew, sal, mgr, crewH, shift: Math.max(0, Math.round((mgr - sal) / avgShift)), crew: Math.round(crewH / avgCrew),
+             punches: !!pick("crew"), ownCrew: own("crew"), ownShift: own("shift"), ownN: P && P.store.crew ? P.store.crew.n : 0, pFrom: P && P.from, pTo: P && P.to,
+             salFromPunches: !!(H && H.sal), ratioFromPunches: !!(H && H.ratio), setCrew: +g.crewHrs > 0, setRatio: +g.mgrRatio > 0 };
   }
   function spmhWhy(Q) {
     return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (GM and AGM not counted)`,
       `This week needs ${nf0.format(Q.hours)} labor hours: sales ÷ ${usd(Q.spmh)} per hour, plus the other Tune settings.`,
       `Managers: ${Q.ratio} on the clock for each of ${nf0.format(Q.open)} open hours = ${nf0.format(Q.mgr)} hours.`,
-      `The GM and AGM cover about ${nf0.format(Q.sal)} of those. The other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${Q.avgShift} hours each = ${Q.shift} shift managers.`,
-      `The other ${nf0.format(Q.crewH)} hours ÷ ${Q.avgCrew} hours each = ${Q.crew} team members.`,
-      Q.fromPunches ? "Hours per person come from this store's punches." : `Hours per person (${Q.avgShift} and ${Q.avgCrew}) are company defaults until the roster is built from punches.`].join("\n");
+      `The GM and AGM cover about ${nf0.format(Q.sal)} of those${Q.salFromPunches ? "" : " (a guess until punches load)"}. The other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
+      `The other ${nf0.format(Q.crewH)} hours ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members.`,
+      Q.setCrew ? `${nf1(Q.avgCrew)} hours per team member is set in Tune.` : Q.punches ? `Hours per person: what team members and shift managers at every store worked a week, ${dlab(Q.pFrom, { month: "short", day: "numeric" })} – ${dlab(Q.pTo, { month: "short", day: "numeric" })}.` : "No punches loaded: using 25 and 35 hours a week until they are.",
+      Q.ownCrew != null ? `This store's own team members work ${nf1(Q.ownCrew)} hours a week${Q.ownShift != null ? `, shift managers ${nf1(Q.ownShift)}` : ""}.` : Q.punches ? "Too few punches at this store to show its own hours." : "",
+      Q.setRatio ? `${Q.ratio} managers per open hour is set in Tune.` : Q.ratioFromPunches ? "" : "1.5 managers per open hour is a guess until punches load."].filter(Boolean).join("\n");
   }
   const attr = t => esc(t).replace(/"/g, "&quot;");
   function needWhy(N) {   // the working, one plain point a line (shown on hover or tap)
@@ -862,7 +900,8 @@
      sits folded at the bottom of its column. Each column has the same sections in the same order, and the
      columns share rows (CSS subgrid), so the same section lines up across all three. */
   const TM = { open: false, view: "avg", stores: [], adj: {}, k: {}, pics: {}, g: null };
-  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct"];
+  // perTM, crewHrs and mgrRatio turn sales and hours into people; 0 = not set (BK's $1,200–$1,500, and each store's own punch numbers)
+  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct", "perTM", "crewHrs", "mgrRatio"];
   const expLabel = y => y >= 1 ? nf1(y) + " yrs" : Math.round(y * 12) + " mo";
   // crew factors as 5 named steps; the % behind each step shows in small text
   const STEPS = [0, 5, 10, 15, 20], STEP_NAMES = ["None", "Low", "Medium", "High", "Very high"];
@@ -943,7 +982,7 @@
      (each weekday averaged on its own), and the typical month from the last 3 full months. A week or month
      with days missing from the sales history is left out; .n says how many counted. Typed sales (TM.k) scale
      these too. */
-  const AVG_WEEKS = 12, AVG_MONTHS = 3;
+  const AVG_WEEKS = 6, AVG_MONTHS = 3;   // the average week: the last 6 full weeks of sales
   const kOf = num => TM.k[num] != null ? TM.k[num] : 1;
   function planFor(p, iso, sales, G, openIso) {   // one day's plan from a sales figure, with that weekday's open hours
     const f = p.fc(openIso || iso), hrs = f.shape ? hourly(Object.assign({}, f, { total: sales })) : null;
@@ -1007,10 +1046,15 @@
         if (ds > 0) A.push(`<b class="tmgap short">Needs ${pl(ds, "more shift manager", "more shift managers")}</b>`); if (dc > 1) A.push(`<b class="tmgap short">Needs ${dc} more crew</b>`);
         if (ds < 0) A.push(`<span class="tmgap over">${pl(-ds, "shift manager", "shift managers")} over</span>`); if (dc < -1) A.push(`<span class="tmgap over">${-dc} crew over</span>`);
         return A.length ? `<div class="tmact tmtip" tabindex="0" data-tip="${attr(gapLines(M, H).join("\n"))}">${A.join(" · ")}</div>` : `<div class="tmact"><span class="tmgap ok">Staffed right</span></div>`; })() : "";
-      out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average week${R.avg.n < AVG_WEEKS ? ` (${R.avg.n} weeks of history)` : ""}` : "this week"}</div>
+      out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average of ${R.avg.n === 1 ? "1 week" : R.avg.n + " weeks"}, ${dlab(R.avg.per.from, { month: "short", day: "numeric" })} – ${dlab(R.avg.per.to, { month: "short", day: "numeric" })}` : "this week"}</div>
         <div class="tmcmp">${cell("By weekly sales", need, `${N.crew} crew · ${N.shift} shift`, tipFor(N, peopleBy(N, "sales")), Q ? way === "sales" : undefined)}${cell(`By hours · ${usd(sp)}/hr`, needH, Q ? `${Q.crew} crew · ${Q.shift} shift` : "no hours", Q && tipFor(N, peopleBy(N, "hours")), Q ? way === "hours" : undefined)}${cell("Has now", hv, H ? `${H.crew} crew · ${H.shift} shift` : hv == null ? "roster not loaded" : "people on file", "")}</div>
         <div class="tmgaps">${(way === "hours" ? [gapT(needH, "hours"), gapT(need, "sales")] : [gapT(need, "sales"), gapT(needH, "hours")]).filter(Boolean).join(" · ")}${needH != null ? ` <span class="hmuted tmtip" tabindex="0" data-tip="${attr("Weekly sales: BK's roster rule, 1 team member for every $1,200 to $1,500 of weekly sales.\nHours: this week's suggested hours turned into people.\nTeam Exp moves both.\nUse the toggle to pick which one leads.")}">· differ by ${Math.abs(need - needH)}</span>` : ""}</div>
-        ${act}</div>`;
+        ${act}${(() => { if (!Q || !N.crew || !Q.crew) return "";   // what would make the two counts agree
+          const hrs = Q.crewH / N.crew, dv = N.sales * (1 + N.te) / Q.crew, rt = Q.open ? (Q.sal + N.shift * Q.avgShift) / Q.open : 0;
+          const L = [`Team members match at about ${nf1(hrs)} hours a week each (now ${nf1(Q.avgCrew)}), or ${usd(Math.round(dv / 10) * 10)} of weekly sales per team member (now ${usd(Math.round(N.div / 10) * 10)}).`];
+          if (Q.shift !== N.shift && rt > 0) L.push(`Shift managers match at about ${nf1(rt)} managers per open hour (now ${Q.ratio}).`);
+          L.push("Move those sliders in Tune to close the gap.");
+          return Math.abs(need - needH) > 1 ? `<div class="tmmatch hmuted tmtip" tabindex="0" data-tip="${attr(L.join("\n"))}">Counts match at ~${nf1(hrs)} hrs per team member</div>` : ""; })()}</div>`;
     } else out.need = `<div class="tmsec">People needed</div><div class="hnote">No sales history to plan from yet.</div>`;
     // the last 12 weeks of the Labor Variance report, per average week: what these settings would have suggested vs what happened
     const lw = lvWindow(p.lv, LV_WEEKS);
@@ -1083,6 +1127,10 @@
         <label>Fixed hrs a day (open, close, prep) <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
         ${stepCtl("tmExp", "Team Exp", G.expPct, "More hours for a newer crew.\nFewer for a more experienced one.")}
         ${stepCtl("tmNew", "New hires", G.newPct, "More hours for a store with more of its crew hired in the last 90 days.\nFewer with less.")}
+        ${(() => { const P = hoursPer(TM.stores[0]), coC = P && P.co.crew ? Math.round(P.co.crew.v) : 25, R0 = rosterRow(TM.stores[0]), r0 = (R0 && R0.targets && R0.targets.hist && R0.targets.hist.ratio) || 1.5;
+          return `<label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Weekly sales per team member, for the weekly sales count.\nBK's rule: $1,500 at $1.5M a year or more, $1,200 under $1.2M.\nHigher = fewer people by weekly sales.">Sales per team member</span> <input id="tmPer" type="range" min="900" max="2100" step="50" value="${+G.perTM || 1500}"><b id="tmPerV">${usd(+G.perTM || 1500)}</b><span class="hmuted" id="tmPerS">${+G.perTM ? `small stores ${usd(Math.round(G.perTM * 0.8))}` : "BK's rule"}</span></label>
+          <label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Hours a week per team member, for the hours count.\nStarts at what team members at every store worked in the last 6 weeks of punches.\nLower = more people by hours.">Hours per team member</span> <input id="tmCrewH" type="range" min="12" max="40" step="1" value="${+G.crewHrs || coC}"><b id="tmCrewHV">${+G.crewHrs || coC}</b><span class="hmuted" id="tmCrewHS">${+G.crewHrs ? `<a href="#" data-tmreset="crewHrs">use punches</a>` : P ? "from punches" : "no punches: 25"}</span></label>
+          <label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Managers on the clock each open hour, for the hours count's shift managers.\nStarts at the company average from punches.\nLower = fewer shift managers by hours.">Managers per open hour</span> <input id="tmRatio" type="range" min="1" max="2.5" step="0.1" value="${+G.mgrRatio || r0}"><b id="tmRatioV">${+G.mgrRatio || r0}</b><span class="hmuted" id="tmRatioS">${+G.mgrRatio ? `<a href="#" data-tmreset="mgrRatio">use punches</a>` : R0 && R0.targets && R0.targets.hist ? "from punches" : "guess"}</span></label>`; })()}
         <label>Rush help, extra people <input id="tmRush" type="number" min="0" max="4" step="1" value="${G.rush}" style="width:52px"></label>
         <span class="grow"></span>
         <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button>
@@ -1176,12 +1224,15 @@
   }
   function tmInput(e) {
     const t = e.target, g = TM.g;
-    if (/^tm(Sp|Pct|Min|Fix|Rush|Exp|New)$/.test(t.id) || t.dataset.tmw) TM.touched = true;
+    if (/^tm(Sp|Pct|Min|Fix|Rush|Exp|New|Per|CrewH|Ratio)$/.test(t.id) || t.dataset.tmw) TM.touched = true;
     if (t.id === "tmSp") g.spmh = +t.value || g.spmh;
     else if (t.id === "tmPct") g.salesPct = +t.value || 0;
     else if (t.id === "tmMin") g.min = Math.max(1, +t.value || 1);
     else if (t.id === "tmFix") g.fixed = Math.max(0, +t.value || 0);
     else if (t.id === "tmRush") g.rush = Math.max(0, Math.round(+t.value || 0));
+    else if (t.id === "tmPer") { g.perTM = +t.value || 0; const b = $("tmPerV"); if (b) b.textContent = usd(g.perTM); const n = $("tmPerS"); if (n) n.textContent = `small stores ${usd(Math.round(g.perTM * 0.8))}`; }
+    else if (t.id === "tmCrewH") { g.crewHrs = +t.value || 0; const b = $("tmCrewHV"); if (b) b.textContent = g.crewHrs; const n = $("tmCrewHS"); if (n) n.innerHTML = `<a href="#" data-tmreset="crewHrs">use punches</a>`; }
+    else if (t.id === "tmRatio") { g.mgrRatio = +t.value || 0; const b = $("tmRatioV"); if (b) b.textContent = g.mgrRatio; const n = $("tmRatioS"); if (n) n.innerHTML = `<a href="#" data-tmreset="mgrRatio">use punches</a>`; }
     else if (t.id === "tmExp") g.expPct = STEPS[+t.value] || 0;
     else if (t.dataset.tmw) { g.expW = Object.assign({}, expWeights(g.expW), { [t.dataset.tmw]: Math.max(0, +t.value || 0) }); const sm = document.querySelector("#tmW summary"); if (sm) sm.textContent = "Team Exp weighting: " + EXP_GROUPS.map(k => `${EXP_LAB[k]} ${Math.round(expShare(g.expW, k))}%`).join(" · "); }
     else if (t.id === "tmNew") g.newPct = STEPS[+t.value] || 0;
@@ -1216,6 +1267,7 @@
   function tmClick(e) {
     const t = e.target;
     if (t === $("tmModal") || t.closest("[data-tmclose]")) { TM.open = false; $("tmModal").remove(); return; }
+    const rs = t.closest("[data-tmreset]"); if (rs) { e.preventDefault(); TM.g[rs.dataset.tmreset] = 0; TM.touched = tmDirty(TM.g, guideFor(TM.stores[0])); tmRender(); return; }
     if (t.closest("input,select,summary,label")) return;
     if (t.closest("[data-tmsave]")) return tmSaveAll();
     const sa = t.closest("[data-tmsaveadj]");
