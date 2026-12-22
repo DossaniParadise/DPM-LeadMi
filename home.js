@@ -25,11 +25,11 @@
    sales plan in the Daily Sales Comparison workbook was 12.2% on the same
    store-days), and 11.5% on Oct 24 – Dec 18, 2026. No bias.
 
-   Staffing guide: sales per man hour (SPMH), tuned by admins on the Sales tab.
+   Staffing guide: sales per hour, tuned by admins in Settings → Tune people formula.
      a day's labor hours = that day's sales ÷ target SPMH,
        but never less than the minimum people for every hour the store is open
        (open hours from FindMi).
-     Target SPMH is one number for every store, plus an optional +/− $ for a store.
+     Target sales per hour is one number for every store; an admin can give a store its own.
      Hours are spread over the open hours: the minimum in every hour, the rest
      in proportion to each hour's forecast sales.
    Reference (BK Labor Variance, Sep 1 – Dec 20 2026, 54 stores): stores ran at
@@ -724,7 +724,7 @@
     const Y = yearSales(p.S, p.asOf), A = Y ? Y.v : sales * 52;
     const G = withExp(p.G || guideFor(p.num)), div = perTM(A, G), base = sales / div, d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
-    const R = rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R ? null : haveFrom(p.num);
+    const R = p.goal ? null : rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R || p.goal ? null : haveFrom(p.num);
     return { mix: mixOf(G.mix), sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf };
   }
@@ -773,8 +773,14 @@
     const avg = x => x && x.n ? { v: x.h / x.n, n: x.n } : null, s = V.by[num], b = V.br[(SIDX()[num] || {}).brand || "bk"];
     return { from: V.from, to: V.to, store: { crew: avg(s && s.crew), shift: avg(s && s.shift) }, co: { crew: avg(b && b.crew), shift: avg(b && b.shift) } };
   }
+  // The store's punch history (managers per open hour, salaried hours), straight from Bench Plan's punch summary. Read
+  // directly, not through the roster: building the roster asks LMPeopleGoal for goals, which counts people, which would build the roster.
+  function histOf(num) {
+    const SM = root.LeadMiStaffing; if (num == null || !SM || !SM.history || !root.LM) return null;
+    try { return SM.history(root.LM)[num] || null; } catch (e) { return null; }
+  }
   function spmhNeed(hours, open, R, spmh, G, num) {
-    const H = R && R.targets && R.targets.hist, g = G || {}, P = num != null ? hoursPer(num) : null;
+    const H = histOf(num), g = G || {}, P = num != null ? hoursPer(num) : null;
     // hours per person: the Tune slider if set, else every store of the brand (a short-staffed store's own long weeks would hide its shortage)
     const pick = role => +((P && P.co[role]) || {}).v || 0, own = role => P && P.store[role] && P.store[role].n >= PH_MIN ? P.store[role].v : null;
     const avgCrew = +g.crewHrs > 0 ? +g.crewHrs : pick("crew") || 25, avgShift = pick("shift") || 35, ratio = +g.mgrRatio > 0 ? +g.mgrRatio : (H && H.ratio) || 1.5;
@@ -884,7 +890,7 @@
     h += `<div class="hnote" style="margin-top:4px;">Last week (${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}): ${usdT(p.lw.sales)}${lwChg == null ? "" : `, ${pctS(lwChg)} vs last year`}.</div></div>`;
     return h;
   }
-  /* ---------- Tune suggestions (admins): sales per man hour ----------
+  /* ---------- Tune people formula (admins only; Settings → Tune people formula) ----------
      One SPMH target for every store, plus an optional +/− $ for a store. Moving the slider or typing
      sales only previews here; "Save" writes config/labor_guide and every suggestion in LeadMi follows. */
   /* The last n full weeks (Mon–Sun) of the Labor Variance report, summed. Long enough that a holiday week
@@ -1154,8 +1160,8 @@
       m.addEventListener("focusout", e => { const t = e.target; if (t.dataset && t.dataset.tmsales) t.value = usdS(+t.dataset.full || 0); }); }
     const G = tmGuide(), saved = guideFor(TM.stores[0]), dirty = !!TM.touched;
     const S = TM.stores.map(n => tmSections(n));
-    m.innerHTML = `<div class="tmbox" role="dialog" aria-label="Tune suggestions">
-      <div class="tmtop"><h3>Tune suggestions</h3> <span class="hnote" id="tmSaved">${esc(storeName(TM.stores[0]))} is saved at: ${usd(saved.spmh)} sales per hour, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}${saved.newPct ? `, new hires ${saved.newPct}%` : ""}</span><button class="btn" data-tmclose>Close</button></div>
+    m.innerHTML = `<div class="tmbox" role="dialog" aria-label="Tune people formula">
+      <div class="tmtop"><h3>Tune people formula</h3> <span class="hnote" id="tmSaved">${esc(storeName(TM.stores[0]))} is saved at: ${usd(saved.spmh)} sales per hour, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}${saved.newPct ? `, new hires ${saved.newPct}%` : ""}</span><button class="btn" data-tmclose>Close</button></div>
       <div class="tm2">
         <div class="tmway"><div class="tmwh">By weekly sales <span class="hmuted">BK's roster rule</span></div>
           <div class="hnote">Weekly sales ÷ $1,200 to $1,500 = team members. 2 shift managers, 3 from $1.5M a year, +1 open 24 hours.</div>
@@ -1170,9 +1176,9 @@
           <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button></div>
         <div class="tmway"><div class="tmwh">By hours <span class="hmuted">sales ÷ sales per hour, split by role</span></div>
           <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Sales per hour worked.\nEach day's hours = sales ÷ this number.\nStores with their own target keep it.">Sales per hour</span> <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
-          ${(() => { const P = hoursPer(TM.stores[0]), coC = P && P.co.crew ? Math.round(P.co.crew.v) : 25, R0 = rosterRow(TM.stores[0]), r0 = (R0 && R0.targets && R0.targets.hist && R0.targets.hist.ratio) || 1.5;
+          ${(() => { const P = hoursPer(TM.stores[0]), coC = P && P.co.crew ? Math.round(P.co.crew.v) : 25, H0 = histOf(TM.stores[0]), r0 = (H0 && H0.ratio) || 1.5;
             return `<label class="htsl"><span class="tmtip" tabindex="0" data-tip="Hours a week per team member.\nStarts at what team members at every store worked in the last 6 weeks of punches.\nLower = more people by hours.">Hours per team member</span> <input id="tmCrewH" type="range" min="12" max="40" step="1" value="${+G.crewHrs || coC}"><b id="tmCrewHV">${+G.crewHrs || coC}</b><span class="hmuted" id="tmCrewHS">${+G.crewHrs ? `<a href="#" data-tmreset="crewHrs">use punches</a>` : P ? "from punches" : "no punches: 25"}</span></label>
-            <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Managers on the clock each open hour, GM included.\nStarts at the company average from punches.\nLower = fewer shift managers and more team members by hours.">Managers per open hour</span> <input id="tmRatio" type="range" min="1" max="2.5" step="0.1" value="${+G.mgrRatio || r0}"><b id="tmRatioV">${+G.mgrRatio || r0}</b><span class="hmuted" id="tmRatioS">${+G.mgrRatio ? `<a href="#" data-tmreset="mgrRatio">use punches</a>` : R0 && R0.targets && R0.targets.hist ? "from punches" : "guess"}</span></label>`; })()}
+            <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Managers on the clock each open hour, GM included.\nStarts at the company average from punches.\nLower = fewer shift managers and more team members by hours.">Managers per open hour</span> <input id="tmRatio" type="range" min="1" max="2.5" step="0.1" value="${+G.mgrRatio || r0}"><b id="tmRatioV">${+G.mgrRatio || r0}</b><span class="hmuted" id="tmRatioS">${+G.mgrRatio ? `<a href="#" data-tmreset="mgrRatio">use punches</a>` : H0 ? "from punches" : "guess"}</span></label>`; })()}
           <label class="htsl">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
           ${stepCtl("tmNew", "New hires", G.newPct, "More hours for a store with more of its crew hired in the last 90 days.\nFewer with less.")}
           <div class="tmctl"><label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
@@ -1526,30 +1532,12 @@
     else if (go === "week" && ui.lastPic) { const c = $("homeBody").querySelector(".hweek"); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
   }
 
-  /* ---------- Settings: staffing guide ---------- */
-  const guideSection = `
-      <div class="sect">Staffing guide</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Suggested labor hours each day = sales ÷ sales per hour, never less than the minimum people for every open hour. Tune it with live numbers on the Sales tab: pick a store and use "Tune suggestions". Per-store adjustments are set there too.</p>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:.78rem;align-items:center;">
-        <label>Target sales per hour $ <input id="gSp" type="number" step="1" min="10" style="width:70px;padding:4px 6px;"></label>
-        <label>Minimum people each open hour <input id="gMin" type="number" step="1" min="1" style="width:60px;padding:4px 6px;"></label>
-      </div>`;
-  async function saveGuide() {
-    const sp = +$("gSp").value || DEFAULT_GUIDE.spmh, min = +$("gMin").value || DEFAULT_GUIDE.min;
-    if (sp === spmhFor(GUIDE, null) && min === GUIDE.min) return;
-    const g = Object.assign({}, DEFAULT_GUIDE, GUIDE, { spmh: sp, min, updatedAt: Date.now() });
-    try { await FS.setDoc(FS.doc(FS.db, "config", "labor_guide"), g); GUIDE = g; ui.tune = null; Object.keys(cache).forEach(k => delete cache[k]); } catch (e) { toast("Couldn't save the staffing guide: " + (root.fsErrorText ? fsErrorText(e) : e.message)); }
-  }
-
   function init() {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     const v = $("homeView"); if (v) { v.addEventListener("click", onClick); v.addEventListener("keydown", e => { const t = (e.key === "Enter" || e.key === " ") && e.target.closest("tr.hgrp[data-grp]"); if (t) { e.preventDefault(); toggleGrp(t); } }); }
-    const sm = document.querySelector("#setModal .mb");
-    if (sm) { const box = document.createElement("div"); box.innerHTML = guideSection; const err = $("setErr"); err && err.parentNode === sm ? sm.insertBefore(box, err) : sm.appendChild(box); }
-    const os = root.openSettings; if (typeof os === "function") root.openSettings = function () { const r = os.apply(this, arguments); $("gMin").value = GUIDE.min; $("gSp").value = spmhFor(GUIDE, null); return r; };
-    const ss = root.saveSettings; if (typeof ss === "function") root.saveSettings = async function () { await saveGuide(); return ss.apply(this, arguments); };
+    // Sales per hour and the minimum people each open hour are set in Tune (Settings → Tune people formula); Settings never writes the tune
     root.addEventListener("leadmi-sales", () => { INDEX = null; Object.keys(cache).forEach(k => delete cache[k]); Object.keys(vcache).forEach(k => delete vcache[k]); if (homeVisible()) renderHome(); });
-    let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); }, 400); });   // punches loaded or changed
+    let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); root.dispatchEvent(new Event("leadmi-goals")); }, 400); });   // punches loaded or changed: goals may be ready now
   }
   root.renderHome = renderHome;
   root.LMOpenTuner = () => openTuner(ui.store);   // Settings → Tune people formula
@@ -1566,14 +1554,23 @@
       goalBusy = false; };
     setTimeout(run, 0);
   }
+  // Everything a store's count reads, settled: FindMi's stores, and this sign-in's punches, people and HR (labor.js sets LM.ready
+  // once they're all in). Until then LMPeopleGoal says loading, so nobody sees a stand-in number that changes on its own.
+  function goalInputs() {
+    const LMx = root.LM, P = (LMx && LMx.punches) || [], idx = Object.keys(SIDX()).length;
+    if (!fsOK() || !idx || (LMx && !LMx.ready)) return null;
+    return [JSON.stringify(GUIDE.updatedAt || 0), Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(","), idx,
+      LMx ? LMx.ready : "-", P.length, P.length ? P[0].date + P[P.length - 1].date : "", Object.keys((LMx && LMx.people) || {}).length, root.LMHR && LMHR.loaded() ? 1 : 0].join("|");
+  }
+  const GOAL_WAIT = { loading: true };
   root.LMPeopleGoal = function (num) {
     num = String(num || ""); if (!num) return null;
-    const key = JSON.stringify(GUIDE.updatedAt || 0) + "|" + Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(",") + "|" + Object.keys(ALLP).length;
+    const key = goalInputs(); if (!key) return GOAL_WAIT;
     if (GOALS.key !== key) GOALS.key = key, GOALS.v = {};
     if (num in GOALS.v) return GOALS.v[num];
-    const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return null; }
+    const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return GOAL_WAIT; }
     let out = null;
-    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G }), M = N && peopleBy(N);
+    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true }), M = N && peopleBy(N);
       if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to }; } catch (e) { out = null; }
     return (GOALS.v[num] = out);
   };

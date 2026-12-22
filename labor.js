@@ -526,7 +526,7 @@
   const scopeKey = sc => sc === undefined ? "none" : sc === null ? "all" : sc.values.join(",");
   window.addEventListener("leadmi-scope", () => {
     const sc = scopeNow(); if (scopeKey(sc) === loadedKey) return;
-    loadedMonths = new Set(); dayDocs = {};
+    loadedMonths = new Set(); dayDocs = {}; LM.ready = null;
     LM.people = {}; LM.punches = []; LM.payroll = []; LM.payrollPeriods = []; LM.imports = []; LM.available = null; LM._all = null;
     loadData();
   });
@@ -573,6 +573,7 @@
       if (admin) await moveOldRates();
       await migrateOldTerms();
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
+    LM.ready = loadedKey;   // punches, people and HR for this sign-in are all in (home.js waits for this before counting people)
     afterData(true);
     if (admin && !sc && !LM.loadError) queueCopies();
   }
