@@ -110,8 +110,7 @@
       ${(() => { const H = (root.LM || {}).hrFile; return `<tr><td class="l"><b>HR report</b><div class="sub">Advanced Report Writer .xlsx: start dates</div></td><td class="l">When it changes</td><td class="l">Everyone on it</td>
         <td class="l">${H && H.at ? esc(fmt(ymd(new Date(H.at)))) : '<span class="muted">nothing yet</span>'}</td><td class="l">${H ? `<span class="pill ok">Loaded</span>` : `<span class="pill na">Not loaded</span>`}</td>
         <td class="l"><button class="btn xs" onclick="closeModal('setModal');openLaborImport()">⬆ Upload</button></td></tr>`; })()}
-      </tbody></table></div>
-      ${root.openHrMismatches && (root.LM || {}).hrRows && root.LM.hrRows.length ? `<div style="margin-top:12px;"><button class="btn xs" onclick="closeModal('setModal');openHrMismatches()">Name mismatches for HR</button> <span class="sub">RTI names that don't match the HR report, to send to HR</span></div>` : ""}`;
+      </tbody></table></div>`;
   }
 
   function refresh() { banner(); if ($("setModal") && $("setModal").classList.contains("active")) pane(); }
