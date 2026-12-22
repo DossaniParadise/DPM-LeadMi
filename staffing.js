@@ -380,7 +380,7 @@
   @media (max-width:760px){
     .stf .stf-board{padding:10px;gap:10px}
     .stf .stf-bk.gm,.stf .stf-bk.agm,.stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
-    .stf .stf-tile,.stf .stf-seat{width:calc(50% - 5px)}
+    .stf .stf-tile,.stf .stf-seat,.stf .stf-whatif{width:calc(50% - 5px)}
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
     .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   }
@@ -430,6 +430,13 @@
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
   .stf .stf-gap{font-weight:800;white-space:nowrap}
+  .stf .stf-whatif{position:relative;width:200px;min-height:58px;border:2px dashed var(--line-2,#cbd5e1);border-radius:9px;padding:8px 28px 8px 10px;color:var(--muted,#64748b);background:transparent;opacity:.75}
+  .stf .stf-whatif .nm{font-weight:700;font-style:italic}
+  .stf .stf-whatif .sub{font-size:.72rem;margin-top:2px}
+  .stf .stf-whatif .x{position:absolute;top:4px;right:4px;border:0;background:none;color:inherit;font-size:1rem;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
+  .stf .stf-whatif .x:hover,.stf .stf-whatif .x:focus-visible{background:var(--line,#e2e8f0)}
+  .stf .stf-whatif-bar{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 10px;border:1px dashed var(--line-2,#cbd5e1);border-radius:9px;font-size:.8rem;color:var(--muted,#64748b)}
+  .stf .stf-wi-lines{position:absolute;left:0;top:0;pointer-events:none;color:var(--muted,#64748b);opacity:.7;z-index:2;overflow:visible} body.stf-drag-on .stf-wi-lines{display:none}
   .stf .stf-arrows{position:absolute;left:0;top:0;pointer-events:none;color:var(--ok,#15803d);opacity:.55;z-index:2;overflow:visible} body.stf-drag-on .stf-arrows{display:none}
   .stf .stf-tp{cursor:help} .stf .stf-badge.lmhome,.stf .pill.lmhome{background:#fff4e0;color:#9a5b00;cursor:help}
   .stf .stf-tile .lm-home{white-space:normal;max-width:100%} .stf .stf-plist{display:grid;gap:0} .stf .stf-plist .r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--line)} .stf .stf-plist .r:last-child{border-bottom:0}
@@ -1134,6 +1141,16 @@
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
+    // What-ifs: a faded, dashed name in the box someone was dragged to. Not a tile, so it's never counted, saved or dragged.
+    const wi = whatIfs(s.num);
+    Object.keys(wi).forEach(eid => { if (!s.people.some(p => p.eid === eid)) delete wi[eid]; });
+    const whatIfTiles = k => Object.entries(wi).filter(([, sec]) => sec === k).map(([eid]) => {
+      const p = s.people.find(x => x.eid === eid);
+      return `<div class="stf-whatif" data-whatif="${esc(eid)}" tabindex="0" data-tip="${esc(`What-if only: ${p.name} is still in ${SLOT_NAME[secOf(p)] || "their box"}.\nNothing was saved, and it's gone when you reload.\nChange jobs in the HR system.`)}">
+        <div class="nm">${esc(p.name)}</div><div class="sub">What-if · not saved</div>
+        <button type="button" class="x" data-unwhatif="${esc(eid)}" aria-label="Clear the what-if for ${esc(p.name)}">×</button></div>`;
+    }).join("");
+    const nWi = Object.keys(wi).length;
     // One box per spot. Open seats (dashed) show how many people the box is short of its target.
     const team = s.tm.length;
     const bucket = (k, title, list, have, tk, note) => {
@@ -1144,7 +1161,7 @@
       const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
         <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
-        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
+        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${whatIfTiles(k)}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
     function secOf(p) { return ["gm", "agm", "shift", "tm"].find(k => s[k].includes(p)); }
@@ -1155,8 +1172,7 @@
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
         <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
         ${edit ? `<span class="lbl">Job</span><div class="stf-moveto"><span class="stf-note" style="flex:1 1 100%">${esc(SLOT_NAME[sec] || box[sec] || "")}. To change it, update the HR system.</span>
-            <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
-          ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
+            <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
         ${hipoSet.has(p) && d.hipoAt ? `<div class="stf-note" style="margin:-2px 0 8px">★ Flagged by ${esc(d.hipoName || d.hipoBy || "")} · ${esc(new Date(d.hipoAt).toLocaleDateString())}</div>` : ""}
         <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
@@ -1181,6 +1197,7 @@
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
         ${sheetActions(s)}</div>
+      ${nWi ? `<div class="stf-whatif-bar"><span>${nWi === 1 ? "1 what-if" : nWi + " what-ifs"} on this board, not saved.</span><button type="button" class="btn xs" data-unwhatif="*">Clear</button></div>` : ""}
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
         ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
@@ -1226,7 +1243,26 @@
      Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
   /* A subtle arrow from someone to consider promoting to the open seat above them: the first person for each kind of
      open seat, or just whoever the pointer is on. Drawn over the board, so it follows wrapping on phones; redrawn when the board resizes. */
+  // Gray dotted lines from each person to their what-if (no arrowhead, so they don't read like the green promotion arrows).
+  function drawWhatIfs(board) {
+    const old = board.querySelector(".stf-wi-lines"); if (old) old.remove();
+    const gs = [...board.querySelectorAll(".stf-whatif")]; if (!gs.length) return;
+    const B = board.getBoundingClientRect(), paths = [];
+    gs.forEach(g => {
+      const t = [...board.querySelectorAll(".stf-tile:not([data-copy])")].find(x => x.dataset.eid === g.dataset.whatif); if (!t) return;
+      const a = t.getBoundingClientRect(), b = g.getBoundingClientRect();
+      const up = b.top < a.top, x1 = a.left + a.width / 2 - B.left, y1 = (up ? a.top : a.bottom) - B.top, x2 = b.left + b.width / 2 - B.left, y2 = (up ? b.bottom : b.top) - B.top;
+      const dy = Math.max(24, Math.abs(y1 - y2) / 2) * (up ? -1 : 1);
+      paths.push(`<path d="M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 4" stroke-linecap="round"/><circle cx="${x2}" cy="${y2}" r="3" fill="currentColor"/>`);
+    });
+    if (!paths.length) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "stf-wi-lines"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", Math.round(B.width)); svg.setAttribute("height", Math.round(B.height));
+    svg.innerHTML = paths.join(""); board.appendChild(svg);
+  }
   function drawArrows(board) {
+    drawWhatIfs(board);
     const old = board.querySelector(".stf-arrows"); if (old) old.remove();
     const ups = [...board.querySelectorAll(".stf-tile[data-up]:not([data-copy])")];
     if (!board._arrowRO && global.ResizeObserver) { board._arrowRO = new ResizeObserver(() => { if (!board.isConnected) { board._arrowRO.disconnect(); return; } drawArrows(board); }); board._arrowRO.observe(board); }
@@ -1323,6 +1359,7 @@
           const was = started; DRAG.on = false;
           if (abandon) { if (was && pendingRender) { pendingRender = false; rerenderLast(); } return; }
           if (!was) { openPick(t.dataset.eid); return; }
+          if (drop && drop.sec === t.dataset.sec && drop.before === nextEid(t) && whatIfs(sel.num)[t.dataset.eid]) { setWhatIf(sel.num, t.dataset.eid, ""); rerenderLast(); return; }
           if (drop && !(drop.sec === t.dataset.sec && drop.before === nextEid(t))) placeTile(board, sel, t, drop);
           else if (pendingRender) { pendingRender = false; rerenderLast(); }
         };
@@ -1346,7 +1383,11 @@
     const eid = t.dataset.eid;
     placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${eid.replace(/["\\]/g, "\\$&")}"]`); if (g) g.focus(); });
   }
-  const jobNote = () => { const m = "This doesn't change their job. Update it in the HR system."; if (typeof global.toast === "function") global.toast(m); else console.info(m); };
+  // A drag into another job box is only a what-if: the person stays where they are, and a faded copy of their name sits in the
+  // box they were dropped on, joined by a dotted line. It lives in memory only (never saved; gone on reload) and changes no counts.
+  const whatIfs = num => state.whatif[num] || (state.whatif[num] = {});
+  const setWhatIf = (num, eid, sec) => { const w = whatIfs(num); if (sec) w[eid] = sec; else delete w[eid]; };
+  const whatIfNote = () => { const m = "What-if only. Nothing was saved. Change jobs in the HR system."; if (typeof global.toast === "function") global.toast(m); else console.info(m); };
   // Save where a tile was dropped: the order of everyone in its box ("slotOrder"). Only High Potential, a flag, takes people from another box.
   async function placeTile(board, sel, src, drop) {
     const eid = src.dataset.eid, copy = src.hasAttribute("data-copy"), base = r => ({ fmStore: sel.num, name: r.dataset.name, role: r.dataset.role });
@@ -1365,7 +1406,8 @@
       rerenderLast(); await Promise.all(jobs); rerenderLast(); return;
     }
     // A drag into another box doesn't change anyone's job (the owner's call): it snaps back and says where to change it.
-    if (drop.sec !== src.dataset.sec) { jobNote(); rerenderLast(); return; }
+    if (drop.sec !== src.dataset.sec) { setWhatIf(sel.num, eid, drop.sec); whatIfNote(); rerenderLast(); return; }
+    if (whatIfs(sel.num)[eid]) setWhatIf(sel.num, eid, "");   // dragged back into their own box: the what-if goes away
     const list = tilesIn(board, drop.sec).filter(x => x !== src);
     let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
     if (at < 0) at = list.length;
@@ -1375,7 +1417,7 @@
       const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
       if (!isSrc && d.slotOrder === i) return;
       const data = { fmStore: sel.num, name: r.dataset.name, role: r.dataset.role, slotOrder: i };
-      if (isSrc) Object.assign(data, { slot: drop.sec }, stamp());
+      if (isSrc) Object.assign(data, stamp());
       jobs.push(saveDoc(r.dataset.eid, data));
     });
     rerenderLast();
@@ -1468,13 +1510,12 @@
       saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
     }));
     on("usesug", "click", () => { const g = sel && (sel.T.goal ? { shift: sel.T.goal.shift, team: sel.T.goal.crew } : sel.T.hist); if (!g) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: g.shift, team: g.team, ...stamp() }).then(rerenderLast); });
+    el.querySelectorAll("[data-unwhatif]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation(); if (b.dataset.unwhatif === "*") state.whatif[sel.num] = {}; else setWhatIf(sel.num, b.dataset.unwhatif, ""); rerenderLast();
+    }));
     el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
       const box = inp.closest("[data-name]"), f = inp.dataset.bf, eid = inp.dataset.eid;
       saveDoc(eid, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, [f]: inp.value.trim(), ...stamp() }).then(rerenderLast);
-    }));
-    el.querySelectorAll("[data-unslot]").forEach(b => b.addEventListener("click", () => {
-      const box = b.closest("[data-name]");
-      saveDoc(b.dataset.unslot, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, slot: null, slotOrder: null, ...stamp() }).then(rerenderLast);
     }));
     const dr = el.querySelector(".stf-drawer");
     if (dr) {
@@ -1507,7 +1548,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "", covOpen: false, cdo: "", cdm: "", blist: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", whatif: {}, pStore: "", covOpen: false, cdo: "", cdm: "", blist: "" };
 
   function pips(have, target) {
     let h = "";
