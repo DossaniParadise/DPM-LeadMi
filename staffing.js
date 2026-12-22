@@ -625,10 +625,14 @@
       BENCH.unsub(); BENCH.unsub = null; BENCH.docs = {}; BENCH.loaded = false; benchChanged();
       startBench();
     }); }
-    BENCH.unsub = global.FSync.watch("bench", d => {
+    // FSync.watch can call back right away from this browser's copy, and that callback renders, which calls startBench
+    // again: mark the watch as started first so that doesn't start a second one (and a third, until the stack runs out).
+    const w = {}; BENCH.unsub = () => { w.stop = true; if (w.u) w.u(); };
+    w.u = global.FSync.watch("bench", d => {
       BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); rerenderLast();
       realignBench();
     }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); }, sc ? { field: "fmStore", values: sc } : null);
+    if (w.stop && w.u) w.u();   // stopped (scope changed) while it was starting
   }
   /* A bench doc says which store it belongs to (fmStore), and that decides who can read it. When someone changes
      store, an admin's browser moves their doc along, so the new store's managers see it and the old store's don't. */
@@ -1225,7 +1229,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "", covOpen: false };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "", covOpen: false, cdo: "", cdm: "" };
 
   function pips(have, target) {
     let h = "";
@@ -1265,7 +1269,7 @@
 
   function table(res) {
     let rows = res.rows.filter(r => r.hasPunches || r.bench);
-    if (state.dm) rows = rows.filter(r => r.dm === state.dm);
+    if (state.cdm) rows = rows.filter(r => r.dm === state.cdm);
     if (state.q) { const q = state.q.toLowerCase(); rows = rows.filter(r => (r.name + " " + r.num + " " + r.dm).toLowerCase().includes(q)); }
     if (state.onlyProblems) rows = rows.filter(r => r.status !== "ok");
     if (!rows.length) return `<div class="stf-empty">No stores match.</div>`;
@@ -1354,6 +1358,63 @@
 
 
 
+  // Coverage as Director → District Manager → store tiles, like Bench Plan. Worst coverage first.
+  function covAgg(L) {
+    const P = L.filter(r => r.hasPunches);
+    return { n: L.length, gap: P.reduce((a, r) => a + r.gapHours, 0), gapStores: P.filter(r => r.gapHours).length, gmOpen: P.filter(r => r.short.gm).length, agmOpen: P.filter(r => r.short.agm).length,
+      shift: P.reduce((a, r) => a + Math.min(r.shift.length, r.targets.shift), 0), target: P.reduce((a, r) => a + r.targets.shift, 0), below: P.filter(r => r.status !== "ok").length, noP: L.length - P.length };
+  }
+  function covPills(a) {
+    const P = (c, t) => `<span class="pill ${c}">${t}</span>`;
+    return [a.gap ? P("bad", `${a.gap.toLocaleString()} hrs no manager`) : P("ok", "✓ Always a manager"), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.below ? P("warn", `${a.below} below target`) : ""].join("");
+  }
+  function covLeaf(kind, label, name, sub, a, attrs) {
+    return `<div class="leaf stf-leaf" tabindex="0" role="button" ${attrs}>
+      <div class="lh"><span class="kind ${kind}">${label}</span><div class="grow"><div class="ttl">${esc(name)}</div></div></div>
+      <div class="sub">${sub}</div>
+      <div class="stf-pills">${covPills(a)}</div>
+      <div class="foot"><span>Shift managers ${a.shift}/${a.target}</span><span>${a.gapStores ? `${a.gapStores} of ${a.n} stores with gaps` : ""}</span></div></div>`;
+  }
+  function covStoreLeaf(r, sel) {
+    const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
+    return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" data-cnum="${esc(r.num)}" aria-expanded="${sel}">
+      <div class="lh"><span class="kind store">Store</span><div class="grow"><div class="ttl">${esc(r.name)} <span class="stf-muted" style="font-weight:600">#${esc(r.num)}</span></div></div></div>
+      <div class="sub">GM ${who(r.gm, "GM")}<br>AGM ${who(r.agm, "AGM")}</div>
+      <div class="stf-pills">${!r.hasPunches ? `<span class="pill na">No punches in these dates</span>` : r.gapHours ? `<span class="pill bad">${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"} no manager</span>` : `<span class="pill ok">✓ Always a manager</span>`}${statusChip(r)}</div>
+      <div class="foot"><span>Shift managers ${r.shift.length}/${r.targets.shift} · crew ${r.crew.length}</span><span>${r.ready.length ? `${r.ready.length} ready` : ""}</span></div></div>`;
+  }
+  function covOrg(res, sel) {
+    const doOf = r => r.doName || NODO, rows = res.rows.filter(r => r.hasPunches || r.bench);
+    const dos = [...new Set(rows.map(doOf))].sort((a, b) => (a === NODO) - (b === NODO) || a.localeCompare(b));
+    if (state.cdo && !dos.includes(state.cdo)) state.cdo = "";
+    if (state.cdm && !rows.some(r => r.dm === state.cdm)) state.cdm = "";
+    const fDm = state.cdm, fDo = fDm ? doOf(rows.find(r => r.dm === fDm) || {}) : state.cdo;
+    const anc = [], ancPill = (k, l, n, attr) => `<div class="anc" tabindex="0" role="button" ${attr}><span class="kind ${k}">${l}</span>${esc(n)}</div>`;
+    const worst = (x, y) => y.a.gap - x.a.gap || y.a.gmOpen + y.a.agmOpen - x.a.gmOpen - x.a.agmOpen || x.k.localeCompare(y.k);
+    let focus, kids;
+    if (fDm) {
+      const list = rows.filter(r => r.dm === fDm).sort((x, y) => y.gapHours - x.gapHours || x.name.localeCompare(y.name));
+      anc.push(ancPill("vp", "All", "All Directors", "data-ctop"), ancPill("do", "DO", fDo, `data-cdo="${esc(fDo)}"`));
+      focus = { kind: "dm", label: "DM", name: fDm, sub: `${list.length} store${list.length === 1 ? "" : "s"}`, a: covAgg(list) };
+      kids = list.map(r => covStoreLeaf(r, sel && sel.num === r.num)).join("");
+    } else if (fDo) {
+      const list = rows.filter(r => doOf(r) === fDo);
+      anc.push(ancPill("vp", "All", "All Directors", "data-ctop"));
+      focus = { kind: "do", label: "DO", name: fDo, sub: `${new Set(list.map(r => r.dm)).size} District Managers · ${list.length} stores`, a: covAgg(list) };
+      kids = [...new Set(list.map(r => r.dm))].map(k => { const L = list.filter(r => r.dm === k); return { k, L, a: covAgg(L) }; }).sort(worst)
+        .map(({ k, L, a }) => covLeaf("dm", "DM", k, `${L.length} store${L.length === 1 ? "" : "s"}`, a, `data-cdm="${esc(k)}"`)).join("");
+    } else {
+      focus = { kind: "vp", label: "All", name: "All Directors", sub: `${dos.length} Directors of Operations · ${rows.length} stores`, a: covAgg(rows) };
+      kids = dos.map(k => { const L = rows.filter(r => doOf(r) === k); return { k, L, a: covAgg(L) }; }).sort(worst)
+        .map(({ k, L, a }) => { const n = new Set(L.map(r => r.dm)).size; return covLeaf("do", "DO", k, `${n} District Manager${n === 1 ? "" : "s"} · ${L.length} stores`, a, `data-cdo="${esc(k)}"`); }).join("");
+    }
+    const f = focus;
+    return `<div class="chart stf-org">${anc.length ? `<div class="ancestors">${anc.join('<div class="anc-link"></div>')}</div>` : ""}
+      <div class="focus"><div class="fh"><span class="kind ${f.kind}">${f.label}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${f.sub}</div></div></div>
+        <div class="fm"><div class="stf-pills">${covPills(f.a)}</div><span class="sub">Shift managers ${f.a.shift}/${f.a.target}</span></div></div>
+      <div class="stem"></div><div class="roots-wrap"><div class="roots">${kids || '<div class="empty">Nothing here.</div>'}</div></div></div>`;
+  }
+
   function renderCoverage(container, LM) {
     const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
     if (!state.custom) { state.from = res.from; state.to = res.to; }   // follow the latest period as new exports arrive
@@ -1365,7 +1426,7 @@
       ${!res.hasPunches ? `<div class="stf-panel"><div class="stf-empty">Import <b>TimePunches.csv</b> to see staffing. Bench plans can be imported now and will be matched by store number.</div></div>` : ""}
       ${res.hasPunches ? overview(res) : ""}
       <div class="stf-bar">
-        <select data-act="dm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.dm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+        <select data-act="dm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.cdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store…" value="${esc(state.q)}" data-act="q">
         <label class="chk"><input type="checkbox" data-act="probs" ${state.onlyProblems ? "checked" : ""}> Only stores below target</label>
         <span class="grow"></span>
@@ -1376,7 +1437,7 @@
         ${state.custom ? `<button class="btn" data-act="latest">Latest 2 weeks</button>` : ""}
         ${tip(`Select a store to see its managers, bench and hour-by-hour coverage. GM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}. Shift managers are people who punched in as Mgmt Hrly at the store in the selected dates.${res.longPunches ? ` ${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out of coverage.` : ""}`)}
       </div>
-      <div class="stf-panel">${table(res)}</div>
+      ${state.q || state.onlyProblems ? `<div class="stf-panel">${table(res)}</div>` : covOrg(res, sel)}
       ${sel ? detail(sel, res) : ""}`;
 
     const rerender = rerenderLast;
@@ -1385,7 +1446,13 @@
     container.querySelectorAll("tr.stf-row").forEach(tr => tr.addEventListener("click", () => { state.sel = state.sel === tr.dataset.num ? "" : tr.dataset.num; rerender(); }));
     container.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerender(); }));
     const on = (act, ev, fn) => { const el = container.querySelector(`[data-act="${act}"]`); if (el) el.addEventListener(ev, fn); };
-    on("dm", "change", e => { state.dm = e.target.value; renderNow(e.target); });
+    on("dm", "change", e => { state.cdm = e.target.value; state.dm = ""; state.sel = ""; renderNow(e.target); });
+    const scrollSel = () => setTimeout(() => { const d = container.querySelector(".stf-detail"); if (d) d.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 0);
+    container.querySelectorAll("[data-cdo]").forEach(t => t.addEventListener("click", () => { state.cdo = t.dataset.cdo; state.cdm = ""; state.sel = ""; rerender(); }));
+    container.querySelectorAll("[data-cdm]").forEach(t => t.addEventListener("click", () => { state.cdm = t.dataset.cdm; state.sel = ""; rerender(); }));
+    container.querySelectorAll("[data-ctop]").forEach(t => t.addEventListener("click", () => { state.cdo = ""; state.cdm = ""; state.sel = ""; rerender(); }));
+    container.querySelectorAll(".stf-leaf[data-cnum]").forEach(t => t.addEventListener("click", () => { state.sel = state.sel === t.dataset.cnum ? "" : t.dataset.cnum; rerender(); if (state.sel) scrollSel(); }));
+    container.querySelectorAll(".stf-org [role=button]").forEach(t => t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.click(); } }));
     on("q", "input", e => { state.q = e.target.value; const pos = e.target.selectionStart; render(lastMount.container, lastMount.LM); const q = lastMount.container.querySelector('[data-act="q"]'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
     on("probs", "change", e => { state.onlyProblems = e.target.checked; renderNow(e.target); });
     on("from", "change", e => { state.custom = true; state.from = e.target.value || res.dataFrom; renderNow(e.target); });
@@ -1401,9 +1468,13 @@
     lastMount = { container, LM }; pendingRender = false;
     startBench();
     const edit = G.canEdit();
-    state.view = "bench";   // Staffing & coverage is now a tile on each store's sheet; renderCoverage stays for bringing the old view back
+    // Admins can switch to Coverage (hours with crew and no manager, store by store). Everyone else sees the bench only;
+    // each store's sheet still has its own coverage tile.
+    const admin = typeof isAdmin === "function" && isAdmin();
+    if (!admin) state.view = "bench";
     container.innerHTML = `<div class="stf">
-      <div class="stf-bar"><h2 class="stf-title">Bench Plan</h2>
+      <div class="stf-bar"><h2 class="stf-title">${state.view === "coverage" ? "Coverage" : "Bench Plan"}</h2>
+        ${admin ? `<div class="seg" role="tablist" aria-label="View"><button data-view="bench" role="tab" aria-selected="${state.view !== "coverage"}" class="${state.view !== "coverage" ? "on" : ""}">Bench</button><button data-view="coverage" role="tab" aria-selected="${state.view === "coverage"}" class="${state.view === "coverage" ? "on" : ""}">Coverage</button></div><span class="stf-note">Coverage is for admins</span>` : ""}
         <span class="grow"></span>
       </div>
       ${BENCH.err ? `<div class="stf-note" style="color:var(--bad,#b91c1c)">${esc(BENCH.err)}</div>` : ""}
