@@ -930,7 +930,7 @@
     if (!r) return "";
     const when = res.from ? `${fmtDay(res.from)} – ${fmtDay(res.to)}` : "";
     const pill = !r.hasPunches ? `<span class="pill na">No punches in these dates</span>` : r.gapHours ? `<span class="pill bad">${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"} with crew and no manager</span>` : `<span class="pill ok">A manager on every hour</span>`;
-    return `<details class="stf-covtile" data-covtile ${state.covOpen ? "open" : ""}><summary><span class="car">▸</span><b>Hour-by-hour coverage</b>${pill}<span class="stf-note">${esc(when)}</span><span class="grow"></span><span class="stf-note">${state.covOpen ? "Click to fold" : "Click to see each hour"}</span></summary>
+    return `<details class="stf-covtile" data-covtile ${state.covOpen ? "open" : ""}><summary><span class="car">▸</span><b>Hour-by-hour coverage</b>${pill}<span class="stf-note">${esc(when)}</span><span class="grow"></span></summary>
       <div class="stf-covbody">${heatInner(r, res)}</div></details>`;
   }
   function benchSheet(s, M) {
@@ -958,7 +958,7 @@
       const v = target == null ? null : have - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
-      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? "Drag someone here to flag them. They stay in their own box too." : "Drag someone here") : "Nobody here yet"}</div>` : "";
+      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential. They stay in their own box too.">Drag here to flag</span>` : "Drag someone here") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
         <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}</header>
         <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
@@ -988,12 +988,12 @@
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
         ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
-    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open about ${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's about ${H.need} manager hours. Salaried managers cover about ${H.sal}, so shift managers need about ${Math.max(0, H.need - H.sal)} hours at about ${H.avgShift} h each. Crew worked about ${H.crew} hours a week at about ${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : "not set yet: showing suggestions"}</span></h4>
+    const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggestions come from about ${H.weeks.toFixed(1)} weeks of punches. The store is open about ${H.open} hours a week; at the company average of ${H.ratio} managers on the clock per open hour that's about ${H.need} manager hours. Salaried managers cover about ${H.sal}, so shift managers need about ${Math.max(0, H.need - H.sal)} hours at about ${H.avgShift} h each. Crew worked about ${H.crew} hours a week at about ${H.avgCrew} h per person. They update as you upload more punches.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these after unlocking editing.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : `<span class="tmtip" tabindex="0" data-tip="Nobody has set this store's targets yet, so the goals are the suggestions.">suggested</span>`}</span></h4>
       <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.tm.length, H && H.team)}
         ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")}</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi. Everyone else comes from the punch roster.")} · ${tip(edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : canFlag("tm") ? "Tap a tile for details, and to mark someone as ★ high potential. Unlock editing to move people and set codes, comments and mentors." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors.", "How to use")}</div></div>
         <span class="stf-note">To hire: ${gapCell(s.variance, varianceTip(s))}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div></div>
@@ -1006,7 +1006,6 @@
       ${covTile(s)}
       ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : (canFlag("tm") ? "Tap a tile for details, and to mark someone as ★ high potential. Unlock editing to move people and set codes, comments and mentors." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors.")}</div>
     </div>`;
   }
 
@@ -1173,18 +1172,18 @@
     el.innerHTML = `
       ${solo ? "" : `<div class="stf-cards">
         ${card("", "", "Stores", scoped.length, `${dms.length} District Manager${dms.length === 1 ? "" : "s"}`)}
-        ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, "per FindMi")}
-        ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, "per FindMi")}
+        ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
+        ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
         ${card("shift", tot.shift < tot.target ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}`)}
-        ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "coded R or R1")}
-        ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "coded AR")}
+        ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
+        ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
       </div>`}
       ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
       <div class="stf-bar">
         ${solo ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">`}
         <span class="grow"></span>
-        <span class="stf-note">${CODES.map(c => `${codePill(c)} ${esc(CODE_LABEL[c])}`).join(" &nbsp;")}</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
+        <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span>${tip(`Select a store to open its bench sheet${G.canEdit() ? " and set targets, codes, comments and mentors" : ""}. Goals are suggested from punch history until someone sets a target.`)}
       </div>
       ${org ? (state.bq || state.bf ? `<div class="stf-panel">${benchRollup(M)}</div>` : "") + (sel && sel.dm !== state.bdm ? benchSheet(sel, M) : "") + orgChart(M, who, sel) : ""}
       ${org ? "" : sel ? benchSheet(sel, M) : ""}
@@ -1239,7 +1238,7 @@
     on("bpclose", "click", () => { state.bpick = ""; rerenderLast(); });
     const ct = el.querySelector("[data-covtile]");
     if (ct) {
-      ct.addEventListener("toggle", () => { if (state.covOpen !== ct.open) { state.covOpen = ct.open; const n = ct.querySelector("summary .grow + .stf-note"); if (n) n.textContent = ct.open ? "Click to fold" : "Click to see each hour"; } });
+      ct.addEventListener("toggle", () => { if (state.covOpen !== ct.open) { state.covOpen = ct.open; } });
       ct.querySelectorAll("[data-heat]").forEach(b => b.addEventListener("click", () => { state.heatMode = b.dataset.heat; rerenderLast(); }));
     }
     if (sel) bindBenchBoard(el, sel);
@@ -1278,10 +1277,10 @@
     const gaps = withP.reduce((a, r) => a + r.gapHours, 0);
     return `<div class="stf-cards">
       <div class="stat"><div class="l">Stores</div><div class="v">${withP.length}</div><div class="s">with punches ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : ""}</div></div>
-      <div class="stat ${gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">target 1 per store</div></div>
-      <div class="stat ${agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--warn,#b45309)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">target 1 per store</div></div>
-      <div class="stat"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave} seats to fill to target</div></div>
-      <div class="stat ${gaps ? "bad" : "ok"}"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s">crew on the clock, no manager</div></div>
+      <div class="stat ${gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">${gmOpen ? `<b class="c-bad">Hire ${gmOpen}</b>` : ""}</div></div>
+      <div class="stat ${agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--warn,#b45309)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">${agmOpen ? `<b class="c-bad">Hire ${agmOpen}</b>` : ""}</div></div>
+      <div class="stat"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave > 0 ? `<b class="c-bad">Hire ${shiftTgt - shiftHave}</b>` : "Full"}</div></div>
+      <div class="stat ${gaps ? "bad" : "ok"}"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s"><span class="tmtip" tabindex="0" data-tip="Hours when crew were on the clock and no manager (GM, AGM or shift) was.">crew, no manager</span></div></div>
     </div>`;
   }
 
@@ -1492,7 +1491,7 @@
     if (!admin) state.view = "bench";
     container.innerHTML = `<div class="stf">
       <div class="stf-bar"><h2 class="stf-title">${state.view === "coverage" ? "Coverage" : "Bench Plan"}</h2>
-        ${admin ? `<div class="seg" role="tablist" aria-label="View"><button data-view="bench" role="tab" aria-selected="${state.view !== "coverage"}" class="${state.view !== "coverage" ? "on" : ""}">Bench</button><button data-view="coverage" role="tab" aria-selected="${state.view === "coverage"}" class="${state.view === "coverage" ? "on" : ""}">Coverage</button></div><span class="stf-note">Coverage is for admins</span>` : ""}
+        ${admin ? `<div class="seg" role="tablist" aria-label="View"><button data-view="bench" role="tab" aria-selected="${state.view !== "coverage"}" class="${state.view !== "coverage" ? "on" : ""}">Bench</button><button data-view="coverage" role="tab" data-tip="Hours with crew on the clock and no manager, store by store. Only admins see this." aria-selected="${state.view === "coverage"}" class="${state.view === "coverage" ? "on" : ""}">Coverage</button></div>` : ""}
         <span class="grow"></span>
       </div>
       ${BENCH.err ? `<div class="stf-note" style="color:var(--bad,#b91c1c)">${esc(BENCH.err)}</div>` : ""}
