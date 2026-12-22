@@ -523,10 +523,13 @@
   // Targets a GM / DM / Director set for a store; anything not set falls back to the history suggestion.
   function storeTargets(fnum, LM) {
     const d = BENCH.docs["target_" + fnum] || {}, h = storeHistory(LM)[fnum] || null;
+    // the suggestion is LeadMi's one people count (Sales → Tune's blend of weekly sales and hours) once that store's sales
+    // have loaded; until then, or without sales history, the punch-history suggestion below
+    const L = typeof global.LMPeopleGoal === "function" ? global.LMPeopleGoal(fnum) : null;
     const isSet = k => d[k] !== undefined && d[k] !== null && d[k] !== "" && !isNaN(+d[k]);
-    const pick = (k, sug, def) => isSet(k) ? { v: +d[k], src: "set" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
-    const t = { gm: pick("gm", null, 1), agm: pick("agm", null, 1), shift: pick("shift", h && h.shift, DEFAULT_TARGETS.shift), team: pick("team", h && h.team, 0) };
-    return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, by: d.by || "", at: d.at || 0 };
+    const pick = (k, sug, def, ls) => isSet(k) ? { v: +d[k], src: "set" } : ls != null ? { v: ls, src: "leadmi" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
+    const t = { gm: pick("gm", null, 1), agm: pick("agm", null, 1), shift: pick("shift", h && h.shift, DEFAULT_TARGETS.shift, L && L.shift), team: pick("team", h && h.team, 0, L && L.crew) };
+    return { gm: t.gm.v, agm: t.agm.v, shift: t.shift.v, team: t.team.v, src: { gm: t.gm.src, agm: t.agm.src, shift: t.shift.src, team: t.team.src }, hist: h, goal: L, by: d.by || "", at: d.at || 0 };
   }
   function canSetTargets() {
     return G.canEdit();   // who may edit is set per person in Settings → People & access
@@ -537,6 +540,7 @@
     const src = T.src[k], v = T[k], H = T.hist;
     const label = { shift: "shift managers", team: "team members", gm: "GM", agm: "AGM" }[k];
     if (src === "set") return `Target of ${v} ${label} set by ${T.by || "a manager"}${T.at ? " on " + new Date(T.at).toLocaleDateString() : ""}.`;
+    if (src === "leadmi" && T.goal) return `${v} ${label}: LeadMi's count for this store (${T.goal.label}), from an average week of sales.\nAdmins set how it's counted in Settings → Tune people formula.\nType a goal to set your own.`;
     if (src === "default" || !H) return `Company default of ${v} ${label}: not enough punch history at this store to suggest a number yet.`;
     const wk = `${H.weeks.toFixed(1)} weeks of punches`;
     if (k === "shift") return `About ${v} shift managers. The store is open about ${H.open} hours a week, and the company runs about ${H.ratio} managers per open hour, so it needs about ${H.need} manager hours. Salaried managers cover about ${H.sal}, leaving about ${Math.max(0, H.need - H.sal)} hours for shift managers at about ${H.avgShift} hours each. Based on ${wk}.`;
@@ -734,6 +738,7 @@
     } catch (e) { console.warn("bench stores", e); } finally { realigning = false; }
   }
   global.addEventListener("leadmi-data", realignBench);
+  let goalT = 0; global.addEventListener("leadmi-goals", () => { clearTimeout(goalT); goalT = setTimeout(() => { rerenderLast(); benchChanged(); }, 300); });   // LeadMi's people counts arrived: redraw, and let the closer-to-home list rebuild
   // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
   function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
   // High potential is one flag shared with People & Certs: hipo true/false, or the older section "hipo" / an R–MIT code.
@@ -1165,10 +1170,10 @@
     const T = s.T, H = T.hist, canT = canSetTargets();
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
-        ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
+        ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: T.goal ? "leadmi" : "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
     const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggested goals, from about ${H.weeks.toFixed(1)} weeks of punches:\nThe store is open about ${H.open} hours a week.\nIt needs about ${H.need} manager hours (${H.ratio} managers on the clock per open hour).\nSalaried managers cover about ${H.sal}, so shift managers fill about ${Math.max(0, H.need - H.sal)} hours, about ${H.avgShift} h each.\nCrew work about ${H.crew} hours a week, about ${H.avgCrew} h per person.\nType a goal to change it. Suggestions update as punches are uploaded.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these.\nUnlock editing first.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : `<span class="tmtip" tabindex="0" data-tip="Nobody has set this store's goals yet, so these are suggestions.\nType a goal, or click Use suggestions.">suggested</span>`}</span></h4>
-      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, H && H.shift)}${tIn("team", "Team members", s.tm.length, H && H.team)}
-        ${canT && H ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
+      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, T.goal ? T.goal.shift : H && H.shift)}${tIn("team", "Team members", s.tm.length, T.goal ? T.goal.crew : H && H.team)}
+        ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")} · ${tip(edit ? "Drag a tile into the box it belongs in. Drop it between two tiles to set the order.\nOn a phone, press and hold first.\nDrag into High Potential to flag someone. Drag the yellow copy out to unflag them.\nTap a tile to edit its code, hire date, mentor and comments.\nChanges save right away." : canFlag("tm") ? "Tap a tile for details, or to mark someone ★ high potential.\nUnlock editing to move people and set codes, comments and mentors." : "Tap a tile for details.\nUnlock editing to move people and set codes, comments and mentors.", "How to use")}</div></div>
@@ -1454,7 +1459,7 @@
       if (!sel) return; const raw = inp.value.trim();
       saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
     }));
-    on("usesug", "click", () => { if (!sel || !sel.T.hist) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: sel.T.hist.shift, team: sel.T.hist.team, ...stamp() }).then(rerenderLast); });
+    on("usesug", "click", () => { const g = sel && (sel.T.goal ? { shift: sel.T.goal.shift, team: sel.T.goal.crew } : sel.T.hist); if (!g) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: g.shift, team: g.team, ...stamp() }).then(rerenderLast); });
     el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
       const box = inp.closest("[data-name]"), f = inp.dataset.bf, eid = inp.dataset.eid;
       saveDoc(eid, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, [f]: inp.value.trim(), ...stamp() }).then(rerenderLast);
