@@ -13,7 +13,7 @@ const as = (role, stores, over) => env.authenticatedContext("u_" + role, Object.
 const gm = o => as("manager", ["101"], o), dm = o => as("coach", ["", "101", "102"], o), DO = () => as("director", ["", "101", "102", "103"]);
 const admin = () => as("admin", null, { lmScope: "all" }), bk = o => as("admin", ["101", "102", ""], Object.assign({ lmScope: "bk", lmEmail: "bk@x.com" }, o)), cs = () => as("admin", ["1", "2"], { lmScope: "cstore", lmEmail: "cs@x.com" }), support = () => as("support"), nobody = () => env.unauthenticatedContext().firestore();
 const EDITORS = { "coach@x.com": true, "support@x.com": true };
-const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store", labor_cost_store: "store", talent_manager: "storeNum" };
+const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store", labor_cost_store: "store", labor_roster_store: "store", talent_manager: "storeNum" };
 const SALES = ["sales_hourly", "sales_daily", "labor_variance"];
 
 test.before(async () => {
@@ -271,7 +271,6 @@ test("an admin for some stores: everything there, nothing anywhere else, no comp
   await assertSucceeds(setDoc(doc(db, "bench", "d101"), { fmStore: "102", code: "R" }, { merge: true }));
   await assertSucceeds(deleteDoc(doc(db, "employees", "d102")));
   await assertSucceeds(setDoc(doc(db, "labor_people", "d101"), { status: "leave" }, { merge: true }));
-  await assertSucceeds(setDoc(doc(db, "config", "labor_guide"), { a: 2 }));
   for (const col of ["talent_coach", "talent_admin"]) { await assertSucceeds(getDocs(query(collection(db, col), where("storeNum", "in", ["", "101"])))); await assertSucceeds(updateDoc(doc(db, col, "p101"), { notes: [{ at: 1 }] })); await assertFails(getDoc(doc(db, col, "p103"))); await assertFails(getDoc(doc(cs(), col, "p101"))); }
   await assertFails(setDoc(doc(db, "labor_people", "d101"), { rate: 9 }, { merge: true }));
   await assertFails(setDoc(doc(db, "labor_people", "d103"), { status: "leave" }, { merge: true }));
@@ -303,4 +302,54 @@ test("changing an admin's stores ends the old access at once; a token from befor
   await env.clearFirestore();
   await assertFails(roster(as("admin"))); await assertFails(one(as("admin"))); await assertFails(setDoc(ref(as("admin")), { on: {} }));
   await assertSucceeds(roster(as("admin", null, { lmEmail: "itsupport@dossaniparadise.com" })));
+});
+
+test("SPMH tuning: all-stores admins tune everything, scoped admins and ticked Directors only their own stores", async () => {
+  const guide = db => doc(db, "config", "labor_guide"), tuners = db => doc(db, "config", "tuners");
+  const one = (n, v) => ({ stores: { [n]: { spmh: v, by: "x" } } });
+  await env.withSecurityRulesDisabled(x => setDoc(guide(x.firestore()), { spmh: 55, stores: { "101": { spmh: 50 }, "103": { spmh: 52 } } }));
+  const DOt = as("director", ["", "101", "102"], { lmEmail: "paul@x.com" }), otherDO = as("director", ["", "103"], { lmEmail: "other@x.com" });
+  const bkAdmin = as("admin", ["", "101", "102"], { lmEmail: "bk@x.com", lmScope: "bk" });
+  // a Director can't tune until an all-stores admin ticks them, and only an all-stores admin can tick
+  await assertFails(setDoc(guide(DOt), one("101", 60), { merge: true }));
+  for (const db of [DOt, bkAdmin, support(), dm()]) await assertFails(setDoc(tuners(db), { on: { "paul@x.com": true } }, { merge: true }));
+  await assertSucceeds(setDoc(tuners(admin()), { on: { "paul@x.com": true } }, { merge: true }));
+  // ticked Director and scoped admin: their own stores, nothing else, nothing at the top
+  for (const db of [DOt, bkAdmin]) {
+    await assertSucceeds(setDoc(guide(db), one("101", 60), { merge: true }));
+    await assertSucceeds(setDoc(guide(db), { stores: { "101": { spmh: 61 }, "102": { spmh: 61 } } }, { merge: true }));
+    await assertFails(setDoc(guide(db), one("103", 60), { merge: true }));
+    await assertFails(setDoc(guide(db), { spmh: 40 }, { merge: true }));
+    await assertFails(setDoc(guide(db), Object.assign({ spmh: 40 }, one("101", 60)), { merge: true }));
+    await assertFails(updateDoc(guide(db), { stores: { "101": { spmh: 1 } } }));   // replacing the whole map drops store 103
+    await assertFails(deleteDoc(guide(db)));
+  }
+  // an unticked Director, a DM, a GM and support can't tune at all
+  for (const db of [otherDO, dm(), gm(), support()]) await assertFails(setDoc(guide(db), one("101", 70), { merge: true }));
+  // all-stores admin: any store, the default at the top, and the latest save wins
+  await assertSucceeds(setDoc(guide(admin()), Object.assign({ spmh: 54 }, one("103", 49)), { merge: true }));
+  await assertSucceeds(setDoc(guide(admin()), one("101", 48), { merge: true }));
+  const d = (await assertSucceeds(getDoc(guide(gm())))).data();
+  if (d.stores["101"].spmh !== 48 || d.stores["102"].spmh !== 61 || d.stores["103"].spmh !== 49 || d.spmh !== 54) throw new Error(JSON.stringify(d));
+  // unticking ends it at once
+  await assertSucceeds(setDoc(tuners(admin()), { on: { "paul@x.com": false } }, { merge: true }));
+  await assertFails(setDoc(guide(DOt), one("101", 60), { merge: true }));
+});
+
+test("Company crew average: everyone reads it, only an all-stores admin writes it", async () => {
+  const ca = db => doc(db, "config", "crew_avg"), v = { co: { team: { sum: 10, n: 5 } }, newShare: 0.1, n: 5 };
+  const bkAdmin = as("admin", ["", "101", "102"], { lmEmail: "bk@x.com", lmScope: "bk" });
+  for (const db of [bkAdmin, DO(), dm(), gm(), support()]) await assertFails(setDoc(ca(db), v));
+  await assertFails(setDoc(ca(nobody()), v));
+  await assertSucceeds(setDoc(ca(admin()), v));
+  await assertFails(setDoc(ca(admin()), { n: 5 }));
+  for (const db of [gm(), DO(), bkAdmin]) await assertSucceeds(getDoc(ca(db)));
+  await assertFails(getDoc(ca(nobody())));
+});
+
+test("Roster averages: only an all-stores admin writes them", async () => {
+  const r = db => doc(db, "labor_roster_store", "101"), v = { v: 2, store: "101", w: 12.5, h: 26, M: 2000 };
+  for (const db of [as("admin", ["", "101"], { lmEmail: "bk@x.com", lmScope: "bk" }), DO(), dm(), gm(), support()]) await assertFails(setDoc(r(db), v));
+  await assertSucceeds(setDoc(r(admin()), v));
+  await assertSucceeds(getDoc(r(gm()))); await assertFails(getDoc(doc(as("manager", ["102"]), "labor_roster_store", "101")));
 });
