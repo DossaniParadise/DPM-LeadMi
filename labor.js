@@ -573,7 +573,7 @@
       if (admin) await moveOldRates();
       await migrateOldTerms();
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
-    LM.ready = loadedKey;   // punches, people and HR for this sign-in are all in (home.js waits for this before counting people)
+    LM.ready = "in:" + loadedKey;   // punches, people and HR for this sign-in are all in (home.js waits for this before counting people)
     afterData(true);
     if (admin && !sc && !LM.loadError) queueCopies();
   }

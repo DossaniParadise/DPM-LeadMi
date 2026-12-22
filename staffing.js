@@ -532,7 +532,7 @@
     const d = BENCH.docs["target_" + fnum] || {}, h = storeHistory(LM)[fnum] || null;
     // the suggestion is LeadMi's one people count (Sales → Tune's blend of weekly sales and hours) once that store's sales
     // have loaded; until then, or without sales history, the punch-history suggestion below
-    const L0 = typeof global.LMPeopleGoal === "function" ? global.LMPeopleGoal(fnum) : null, wait = !!(L0 && L0.loading), L = wait ? null : L0;
+    const L0 = typeof global.LMPeopleGoal === "function" ? global.LMPeopleGoal(fnum) : global.document && document.querySelector('script[src^="home.js"]') ? { loading: true } : null, wait = !!(L0 && L0.loading), L = wait ? null : L0;
     const isSet = k => d[k] !== undefined && d[k] !== null && d[k] !== "" && !isNaN(+d[k]);
     // while LeadMi is still counting (sales, punches or HR still loading) the goal says so instead of showing a stand-in that changes
     const pick = (k, sug, def, ls, w) => isSet(k) ? { v: +d[k], src: "set" } : w ? { v: sug != null ? sug : def, src: "loading" } : ls != null ? { v: ls, src: "leadmi" } : sug != null ? { v: sug, src: "suggested" } : { v: def, src: "default" };
@@ -558,6 +558,7 @@
   }
   function tgt(T, k) {
     const v = T[k], src = T.src[k], why = esc(whyTarget(T, k));
+    if (src === "default" && (k === "shift" || k === "team")) return `<span class="stf-goal" data-tip="No punches or sales from this store in LeadMi yet, so there's no goal to suggest.\nImport its time punches on the Labor tab, or type a goal." tabindex="0">no punch data</span>`;
     return `<span class="stf-goal" data-tip="${why}" tabindex="0">goal ${src === "loading" ? "…" : v}</span>`;
   }
   // Plain-words gap: "Hire 2" / "Full" / "1 extra", with an icon so it doesn't rely on color
@@ -866,7 +867,7 @@
       const doName = (lmS && lmS.doName) || "";
       // No punches at all (only FindMi names, or nobody): there's nothing to measure, so the store isn't "short" anything.
       const noPunch = !all.some(p => !p.ghost);
-      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, noPunch, counts, candidates, people: all });
+      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target: noPunch && T.src.shift === "default" ? 0 : target, noPunch, counts, candidates, people: all });
       // Someone who works at several stores counts at each by their share of hours (floaters.js), so what a store has can be a part
       // number. The gap stays whole people, to the nearest one: a small share neither makes a hire nor hides one.
       const s = stores[stores.length - 1], F = global.LMFloat, add = F ? F.adds(s) : { shift: 0, tm: 0 }, sum = (L, x) => tenth(L.reduce((a, p) => a + (F ? F.share(p.eid, num) : 1), x));
@@ -950,7 +951,7 @@
     return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" data-bnum="${esc(s.num)}" aria-expanded="${sel}">
       <div class="lh"><span class="kind store">Store</span><div class="grow"><div class="ttl">${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></div></div></div>
       <div class="sub">GM ${who(s.gm, "GM")}<br>AGM ${who(s.agm, "AGM")}</div>
-      <div class="foot"><span>Shift managers ${s.have.shift}/${s.target} · team ${s.have.team}/${s.T.team != null ? s.T.team : "–"}</span><span>${storeGap(s)}</span></div>
+      <div class="foot"><span>Shift managers ${s.have.shift}/${s.noPunch && s.T.src.shift === "default" ? "–" : s.target} · team ${s.have.team}/${s.T.team != null && !(s.noPunch && s.T.src.team === "default") ? s.T.team : "–"}</span><span>${storeGap(s)}</span></div>
       ${s.counts.R + s.counts.R1 || s.counts.AR || IDEAL.data[s.num] ? `<div class="foot"><span>${s.counts.R + s.counts.R1 ? `${s.counts.R + s.counts.R1} ready` : ""}${s.counts.AR ? ` · <span class="c-bad">${s.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[s.num] ? idealCell(IDEAL.data[s.num]) : ""}</span></div>` : ""}</div>`;
   }
   function orgChart(M, who, sel) {
@@ -996,7 +997,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n"));
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
-          <div class="foot"><span>Shift managers ${st.have.shift}/${st.target} · team ${st.have.team}/${st.T.team != null ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
+          <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
       focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
