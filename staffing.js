@@ -342,7 +342,7 @@
   .stf .stf-board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 14px;align-items:start;background:var(--bg,#eaecf2)}
   .stf .stf-bk{grid-column:span 12;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm);transition:box-shadow .12s,border-color .12s}
   .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 6}.stf .stf-bk.hipo{grid-column:span 5}.stf .stf-bk.tm{grid-column:span 7}
-  .stf .stf-bk>header{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line,#dee1e8);background:var(--tint,#eef0fb);border-radius:12px 12px 0 0}
+  .stf .stf-bk>header{position:static;z-index:auto;box-shadow:none;flex-wrap:nowrap;display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line,#dee1e8);background:var(--tint,#eef0fb);border-radius:12px 12px 0 0}
   .stf .stf-bk>header .n{flex:1;font-weight:800;color:var(--navy-800,#1b1660)}
   .stf .stf-bk>header .c{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
   .stf .stf-bk.over-drop{border-color:var(--navy,#251d7f);box-shadow:0 0 0 3px var(--tint-2,#e0e7ff)}
@@ -370,7 +370,7 @@
   .stf .stf-ph{width:4px;align-self:stretch;min-height:50px;background:var(--navy,#251d7f);border-radius:2px;margin:0 -7px}
   .stf .stf-badge{font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap}
   .stf .stf-badge.bad{background:var(--bad-bg,#fee2e2);color:var(--bad,#b91c1c)}.stf .stf-badge.ok{background:var(--ok-bg,#dcfce7);color:var(--ok,#15803d)}.stf .stf-badge.over{background:var(--info-bg,#eff6ff);color:var(--info,#1d4ed8)}
-  .stf .stf-drawer{position:fixed;right:16px;top:76px;width:340px;max-height:calc(100vh - 96px);overflow:auto;z-index:40;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--navy,#251d7f);border-radius:12px;box-shadow:0 10px 30px rgba(20,16,74,.22);padding:14px}
+  .stf .stf-drawer{position:fixed;right:16px;top:calc(var(--lm-hdr,68px) + 8px);width:340px;max-height:calc(100vh - var(--lm-hdr,68px) - 20px);overflow:auto;z-index:40;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-top:3px solid var(--navy,#251d7f);border-radius:12px;box-shadow:0 10px 30px rgba(20,16,74,.22);padding:14px}
   .stf .stf-drawer h3{margin:0;font-size:1.05rem}
   .stf .stf-drawer .lbl{display:block;font-size:.66rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b);margin:10px 0 3px}
   .stf .stf-drawer input,.stf .stf-drawer select,.stf .stf-drawer textarea{width:100%;box-sizing:border-box}
@@ -379,10 +379,10 @@
   .stf .stf-moveto .btn.on{background:var(--tint-2,#e0e7ff);border-color:var(--navy,#251d7f);color:var(--navy,#251d7f)}
   @media (max-width:760px){
     .stf .stf-board{padding:10px;gap:10px}
-    .stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
+    .stf .stf-bk.gm,.stf .stf-bk.agm,.stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
     .stf .stf-tile,.stf .stf-seat{width:calc(50% - 5px)}
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
-    .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+    .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   }
   body.stf-drag-on{cursor:grabbing;user-select:none;-webkit-user-select:none}
   .stf .stf-sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
@@ -1177,6 +1177,8 @@
     }));
     const dr = el.querySelector(".stf-drawer");
     if (dr) {
+      // the card sits just under the app header, which is taller when its buttons wrap
+      const hd = document.querySelector("body > header, header"); if (hd) document.documentElement.style.setProperty("--lm-hdr", Math.round(hd.getBoundingClientRect().height) + "px");
       dr.querySelectorAll("[data-mv]").forEach(b => b.addEventListener("click", () => {
         const t = el.querySelector(`.stf-tile:not([data-copy])[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
         if (t && b.dataset.mv !== t.dataset.sec) placeTile(el.querySelector(".stf-board"), sel, t, { sec: b.dataset.mv, before: null });
