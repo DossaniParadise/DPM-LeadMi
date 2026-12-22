@@ -1561,6 +1561,8 @@
       goalBusy = false; };
     setTimeout(run, 0);
   }
+  // true once a store's sales picture has loaded (or is known to be missing), so its LeadMi goal won't change under the caller
+  root.LMPeopleGoalReady = num => { num = String(num || ""); return !!(ALLP[num] || TM.pics[num]); };
   // Everything a store's count reads, settled: FindMi's stores, and this sign-in's punches, people and HR (labor.js sets LM.ready
   // once they're all in). Until then LMPeopleGoal says loading, so nobody sees a stand-in number that changes on its own.
   function goalInputs() {
