@@ -1,29 +1,32 @@
 /* ============================================================
-   LeadMi · Closer stores (admins only)
+   LeadMi · Closer to a store that needs them
 
-   Everyone whose home is closer to another store of the same brand than
-   to the store they work at, longest trip saved first, and whether that
-   closer store is short on people in their role.
+   "Could work closer to home" on Bench Plan: someone lives at least MIN miles closer to another store of the same
+   brand that's short in their job, or (past the 90% cutoff, no seat above them at their own store) has an open seat
+   above them there. Their tile says "📍 BK #26924 Corinth might want them"; the store's open seat shows who lives
+   closer. No tab: the suggestion sits where people look, and the tile lists everyone at your level.
 
    Home = center of the home ZIP from the HR report (never a street address).
    Store = its FindMi map position, or the center of its ZIP without one.
-   Distances are straight lines, so they are rough; homeInfo() in index.html
-   leaves out anything under HOME_MIN_MILES. Homes FAR miles or more from the
-   current store are kept apart as addresses to check. Nothing leaves the browser:
-   the ZIP positions come from zips.js.
+   Distances are straight lines, so they are rough. Homes FAR miles or more from their store are kept apart as
+   addresses to check (Settings → Home ZIPs, admins only), with the people who have no home ZIP.
 
-   Only stores in storeIndex are listed or suggested, so an admin limited to
-   some stores sees only those. Suggestions only: nothing here moves anyone.
+   Who sees it: admins, District Managers and Directors (the owner OK'd DMs and Directors seeing the home ZIP of
+   people at their own stores). Admins work it out in the browser (zips.js, nothing leaves the browser). An
+   all-stores admin's browser also saves one document per store, labor_home_store/{store}:
+     out: people who work there and could work closer to home (with their home ZIP)
+     in:  people at other stores who live closer to this one (name, position, store, distances; no ZIP)
+   which the rules let only that store's admins, District Manager and Director read. GMs see none of it.
+   Suggestions only: nothing here moves anyone.
 
-   Depends on (index.html): $, esc, jsq, isAdmin, storeIndex, storeEmployees,
-   homeInfo, HOME_MIN_MILES, posLabel, setTab, jumpToEmp. LM / LMHR (labor.js),
-   LMBench / LeadMiStaffing (staffing.js).
+   Depends on (index.html): $, esc, isAdmin, isAllAdmin, storeIndex, storeEmployees, homeInfo, zipsReady,
+   HOME_MIN_MILES, posLabel, setTab, jumpToEmp, SESSION. LM / LMHR (labor.js), LMBench / LeadMiStaffing (staffing.js).
    ============================================================ */
 (function (root) {
   "use strict";
   const PAGE = 100;
   const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
-  const ui = { tile: "all", dm: "", min: Math.max(10, HOME_MIN_MILES), all: false };   // 10 miles to start: a ZIP code is only its center, so smaller gaps say little
+  const MIN = Math.max(10, HOME_MIN_MILES);   // a ZIP code is only its center, so smaller gaps say little
   const miles = d => d < 1 ? "under 1 mi" : "about " + Math.round(d) + " mi";
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
   const dmName = num => ((LM.stores || {})[num] || {}).dmName || "No District Manager";
@@ -35,6 +38,12 @@
     if (pos === "GM") return s.gm.length ? 0 : 1;
     if (pos === "AGM") return s.agm.length ? 0 : 1;
     return Math.max(0, -(pos === "SL" ? s.varShift : s.varTeam));
+  }
+  // How short their own store would be in that role if they moved (null = not known)
+  function leftBy(s, pos) {
+    if (!s) return null;
+    if (pos === "GM" || pos === "AGM") return 1;
+    return Math.max(0, 1 - (pos === "SL" ? s.varShift : s.varTeam));
   }
   function shortText(n, pos) {
     if (pos === "GM" || pos === "AGM") return pos + " seat open";
@@ -52,13 +61,160 @@
       known++;
       if (!h.closer) return;
       const to = h.closer.n;
-      rows.push(Object.assign(base, { zip: h.zip, own: h.own, to, toD: h.closer.d, save: h.own - h.closer.d, need: shortBy(bench[to.num], e.pos), here: shortBy(bench[node.num], e.pos) }));
+      rows.push(Object.assign(base, { zip: h.zip, own: h.own, to, toD: h.closer.d, save: h.own - h.closer.d, need: shortBy(bench[to.num], e.pos), left: leftBy(bench[node.num], e.pos) }));
     }));
     rows.sort((a, b) => b.save - a.save || a.e.name.localeCompare(b.e.name));
     noZip.sort((a, b) => a.node.name.localeCompare(b.node.name) || a.e.name.localeCompare(b.e.name));
     return { rows, noZip, known, bench: Object.keys(bench).length > 0 };
   }
 
+
+  /* ---------- the suggestions, for whoever may see them ---------- */
+  const SEC = pos => pos === "GM" ? "gm" : pos === "AGM" ? "agm" : pos === "SL" ? "shift" : "tm";
+  const ROLE = { gm: ["GM", "GMs"], agm: ["AGM", "AGMs"], shift: ["shift manager", "shift managers"], tm: ["team member", "team members"] };
+  const roleW = (sec, n) => ROLE[sec][n === 1 ? 0 : 1];
+  const nameKey = (num, name) => String(num) + "|" + String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+  const sname = num => { const n = storeIndex[num]; return n ? storeLabel(n) : "Store " + num; };
+  // "BK #26924 Corinth": brand, number, name (c-stores use their own brand name)
+  const brandWord = b => { b = String(b || "bk").toLowerCase(); return b === "bk" ? "BK" : b === "subway" ? "Subway" : b.replace(/\b\w/g, c => c.toUpperCase()); };
+  const sfull = num => { const n = storeIndex[num]; return `${brandWord(n && n.brand)} #${num} ${sname(num)}`; };
+  const H = { rows: [], src: "", key: "", loading: "", saved: null, pub: null, pubAt: 0 };
+  function who() {
+    const S = root.SESSION || (typeof SESSION !== "undefined" ? SESSION : null);
+    if (!S) return "";
+    if (!S._sim && typeof isAdmin === "function" && isAdmin()) return "admin";
+    return S.role === "coach" || S.role === "director" ? "lead" : "";
+  }
+  /* One row per suggestion, two kinds:
+       k "side": same position at a store of the same brand that's short in it, at least MIN miles closer to home
+       k "grow": past the 90% cutoff (Consider Promoting?, not No Promotion now), no open seat above them at their own
+                 store, and an open seat above them at a store of the same brand at least MIN miles closer to home
+     { k, e: punch id, n: name, p: their box now (gm, agm, shift, tm), from, to, d1: miles from home to their store,
+       d2: to the other store, z: home ZIP, need: open seats there, short: their own store is short in their box too,
+       gap: moving would leave their own store short }
+     The nearest store that fits wins. Someone with both kinds gets the growth one. */
+  const BOX = ["gm", "agm", "shift", "tm"];
+  const OPEN = { gm: s => s.gm.length ? 0 : 1, agm: s => s.agm.length ? 0 : 1, shift: s => Math.max(0, -s.varShift), tm: s => Math.max(0, -s.varTeam) };
+  const GAP = { gm: () => true, agm: () => true, shift: s => s.varShift <= 0, tm: s => s.varTeam <= 0 };
+  const ABOVE = { tm: { seat: "shift", one: "shift manager" }, shift: { seat: "agm", one: "AGM" } };
+  function liveRows() {
+    if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return [];
+    const M = LeadMiStaffing.benchModel(LM), bench = {}; M.stores.forEach(s => bench[s.num] = s);
+    const rows = [];
+    const nearest = (home, d1, node, open) => {
+      let best = null;
+      Object.values(storeIndex).forEach(n => {
+        if (n === node || n.brand !== node.brand || !bench[n.num]) return;
+        const need = open(bench[n.num]), ll = need && storeLL(n); if (!ll) return;
+        const d2 = milesLL(home, ll); if (d1 - d2 >= MIN && (!best || d2 < best.d2)) best = { to: n.num, d2, need };
+      });
+      return best;
+    };
+    M.stores.forEach(s => {
+      const node = storeIndex[s.num], ownLL = node && storeLL(node); if (!ownLL) return;
+      const grow = new Set();
+      Object.keys(ABOVE).forEach(role => {
+        const seat = ABOVE[role].seat;
+        if (OPEN[seat](s)) return;   // a seat above them at their own store: Consider Promoting covers that
+        LeadMiStaffing.promoOf(s, false, role).forEach(p => grow.add(p));
+      });
+      BOX.forEach(box => s[box].forEach(p => {
+        const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
+        const d1 = milesLL(home, ownLL); if (d1 >= FAR) return;   // likely an old address
+        const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z };
+        const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat]);
+        if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
+        const side = nearest(home, d1, node, OPEN[box]);
+        if (side) rows.push(Object.assign(base, { k: "side", to: side.to, tn: sfull(side.to), d2: Math.round(side.d2), need: side.need, short: OPEN[box](s) > 0, gap: GAP[box](s) }));
+      }));
+    });
+    return rows;
+  }
+  function refresh() {
+    const w = who();
+    if (!w) { H.rows = []; H.src = ""; return; }
+    if (w === "admin") {
+      if (!root.LMHR || !LMHR.loaded() || !zipsReady() || !root.LMBench || !LMBench.loaded()) return;
+      // Worked out again when people, the bench or the stores change (later(), below) or the cutoff arrives
+      const P = root.LeadMiStaffing ? LeadMiStaffing.promo() : {}, k = JSON.stringify(P.live || P.saved || {});
+      if (H.src !== "live" || H.key !== k || !H.at) { H.rows = liveRows(); H.src = "live"; H.key = k; H.at = Date.now(); publish(); }
+      return;
+    }
+    // District Managers and Directors (and View as): the saved copies for their own stores
+    const sc = (root.LeadMiReadScope && LeadMiReadScope()) || Object.keys(storeIndex);
+    if (!sc.length || !root.FSync || !root.FS || !FS.db) { H.rows = []; return; }
+    const key = sc.join(",");
+    if (H.loading === key || H.src === "saved:" + key) return;
+    H.loading = key; H.rows = [];
+    const spec = { field: "store", values: sc };
+    FSync.keepOnly("labor_home_store", spec).catch(() => {}).then(() => FSync.load("labor_home_store", spec)).then(docs => {
+      const rows = [], seen = new Set();
+      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));
+      H.rows = rows; H.src = "saved:" + key; H.loading = "";
+      root.dispatchEvent(new Event("leadmi-home"));
+    }).catch(e => { console.warn("home copies", e); H.loading = ""; });
+  }
+  // An all-stores admin's browser keeps labor_home_store up to date, one document per store, rewriting only what changed.
+  async function publish() {
+    if (!(typeof isAllAdmin === "function" && isAllAdmin()) || !root.FS || !FS.db) return;
+    if (H.busy) return; H.busy = true;
+    try {
+      if (!H.pub) { H.pub = {}; const old = await FSync.load("labor_home_store").catch(() => ({})); Object.values(old || {}).forEach(d => { if (d && d.store) H.pub[d.store] = d.h || ""; }); }
+      const ops = [];
+      Object.keys(storeIndex).forEach(num => {
+        const out = H.rows.filter(r => r.from === num), inn = H.rows.filter(r => r.to === num).map(r => { const c = Object.assign({}, r); delete c.z; return c; });
+        const body = JSON.stringify([out, inn]); let h = 0; for (let i = 0; i < body.length; i++) h = (h * 31 + body.charCodeAt(i)) | 0;
+        const hs = String(h);
+        if ((H.pub[num] || "") === hs || (!out.length && !inn.length && H.pub[num] === undefined)) return;
+        ops.push([num, { store: num, v: 2, h: hs, out, in: inn, at: Date.now() }]); H.pub[num] = hs;
+      });
+      for (let i = 0; i < ops.length; i += 200) { const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([id, d]) => b.set(FS.doc(FS.db, "labor_home_store", id), d)); await b.commit(); }
+    } catch (e) { console.warn("home copies", e); H.pub = null; } finally { H.busy = false; }
+  }
+  const WORD = { gm: ["GM", "GMs"], agm: ["AGM", "AGMs"], shift: ["shift manager", "shift managers"], tm: ["team member", "team members"] };
+  const mi = d => d < 1 ? "under 1" : d;
+  // Store names travel with the row: a District Manager's browser doesn't know stores outside their district
+  const toName = r => r.tn || sfull(r.to), fromName = r => r.fn || sfull(r.from), fromShort = r => fromName(r).replace(/^\S+ #\d+ /, "");
+  function personRow(eid, name, num) {
+    refresh();
+    return H.rows.find(r => r.from === String(num) && ((eid && r.e === eid) || nameKey(r.from, r.n) === nameKey(num, name))) || null;
+  }
+  function personTip(r) {
+    const f = fromShort(r), dist = `(About ${mi(r.d2)} mi from their home ZIP${r.z ? " " + r.z : ""}, vs ${mi(r.d1)} mi to ${f})`;
+    if (r.k === "grow") {
+      const A = ABOVE[r.p];
+      return [`With us longer than 90% of ${WORD[r.p][1]}, but ${f} has no open ${A.one} seat.`,
+        `${toName(r)} has ${r.need === 1 ? "an" : r.need} open ${A.one} seat${r.need === 1 ? "" : "s"}, and it's closer to home. ${dist}`,
+        `Ask if they'd like to move up there.`].join("\n");
+    }
+    const w = WORD[r.p][0], seat = r.p === "gm" || r.p === "agm";
+    return [`${toName(r)} ${seat ? `has no ${w}` : `is short ${r.need} ${WORD[r.p][r.need === 1 ? 0 : 1]}`}, and it's closer to home. ${dist}`,
+      r.gap ? `Moving would leave ${f} ${seat ? `without a ${w}` : `short a ${w}`}.` : `${f} has enough ${WORD[r.p][1]} without them.`,
+      `Ask if they'd like to work closer to home.`].join("\n");
+  }
+  function personBadge(eid, name, num) {
+    const r = personRow(eid, name, num); if (!r) return "";
+    return `<span class="pill warn lm-home" tabindex="0" data-tip="${esc(personTip(r))}">📍 ${esc(toName(r))} might want them</span>`;
+  }
+  // The other side: on a store's open seats, who works elsewhere and lives closer to this store
+  const intoBox = r => r.k === "grow" ? ABOVE[r.p].seat : r.p;
+  function seatRows(num, box) { refresh(); return H.rows.filter(r => r.to === String(num) && intoBox(r) === box); }
+  function seatPill(num, box) {
+    const L = seatRows(num, box); if (!L.length) return "";
+    const tip = [`Live closer to this store than to where they work now:`]
+      .concat(L.slice(0, 6).map(r => `• ${r.n}, ${WORD[r.p][0]} at ${fromName(r)}, about ${r.d1 - r.d2} mi closer to here${r.k === "grow" ? " (ready to move up)" : ""}`))
+      .concat(L.length > 6 ? [`• and ${L.length - 6} more`] : [], ["Ask their District Manager."]).join("\n");
+    return `<span class="stf-badge lmhome lm-home" tabindex="0" data-tip="${esc(tip)}">📍 ${L.length} live${L.length === 1 ? "s" : ""} closer</span>`;
+  }
+  // Everyone with a suggestion, among these stores (where they work now): growth first, then moves that leave no gap
+  function listFrom(nums) {
+    refresh(); const S = nums instanceof Set ? nums : new Set([].concat(nums).map(String));
+    const rank = r => r.k === "grow" ? 0 : r.short ? 2 : 1;
+    return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
+  }
+  root.LMHome = { who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
+
+  /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
   const css = `
   .cls h2 { font-size: 1.05rem; color: var(--navy); } .cls .lead { color: var(--muted); font-size: .82rem; margin: 2px 0 12px; max-width: 860px; }
   .cls button.stat { font: inherit; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; cursor: pointer; color: inherit; }
@@ -73,93 +229,28 @@
   .cls .more { padding: 10px; text-align: center; }
   @media (max-width: 760px) { .cls .bar > div { flex: 1 1 45%; } .cls .bar select { width: 100%; } .cls .bar .n { flex: 1 1 100%; margin: 0; } .cls .who { min-height: 32px; font-size: .95rem; } .cls .stat .s { display: block; } .cls .strip { grid-template-columns: 1fr 1fr; } }`;
 
-  function shell(el) {
-    if (el.querySelector(".cls")) return;
-    if (!$("closerCss")) { const st = document.createElement("style"); st.id = "closerCss"; st.textContent = css; document.head.appendChild(st); }
-    el.innerHTML = `<div class="cls"><h2>Employees who live closer to another store ${root.tipHtml ? tipHtml(`Only stores of the same brand are compared. Distances are estimates: a straight line from the middle of the person's home ZIP code to each store. Differences under ${HOME_MIN_MILES} miles are left out because a ZIP code can't show them reliably.`) : ""}</h2>
-      <div class="strip" id="clsTiles"></div>
-      <div id="clsOrg"></div>
-      <div class="bar" id="clsBar"><div id="clsDmBox"><label for="clsDm">District Manager (current store)</label><select id="clsDm"></select></div>
-        <div><label for="clsMin">Closer by at least</label><select id="clsMin">${[HOME_MIN_MILES, 10, 20, 30].map(m => `<option value="${m}">${m} miles</option>`).join("")}</select></div><span class="n" id="clsN" aria-live="polite"></span></div>
-      <div class="box" id="clsList"></div></div>`;
-    $("clsDm").addEventListener("change", e => { ui.dm = e.target.value; ui.all = false; renderCloser(); });
-    $("clsMin").addEventListener("change", e => { ui.min = +e.target.value; ui.all = false; renderCloser(); });
-    $("clsMin").value = ui.min;
-    el.querySelector(".cls").addEventListener("click", e => {
-      const t = e.target.closest("[data-tile]"), p = e.target.closest("[data-person]");
-      if (t) { ui.tile = ui.tile === t.dataset.tile ? "all" : t.dataset.tile; ui.all = false; renderCloser(); const b = el.querySelector(`[data-tile="${t.dataset.tile}"]`); if (b) b.focus({ preventScroll: true }); }
-      else if (p) { setTab("people"); jumpToEmp(p.dataset.person); }
-      else if (e.target.closest("[data-all]")) { ui.all = true; renderCloser(); }
-    });
-  }
-
-  function needCell(r, bench) {
-    if (!bench || r.need == null) return `<span class="sub">Not known yet</span>`;
-    const here = r.here ? `<span class="sub">Current store: ${esc(shortText(r.here, r.e.pos).toLowerCase().replace(/^(a?gm)/, m => m.toUpperCase()))}</span>` : "";
-    return (r.need ? `<span class="pill warn">${esc(shortText(r.need, r.e.pos))}</span>` : `<span class="pill na">Full in this role</span>`) + here;
-  }
   const person = e => `<button class="who" data-person="${esc(e.id)}" title="Open in Certifications">${esc(e.name)}</button><span class="sub">${esc(posLabel(e.pos))}</span>`;
   const store = (n, sub) => `${esc(storeLabel(n))} #${esc(n.num)}<span class="sub">${sub}</span>`;
-
-  function renderCloser() {
-    const el = $("closerView"); if (!el) return;
-    if (!isAdmin()) { el.innerHTML = ""; return; }   // nothing about home ZIPs stays on the page for anyone else
-    if (!root.LMHR || !LMHR.loaded() || !Object.keys(LM.people || {}).length) {
-      el.innerHTML = `<div class="empty">Loading people and home ZIP codes. If this stays, import the HR report in Settings → Uploads.</div>`; return;
-    }
+  const ui = { all: false };
+  function renderHomePane() {
+    const el = $("setPaneHomes"); if (!el) return;
+    if (!isAdmin()) { el.innerHTML = ""; return; }
+    if (!$("closerCss")) { const st = document.createElement("style"); st.id = "closerCss"; st.textContent = css; document.head.appendChild(st); }
+    if (!root.LMHR || !LMHR.loaded() || !Object.keys(LM.people || {}).length) { el.innerHTML = `<div class="empty">Loading people and home ZIP codes. If this stays, import the HR report in Uploads.</div>`; return; }
     if (!zipsReady()) { el.innerHTML = `<div class="empty">Loading ZIP code locations…</div>`; return; }
-    shell(el);
-    const D = build(), P = root.LMOrg && LMOrg.stores().length ? LMOrg.place() : null;
-    if (P) LMOrg.on("closer", () => { ui.all = false; renderCloser(); });
-    const hereN = P ? new Set(LMOrg.here().map(x => x.num)) : null, numOf = r => String(r.node.num).replace(/^0+(?=\d)/, "");
-    const inDm = r => hereN ? hereN.has(numOf(r)) : !ui.dm || r.dm === ui.dm;
-    $("clsDmBox").style.display = P ? "none" : "";
-    const dms = [...new Set(D.rows.concat(D.noZip).map(r => r.dm))].sort();
-    if (ui.dm && !dms.includes(ui.dm)) ui.dm = "";
-    $("clsDm").innerHTML = `<option value="">All District Managers</option>` + dms.map(d => `<option${d === ui.dm ? " selected" : ""}>${esc(d)}</option>`).join("");
-    const match = D.rows.filter(r => inDm(r) && r.save >= ui.min), rows = match.filter(r => r.own < FAR), far = match.filter(r => r.own >= FAR), fill = rows.filter(r => r.need > 0), noZip = D.noZip.filter(inDm);
-    const tile = (k, cls, label, n, sub) => `<button type="button" class="stat ${cls}" data-tile="${k}" aria-pressed="${ui.tile === k}"><div class="l">${label}</div><div class="v">${n}</div><div class="s">${sub}</div></button>`;
-    $("clsTiles").innerHTML = tile("all", "", "Closer to another store", rows.length, P ? (P.level === "all" ? `of ${D.known} people with a home ZIP` : `at ${P.level === "store" ? "this store" : P.level === "dm" ? "this District Manager's stores" : "this Director's stores"}`) : ui.dm ? "in this district" : `of ${D.known} people with a home ZIP`)
-      + tile("fill", "warn", "Closer store is short", D.bench ? fill.length : "…", "on people in their role")
-      + tile("far", "", "Address to check", far.length, `<b class="tmtip" tabindex="0" data-tip="Home ZIP is ${FAR}+ miles from their store.\nIt may be an old address. Check it in HR.">Check address</b>`)
-      + tile("nozip", "", "Can't be checked", noZip.length, `<span class="tmtip" tabindex="0" data-tip="No home ZIP found for them.\nImport the HR report in Settings → Uploads.">No home ZIP</span>`);
-    if (ui.tile === "fill" && !D.bench) ui.tile = "all";
-    const list = { fill, far, nozip: noZip }[ui.tile] || rows, shown = ui.all ? list : list.slice(0, PAGE);
-    $("clsN").textContent = plural(list.length, "person", "people");
-    const more = shown.length < list.length ? `<div class="more"><button class="btn" data-all>Show all ${list.length}</button></div>` : "";
-    let html;
-    if (!list.length) html = `<div class="empty">${ui.tile === "nozip" ? "Everyone here has a home ZIP." : "Nobody matches these filters."}</div>`;
-    else if (ui.tile === "nozip") html = `<table><thead><tr><th>Person</th><th>Works at</th></tr></thead><tbody>${shown.map(r => `<tr><td>${person(r.e)}</td><td>${store(r.node, esc(r.dm))}</td></tr>`).join("")}</tbody></table>${more}`;
-    else html = `<table><thead><tr><th>Person</th><th>Works at</th><th>Closer store</th><th>Closer by</th><th>Closer store's staffing</th></tr></thead><tbody>${shown.map(r => `<tr>
-        <td>${person(r.e)}<span class="sub">Home ZIP ${esc(r.zip)}</span></td><td>${store(r.node, `${miles(r.own)} from home<br>${esc(r.dm)}`)}</td><td>${store(r.to, `${miles(r.toD)} from home<br>${esc(dmName(r.to.num))}`)}</td>
-        <td class="save"><b class="tmtip" tabindex="0" data-tip="About this many miles closer, each way.">${Math.round(r.save)} mi</b></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
-    if (!P) { $("clsOrg").innerHTML = ""; $("clsList").innerHTML = html; return; }
-    // the shared ladder: what each card says is how many people there live closer to another store
-    const near = D.rows.filter(r => r.save >= ui.min && r.own < FAR);
-    const count = n => { const ns = n.nums || new Set(n.stores.map(x => x.num)); return { c: near.filter(r => ns.has(numOf(r))).length, f: near.filter(r => ns.has(numOf(r)) && r.need > 0).length, z: D.noZip.filter(r => ns.has(numOf(r))).length }; };
-    // hover tips: each number broken down one level (by store, District Manager or Director), most first
-    const brk = (n, key, head, foot) => n.kind === "store" ? [head, foot].filter(Boolean).join("\n") : LMOrg.tipLines(n, g => { const v = count(g)[key]; return v ? { v, t: String(v) } : null; }, head, foot);
-    const tp = t => ` class="tmtip" tabindex="0" data-tip="${esc(t)}"`;
-    const body = n => { const k = count(n);
-      const T = { c: brk(n, "c", `Live at least ${ui.min} miles closer to another store. Ask if they'd like to move${n.kind === "store" ? "." : ":"}`, ""),
-        f: brk(n, "f", `The closer store is short in their role${n.kind === "store" ? "." : ":"}`, ""),
-        z: brk(n, "z", n.kind === "store" ? "" : "No home ZIP, so they can't be checked:", "Import the HR report in Settings → Uploads.") };
-      return `<div class="foot"><span>${k.c ? `<span${tp(T.c)}><b class="c-warn">${plural(k.c, "person", "people")}</b> live closer to another store</span>` : "✓ Nobody closer elsewhere"}</span></div>${k.f || k.z ? `<div class="foot"><span>${k.f ? `<span${tp(T.f)}>${k.f} could fill a short store</span>` : ""}</span><span>${k.z ? `<span${tp(T.z)}>${k.z} no home ZIP</span>` : ""}</span></div>` : ""}`; };
-    const atStore = P.level === "store";
-    $("clsOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm">${body(n)}</div>`,
-      chip: n => { const k = count(n); return k.c ? `<span class="c-warn">${k.c}</span>` : '<span class="c-ok">✓</span>'; },
-      panel: n => { const k = count(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div>
-        ${LMOrg.actions([k.c ? { text: `${plural(k.c, "person", "people")} closer to another store`, tone: "warn", tip: `Their home ZIP is at least ${ui.min} miles closer to another store of the same brand.\nAsk if they\'d like to move there.` } : null, k.f ? { text: `${k.f} could fill a short store`, tip: "The closer store is short on people in their role.\nMoving them helps both of you." } : null, k.z ? { text: `${k.z} without a home ZIP`, tone: "info", tip: "We can\'t check them without a home ZIP.\nImport the HR report in Settings → Uploads." } : null], "✓ Everyone lives closest to this store")}
-        <div class="box" style="margin-top:8px">${html}</div>`; } });
-    LMOrg.bind($("clsOrg"));
-    $("clsList").innerHTML = atStore ? "" : html;
-    $("clsList").style.display = atStore ? "none" : "";
+    const D = build(), far = D.rows.filter(r => r.own >= FAR), noZip = D.noZip;
+    const L = (list, cols, row) => list.length ? `<div class="box"><table><thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${(ui.all ? list : list.slice(0, PAGE)).map(row).join("")}</tbody></table>${!ui.all && list.length > PAGE ? `<div class="more"><button class="btn" data-all>Show all ${list.length}</button></div>` : ""}</div>` : `<div class="empty">Nobody.</div>`;
+    el.innerHTML = `<div class="cls"><p class="lead">Home ZIPs come from the HR report. A badge on a person's tile shows when they live at least ${MIN} miles closer to another store that's short in their position. These two lists are for fixing the data behind it.</p>
+      <div class="sect">Address to check (${far.length}) ${root.tipHtml ? tipHtml(`Their home ZIP is ${FAR}+ miles from their store.\nIt may be an old address. Check it in HR.`) : ""}</div>
+      ${L(far, ["Person", "Works at", "Home ZIP"], r => `<tr><td>${person(r.e)}</td><td>${store(r.node, `${miles(r.own)} from home · ${esc(r.dm)}`)}</td><td>${esc(r.zip)}</td></tr>`)}
+      <div class="sect" style="margin-top:14px">No home ZIP (${noZip.length}) ${root.tipHtml ? tipHtml("No home ZIP found for them, so they can't be checked.\nImport the HR report in Uploads.") : ""}</div>
+      ${L(noZip, ["Person", "Works at"], r => `<tr><td>${person(r.e)}</td><td>${store(r.node, esc(r.dm))}</td></tr>`)}</div>`;
+    el.querySelectorAll("[data-person]").forEach(b => b.addEventListener("click", () => { closeModal("setModal"); setTab("people"); jumpToEmp(b.dataset.person); }));
+    el.querySelectorAll("[data-all]").forEach(b => b.addEventListener("click", () => { ui.all = true; renderHomePane(); }));
   }
-  root.renderCloser = renderCloser;
-  // Where you are, shared with the other tabs (index.html setTab): this list goes down to a District Manager.
-  root.LMCloserPlace = { get: () => ({ dm: ui.dm }), set(p) { ui.dm = p.dm || ""; ui.all = false; } };   // only used before the shared ladder (org.js) has stores
+  root.renderHomePane = renderHomePane;
 
   let t = 0;
-  const later = () => { clearTimeout(t); t = setTimeout(() => { if ($("closerView").style.display !== "none") renderCloser(); }, 300); };
-  ["leadmi-data", "leadmi-bench", "leadmi-tree"].forEach(ev => root.addEventListener(ev, later));
+  const later = () => { clearTimeout(t); t = setTimeout(() => { H.at = 0; if (who()) { refresh(); root.dispatchEvent(new Event("leadmi-home")); } const p = $("setPaneHomes"); if (p && p.classList.contains("on")) renderHomePane(); }, 400); };
+  ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, later));
 })(window);

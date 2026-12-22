@@ -73,9 +73,14 @@ The preview shows stores, dates, total sales and what will be replaced. It also 
 
 Load the full history once, then add the latest week whenever you like. Days already saved are replaced, never doubled. Writes go out in small batches, about 1,300 records for the full hourly history, which is well inside Firestore's free daily write limit. If the upload stops partway, **Resume** continues where it left off.
 
-## Closer stores (admins only)
+## Consider promoting and Could work closer to home (Bench Plan)
 
-The **Closer stores** tab (`closer.js`) lists everyone who lives at least 5 miles closer to another store of the same brand, longest trip saved first, and shows whether that store is short on people in their role. Home is the center of the ZIP code in the HR report and stores use their FindMi map position, so distances are rough straight lines. They're worked out in the browser from `zips.js`; no ZIP or name is sent to an outside service. It covers only the stores the signed-in admin has in LeadMi.
+Two tiles at the top of **Bench Plan** count the people at the level you're looking at, and each opens the list of names. A name opens that person in their store.
+
+- **Consider promoting**: with the company longer than 90% of their peers, and their own store has an open seat above them (team member to shift manager, shift manager to AGM). "No Promotion now" takes someone off.
+- **Could work closer to home** (`closer.js`; admins, District Managers and Directors): someone lives at least 10 miles closer to another store of the same brand that's short in their job. People whose store can spare them come first, and moves that would leave a gap are marked. Someone past the 90% cutoff with no seat above them at their store, but one at a closer store, is listed as able to move up there. Their tile shows "📍 BK #26924 Corinth might want them", and the store's open seat shows who lives closer.
+
+Home is the center of the ZIP code in the HR report and stores use their FindMi map position, so distances are rough straight lines, worked out in an admin's browser from `zips.js`; no ZIP or name is sent to an outside service. An all-stores admin's browser saves the result in `labor_home_store/{store}` (home ZIPs included, as the owner OK'd), which only that store's admins, District Manager and Director can read; GMs can't. Homes 60+ miles from their store, and people with no home ZIP, are listed for admins in **Settings → Home ZIPs**.
 
 ## Data (Firestore, project `dpm-trainmi`)
 
@@ -89,6 +94,7 @@ The **Closer stores** tab (`closer.js`) lists everyone who lives at least 5 mile
 | `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}`, `labor_cost_store/{store}` | what everyone who isn't an admin reads, one store per document: payroll hours without rates, start dates without salaries or home ZIPs, and the store's blended cost per hour for each pay period. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
 | `labor_people/{eid}` | everyone seen in punches: store, role, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
+| `labor_home_store/{store}` | who could work closer to home, one store per document (see above): its admins, District Manager and Director only |
 | `labor_admin_store/{store}` | one store's pay rates, salaries and home ZIPs, for an admin limited to some stores; written by an all-stores admin's browser with the copies above |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; no hourly pay rates, which come from RTI payroll) |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |

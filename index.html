@@ -593,7 +593,7 @@
 <header>
   <div class="brand"><h1><leadmi-logo on="dark"></leadmi-logo><span id="verHead" class="verhead"></span></h1></div>
   <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench Plan</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">🎓</i>Certifications</button><!-- Labor and Sales are hidden for now (their data still loads for Bench Plan); remove style="display:none" to bring them back -->
-    <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button><button class="tab" data-tab="closer" onclick="setTab('closer')" title="Employees who live closer to another store (admins only)" style="display:none"><i aria-hidden="true">📍</i>Closer stores</button></nav>
+    <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -646,7 +646,6 @@
   </section>
   <section id="homeView" style="display:none;"></section>
   <section id="staffingView" style="display:none;"></section>
-  <section id="closerView" style="display:none;"></section>
 </main>
 
 <!-- Labor import modal -->
@@ -756,6 +755,7 @@ Roster, certificates, talent notes, bench plans and labor history are saved in L
       <button data-pane="certs" onclick="setPane('certs')">Certificates</button>
       <button data-pane="stores" onclick="setPane('stores')">Stores</button>
       <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
+      <button data-pane="homes" onclick="setPane('homes')" class="admin-only">Home ZIPs</button>
     </div>
     <div class="mb">
       <div class="set-pane" data-pane="certs">
@@ -835,6 +835,7 @@ Then it opens the message in your email app, or copies it.">i</span></div>
       </div>
       </div>
       <div class="set-pane" data-pane="sales" id="setPaneSales"></div>
+      <div class="set-pane" data-pane="homes" id="setPaneHomes"></div>
       <div class="set-pane" data-pane="uploads" id="setPaneUploads"></div>
       <div class="err" id="setErr"></div>
     </div>
@@ -1884,14 +1885,13 @@ function renderSimBanner() {
 // Tuning stays inside it for admins and ticked Directors (home.js tunePurview).
 const SALES_ROLES = ["admin", "support", "viewer", "director", "coach", "manager"];
 function seesSales() { return !!SESSION && SALES_ROLES.includes(SESSION.role); }
-// Closer stores shows home ZIPs, so it's for admins only.
-const TAB_ALLOWED = { home: seesSales, closer: isAdmin };
+const TAB_ALLOWED = { home: seesSales };
 function syncAdminTabs() {
   Object.entries(TAB_ALLOWED).forEach(([t, ok]) => {
     const b = document.querySelector(`#tabs .tab[data-tab="${t}"]`); if (b) b.style.display = ok() ? "" : "none";
     if (!ok() && currentTab === t) setTab("staffing");
   });
-  if (!isAdmin() && window.renderCloser) renderCloser();   // clears it
+  if (!isAdmin() && window.renderHomePane) renderHomePane();   // clears it
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2248,9 +2248,10 @@ function homeInfo(e) {
   if (best && out.own != null && out.own - best.d >= HOME_MIN_MILES) out.closer = best;
   return out;
 }
+// "📍 BK #26924 Corinth might want them": only when that closer store is short in their position (closer.js)
 function homeTag(e) {
-  const h = homeInfo(e); if (!h || !h.closer) return "";
-  return `<span class="pill warn" tabindex="0" data-tip="${esc(`Home ZIP ${h.zip} is about ${Math.round(h.own)} mi from this store, and ${Math.round(h.closer.d)} mi from ${h.closer.n.name}.\nA rough straight line from the middle of the ZIP.\nAsk if they'd like to move. (Admins only)`)}">Closer to #${esc(h.closer.n.num)}</span>`;
+  const n = storeIndex[digits(e.storeNum)];
+  return n && window.LMHome ? LMHome.personBadge(e.eid, e.name, n.num) : "";
 }
 function hrKv(e) {
   const r = hrOf(e); if (!r || !r.n) return "";
@@ -2466,9 +2467,7 @@ window.setTab = function (t) {
   $("q").closest(".search-wrap").style.visibility = t === "people" ? "" : "hidden";
   if (t === "labor" && window.renderLabor) renderLabor();
   if (t === "staffing") renderStaffingTab();
-  $("closerView").style.display = t === "closer" ? "" : "none";
   if (t === "home" && window.renderHome) renderHome();
-  if (t === "closer" && window.renderCloser) renderCloser();
   window.scrollTo({ top: 0 });
 };
 function renderStaffingTab() {
@@ -2728,8 +2727,9 @@ window.setPane = function (k) {
   document.querySelectorAll("#setModal .set-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
   document.querySelectorAll("#setTabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === k));
   // Save/Cancel only matter for panes with saved fields
-  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" ? "none" : "";
+  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" || k === "homes" ? "none" : "";
   if (k === "uploads" && window.LMUploads) LMUploads.pane();
+  if (k === "homes" && window.renderHomePane) renderHomePane();
 };
 /* ---------- Admins (Settings → People & access) ----------
    Each tick saves at once to config/admins. The sign-in server, firestore.rules and watchAdmins all read it. */
@@ -3085,10 +3085,10 @@ function syncEmployeeWatch() {
 <script src="labor.js?v=20261222e"></script>
 <script src="uploads.js?v=20261222c"></script>
 <script src="org.js?v=20261222c"></script>
-<script src="staffing.js?v=20261223a" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261223c" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
 <script src="home.js?v=20261223a"></script>
-<script src="closer.js?v=20261222i"></script>
+<script src="closer.js?v=20261223b"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
