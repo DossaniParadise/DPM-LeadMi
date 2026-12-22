@@ -2,7 +2,9 @@
    LeadMi keeps each person at one store (the one with the most hours lately), and only that store counts them. This finds
    their other stores from the last 4 weeks of punches, for the "Floats" badge, their tile among the people at every other
    store they work at (in the box for the job they do there), the Floaters tile and list, and the warning when their hours at all stores together pass 40 in a week.
-   It never changes anyone's headcount.
+   How a floater counts (share): one person, split by their hours at each store over those 4 weeks, so the parts add up to 1.
+   Only hourly people who go back and forth are split. Someone who may have switched stores counts whole at the newer store;
+   everyone else (one-shift cover, salaried managers, a number to check) counts whole at their main store.
 
    People are matched by employee number (hashed), never by name: two people can share a name.
      floats  2 or more shifts at each of two stores, going back and forth
@@ -89,6 +91,16 @@
   // everyone who works at one of these stores and somewhere else too
   const at = nums => { const S = new Set(nums); return result().rows.filter(r => r.stores.some(s => S.has(s.num))); };
   const one = eid => result().rows.find(r => r.e === eid) || null;
+  const latest = r => r.stores.filter(s => s.shifts >= MIN_SHIFTS).sort((a, b) => a.last < b.last ? 1 : -1)[0] || r.stores[0];
+  const splits = r => r.kind === "floats" && !r.sal;
+  // how much of this person store num counts, 0 to 1. own: num is where LeadMi keeps them.
+  function shareOf(r, num, own) {
+    const s = r.stores.find(x => x.num === num); if (!s) return own ? 1 : 0;
+    if (splits(r)) return s.h / r.stores.reduce((a, x) => a + x.h, 0);
+    if (r.kind === "moved") return latest(r).num === num ? 1 : 0;
+    return own ? 1 : 0;
+  }
+  const share = (eid, num) => { const r = one(eid); return r ? shareOf(r, num, true) : 1; };   // for someone LeadMi keeps at num
   const counted = r => r.kind === "floats" || r.kind === "check";
 
   /* An all-stores admin's browser saves each store's floaters for its District Manager, Director and store login. One write per
@@ -125,7 +137,7 @@
   function tip(r) {
     const top = r.weeks.slice().sort((a, b) => b.h - a.h)[0];
     return [`Worked at ${plural(r.stores.length, "store")}, ${span()}:`]
-      .concat(r.stores.map(s => `• ${label(s)}: ${plural(Math.round(s.h), "hour")}, ${plural(s.shifts, "shift")}`))
+      .concat(r.stores.map(s => `• ${label(s)}: ${plural(Math.round(s.h), "hour")}, ${plural(s.shifts, "shift")}${splits(r) ? `. Counts as ${shareOf(r, s.num).toFixed(1)}` : ""}`))
       .concat(top ? [`Busiest week split between stores: ${Math.round(top.h)} hours in all.`] : []).join("\n");
   }
   const P = (cls, text, t) => `<span class="pill ${cls} stf-tp" tabindex="0" data-tip="${esc(t)}">${text}</span>`;
@@ -143,23 +155,31 @@
   // on a person's tile in the store that counts them
   function badge(eid, p, num) {
     // a manager FindMi lists at a store that counts them elsewhere has a tile here with no employee number: go by name at this store
-    const r = one(eid) || (p && p.ghost ? at([num]).find(x => root.LeadMiStaffing.samePerson(x.n, p.fmName || p.name)) : null); return r ? floatPill(r) + overPill(r) + checkPill(r) : "";
+    const r = one(eid) || (p && p.ghost ? at([num]).find(x => root.LeadMiStaffing.samePerson(x.n, p.fmName || p.name)) : null); return r ? floatPill(r) + (r.kind === "moved" && latest(r).num !== num ? P("info", "May have switched stores", movedTip(r) + `\nCounted at ${latest(r).name}, not here.`) : "") + overPill(r) + checkPill(r) : "";
   }
 
   /* ---------- the other stores they work at ----------
      A person belongs to one store, so every other store's boxes have to be told about them: these tiles sit right after the
-     store's own people, in the box for the job they do there. They aren't in the store's numbers and can't be dragged. */
+     store's own people, in the box for the job they do there. Each counts here by their share, and they can't be dragged. */
   // Who floats into a store (s: a benchModel store). Leaves out anyone already on its sheet, including a manager FindMi lists here.
   function into(s) {
     const mine = new Set(s.people.map(p => p.eid)), SF = root.LeadMiStaffing;
-    return at([s.num]).filter(r => !mine.has(r.e) && (r.kind !== "once" || over(r)) && !s.people.some(p => p.ghost && SF.samePerson(r.n, p.fmName || p.name)));
+    return at([s.num]).filter(r => !mine.has(r.e) && (r.kind !== "once" || over(r)) && (r.kind !== "moved" || latest(r).num === s.num) && !s.people.some(p => p.ghost && SF.samePerson(r.n, p.fmName || p.name)));
+  }
+  const boxOf = (r, num) => r.stores.find(x => x.num === num).box || (r.sal ? "shift" : "tm");
+  // { shift, tm }: how much the people floating in add to each box
+  function adds(s) { const o = { shift: 0, tm: 0 }; into(s).forEach(r => { o[boxOf(r, s.num)] += shareOf(r, s.num); }); return o; }
+  // Why a box's count has a decimal: each split person's part here
+  function splitTip(s, box) {
+    const L = s[box].map(p => one(p.eid)).filter(r => r && splits(r)).concat(into(s).filter(r => splits(r) && boxOf(r, s.num) === box));
+    return { n: L.length, tip: L.length ? ["Floaters count by their share of hours at each store:"].concat(L.map(r => `• ${nice(r.n)}: ${shareOf(r, s.num).toFixed(1)}`), ["More than half a person short counts as 1 to hire."]).join("\n") : "" };
   }
   // box: "shift" or "tm". Returns { n, html }. canOpen(num): the person's main store is one this viewer can open.
   function tiles(s, box, canOpen) {
-    const L = into(s).filter(r => (r.stores.find(x => x.num === s.num).box || (r.sal ? "shift" : "tm")) === box);
+    const L = into(s).filter(r => boxOf(r, s.num) === box);
     return { n: L.length, html: L.map(r => {
       const h = r.stores.find(x => x.num === s.num), own = r.stores.find(x => x.num === r.home) || r.stores.find(x => x.num !== s.num);
-      return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div>
+      return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div><div class="sub">${splits(r) ? `Counts as ${shareOf(r, s.num).toFixed(1)} here` : shareOf(r, s.num) ? "Counted here" : "Counted at their main store"}</div>
         <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : r.kind === "once" ? P("lmfloat", "⇄ Covered a shift", tip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("") };
   }
   const who = (r, canOpen) => canOpen(r.home) ? `<button type="button" class="who" data-goto="${esc(r.home + "|" + r.e)}">${esc(nice(r.n))}</button>` : `<b>${esc(nice(r.n))}</b>`;
@@ -194,5 +214,5 @@
     let t; const later = () => { memo = null; clearTimeout(t); t = setTimeout(publish, 3000); };
     ["leadmi-data", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, later));
   }
-  root.LMFloat = { find, over, result, at, one, counted, badge, into, tiles, summary, listHtml, publish };
+  root.LMFloat = { find, over, result, at, one, counted, badge, share, shareOf, adds, splitTip, into, tiles, summary, listHtml, publish };
 })(typeof window !== "undefined" ? window : globalThis);

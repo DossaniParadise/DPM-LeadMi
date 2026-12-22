@@ -39,3 +39,12 @@ test("each store keeps the job they do there", () => {
   const [r] = run([P("1", "a", D(1), 8, { role: "Mgmt Hrly" }), P("1", "a", D(3), 8, { role: "Mgmt Hrly" }), P("2", "a", D(2), 5), P("2", "a", D(4), 5)]);
   assert.deepEqual(r.stores.map(s => [s.num, s.box]), [["1", "shift"], ["2", "tm"]]);
 });
+test("a floater is one person split by hours; everyone else counts whole at one store", () => {
+  const S = r => ["1", "2"].map(n => Math.round(F.shareOf(r, n, r.home === n) * 100) / 100);
+  const back = [P("1", "a", D(1), 10), P("2", "a", D(2), 3), P("1", "a", D(3), 5), P("2", "a", D(9), 2)];
+  assert.deepEqual(S(run(back)[0]), [0.75, 0.25]);
+  assert.deepEqual(S(run(back.map(p => Object.assign({}, p, { role: "Mgmt Salary" })))[0]), [1, 0]);
+  assert.deepEqual(S(run([P("1", "a", D(1), 8), P("1", "a", D(2), 8), P("2", "a", D(3), 3)])[0]), [1, 0]);               // covered a shift
+  assert.deepEqual(S(run([P("1", "a", D(1), 9), P("1", "a", D(2), 9), P("2", "a", D(8), 8), P("2", "a", D(9), 8)])[0]), [0, 1]);   // switched
+  assert.deepEqual(S(run([P("1", "a", D(7), 45), P("2", "a", D(8), 40), P("1", "a", D(9), 1), P("2", "a", D(10), 1)])[0]), [1, 0]);   // a number to check
+});
