@@ -308,7 +308,8 @@
 
   /* ---------- styles (scoped under .stf, uses the app's CSS variables) ---------- */
   const CSS = `
-  .stf{display:flex;flex-direction:column;gap:12px;padding:8px 0 24px;width:100%}
+  .stf{display:flex;flex-direction:column;gap:12px;padding:0 0 24px;width:100%}
+  .stf .lm-thead,.stf .lm-sum,.stf .lm-tools{margin:0 !important}
   .stf h2.stf-title{font-family:var(--font-display,serif);font-size:1rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy,#251d7f)}
   .stf .stf-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .stf .stf-bar .grow{flex:1;min-width:0}
@@ -1451,10 +1452,10 @@
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = P ? M.stores.filter(s => state.hereNums.has(s.num)) : M.stores;
     const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: tenth(scoped.reduce((a, s) => a + s.have.shift, 0)), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
-    const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
+    const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls}${!+v && cls !== "bad" && cls !== "warn" && k ? " quiet" : ""} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const clk = global.LMClock && LMClock.canSee() && LMClock.result(), clkOut = clk && clk.week ? clockOut(scoped) : null;
     if (!clkOut && state.blist === "clock") state.blist = "";
-    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "ok"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`Salaried managers with no punches, ${LMClock.weekText(clk)}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
+    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`Salaried managers with no punches, ${LMClock.weekText(clk)}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
     const solo = P ? P.floor === "store" : who === "gm" && M.stores.length === 1 && !!sel;
     // Two lists of names (the stores at this level): who to consider promoting, who could work closer to home
     const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !s.agm.length ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
@@ -1462,11 +1463,11 @@
     const fl = global.LMFloat ? LMFloat.summary(scoped.map(s => s.num)) : null;   // people who work at more than one store (floaters.js)
     const nearL = nearOf(scoped);
     if (state.blist === "near" && !homeOn()) state.blist = "";
-    const lcard = (k, cls, l, v, sub, t) => `<button type="button" class="stat stf-fcard ${v ? cls : ""} ${state.blist === k ? "on" : ""}" data-blist="${k}" aria-pressed="${state.blist === k}" aria-expanded="${state.blist === k}" data-tip="${esc(t + (state.blist === k ? "\nClick again to hide them." : ""))}"><div class="l">${l}${state.blist === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
+    const lcard = (k, cls, l, v, sub, t) => `<button type="button" class="stat stf-fcard ${v ? cls : "quiet"} ${state.blist === k ? "on" : ""}" data-blist="${k}" aria-pressed="${state.blist === k}" aria-expanded="${state.blist === k}" data-tip="${esc(t + (state.blist === k ? "\nClick again to hide them." : ""))}"><div class="l">${l}${state.blist === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const org = P ? true : !solo && M.stores.length > 1;   // everyone but a one-store GM gets the tile chart
     const summary = !org && (who === "do" || who === "all") ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
     el.innerHTML = `
-      ${solo ? "" : `<div class="stf-cards">
+      ${`<div class="stf-cards lm-sum">
         ${clkCard}
         ${card("", "", "Stores", scoped.length, (n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(scoped.map(s => s.dm)).size))}
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
@@ -1475,14 +1476,14 @@
         ${card("ready", tot.ready ? "ok" : "", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
-        ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
+        ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
         ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
-      ${!solo && state.blist === "clock" ? LMClock.listHtml(scoped) : ""}
-      ${!solo && (state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}
-      ${!solo && state.blist === "float" && fl ? LMFloat.listHtml(scoped.map(s => s.num), num => M.stores.some(x => x.num === num)) : ""}
+      ${state.blist === "clock" && clkOut ? LMClock.listHtml(scoped) : ""}
+      ${(state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}
+      ${state.blist === "float" && fl ? LMFloat.listHtml(scoped.map(s => s.num), num => M.stores.some(x => x.num === num)) : ""}
       ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
-      <div class="stf-bar">
+      <div class="stf-bar lm-tools">
         ${solo || P ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">`}${P && !solo ? `<input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">` : ""}
         <span class="grow"></span>
@@ -1829,7 +1830,7 @@
     const admin = typeof isAdmin === "function" && isAdmin();
     if (!admin) state.view = "bench";
     container.innerHTML = `<div class="stf">
-      <div class="stf-bar"><h2 class="stf-title">${state.view === "coverage" ? "Coverage" : "Bench Plan"}</h2>
+      <div class="stf-bar lm-thead"><h2 class="stf-title">${state.view === "coverage" ? "Coverage" : "Bench Plan"}</h2>
         ${admin ? `<div class="seg" role="tablist" aria-label="View"><button data-view="bench" role="tab" aria-selected="${state.view !== "coverage"}" class="${state.view !== "coverage" ? "on" : ""}">Bench</button><button data-view="coverage" role="tab" data-tip="Hours with crew on the clock and no manager, store by store.\nOnly admins see this." aria-selected="${state.view === "coverage"}" class="${state.view === "coverage" ? "on" : ""}">Coverage</button></div>` : ""}
         <span class="grow"></span>
       </div>
