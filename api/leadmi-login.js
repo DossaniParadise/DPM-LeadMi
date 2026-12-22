@@ -9,7 +9,6 @@
  *   POST { action: "send",   email }         → emails a 6-digit code if the email is in FindMi
  *   POST { action: "verify", email, code }   → { token, role } on the right code
  *   POST { action: "refresh", idToken }      → { token, role } for someone already signed in, re-checked against FindMi
- *   POST { action: "self", last, code, store } → one crew member's own certificates (no sign-in)
  *
  * `token` is a Firebase custom token for project dpm-trainmi. LeadMi signs in
  * with it (signInWithCustomToken), so Firestore sees a signed-in user. The token
@@ -59,7 +58,6 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const RESEND_GAP_MS = 30 * 1000;
 const ACCESS_TTL_S = 24 * 3600;
-const MAX_SELF_MISSES_PER_HOUR = 20;   // wrong crew lookups per internet connection (a store's phones share one)
 
 // Kept in step with LeadMi's index.html (ADMIN_EMAILS, SUPPORT_STAFF, VIEWER_STAFF).
 const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com"];
@@ -236,55 +234,6 @@ async function grant(sa, master, email, role) {
   return { token: customToken(sa, email, role, stores), role, email };
 }
 
-/* ---------- a crew member's own certificates ---------- */
-const normName = n => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-const storeWords = n => String(n || "").toLowerCase().replace(/burger\s*king|subway|\bbk\b|#|\d+/g, " ").replace(/[^a-z ]+/g, " ").split(/\s+/).filter(w => w.length > 2 && !["the", "and"].includes(w));
-/** Same order as resolveStore in index.html: exact number, Settings alias, then the store description's words. */
-function storeOfEmp(master, aliases, emp) {
-  const rests = vals((master || {}).restaurants).filter(isRestaurant), nums = new Set(rests.map(storeNo));
-  const num = digits(emp.storeNum), al = digits((aliases || {})[num]);
-  if (num && nums.has(num)) return num;
-  if (al && nums.has(al)) return al;
-  const words = storeWords(emp.storeDesc); if (!words.length) return "";
-  const sub = r => String(r.division || "").trim() ? String(r.division).trim() === "subway" : /subway/i.test(r.storeName || "");
-  const hits = rests.filter(r => sub(r) === /subway/i.test(emp.storeDesc) && words.every(w => String(r.storeName || "").toLowerCase().includes(w)));
-  return hits.length === 1 ? storeNo(hits[0]) : "";
-}
-async function findEmployee(sa, code) {
-  const id = "ee_" + code, d = await readDoc(sa, "employees/" + encodeURIComponent(id));
-  if (d) return Object.assign({}, d, { id });
-  const values = [...new Set([code, code.toLowerCase()])].map(stringValue => ({ stringValue }));
-  const r = await fetch(docsUrl(sa) + ":runQuery", {
-    method: "POST", headers: { Authorization: "Bearer " + await accessToken(sa), "Content-Type": "application/json" },
-    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "employees" }], where: { fieldFilter: { field: { fieldPath: "eeCode" }, op: "IN", value: { arrayValue: { values } } } }, limit: 1 } }),
-  });
-  if (!r.ok) throw new Error("Couldn't read the database (" + r.status + ")");
-  const hit = (await r.json()).find(x => x.document);
-  return hit ? Object.assign({}, fieldsOf(hit.document), { id: hit.document.name.split("/").pop() }) : null;
-}
-async function selfLookup(sa, cfg, body, ip) {
-  const last = normName(body.last), code = String(body.code || "").trim().toUpperCase(), store = digits(body.store);
-  if (!last || !store || !/^[A-Z0-9_-]{1,20}$/.test(code)) return [400, { error: "missing", message: "Enter your last name, your Paycom code, and pick your store." }];
-  const limitId = "self_" + sha256("leadmi-self:" + ip), now = Date.now();
-  const prev = await readCode(sa, limitId), misses = (prev ? prev.sends : []).filter(t => now - t < 3600 * 1000);
-  if (misses.length >= MAX_SELF_MISSES_PER_HOUR) return [429, { error: "limit", message: "Too many tries. Wait an hour, or ask your GM." }];
-  const miss = async (status, error, message) => { await writeCode(sa, limitId, { hash: "", salt: "", exp: 0, tries: 0, sends: misses.concat(now) }); return [status, { error, message }]; };
-  const e = await findEmployee(sa, code);
-  // the code and the name fail with the same words, so nobody can learn which codes are real
-  const noMatch = () => miss(404, "unknown", "We couldn't match that last name and code. Check both on your Paycom profile.");
-  if (!e || e.status === "T") return noMatch();
-  const words = normName(e.name).split(" "), raw = normName(String(e.name).split(",")[0]);
-  if (!words.includes(last) && last !== raw && !(last.includes(" ") && normName(e.name).includes(last))) return noMatch();
-  const [conf, master] = await Promise.all([readDoc(sa, "config/app"), fetch(cfg.masterUrl, { cache: "no-store" }).then(r => r.json())]);
-  const app = conf || {};
-  if (storeOfEmp(master, app.storeAliases, e) !== store) return miss(404, "store", "That's not the store we have you at. Pick the store on your Paycom profile, or ask your GM.");
-  const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
-  return [200, {
-    employee: Object.assign(pick(e, ["id", "name", "pos", "train", "storeDesc", "status"]), { storeNum: store, certs: e.certs || {} }),
-    config: pick(app, ["certs", "requirements", "trainingRequirements", "warnDays"]),
-  }];
-}
-
 /* ---------- login_codes/{id} in Firestore (REST) ---------- */
 function docUrl(sa, id) { return `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/login_codes/${id}`; }
 async function readCode(sa, id) {
@@ -359,11 +308,6 @@ module.exports = async (req, res) => {
 
   const email = lc(body.email);
   try {
-    if (action === "self") {
-      const h = req.headers || {}, ip = String(h["x-real-ip"] || String(h["x-forwarded-for"] || "").split(",")[0] || "unknown").trim();
-      const [status, out] = await selfLookup(sa, cfg, body, ip);
-      return res.status(status).json(out);
-    }
     if (action === "refresh") {
       const who = await readIdToken(sa, body.idToken), mail = lc(who && who.lmEmail);
       if (!mail) return res.status(401).json({ error: "signin", message: "Sign in again." });
@@ -406,11 +350,11 @@ module.exports = async (req, res) => {
       return res.status(200).json(await grant(sa, master, email, role));
     }
 
-    return res.status(400).json({ error: "action must be status, send, verify, refresh or self" });
+    return res.status(400).json({ error: "action must be status, send, verify or refresh" });
   } catch (e) {
     console.error("leadmi-login", e);
     return res.status(500).json({ error: "server", message: e.message || "Something went wrong." });
   }
 };
 
-module.exports._t = { roleFor, storesFor, storeOfEmp, readIdToken, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };
+module.exports._t = { roleFor, storesFor, readIdToken, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };

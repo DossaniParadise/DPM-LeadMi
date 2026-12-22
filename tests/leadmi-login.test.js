@@ -146,21 +146,7 @@ test("refresh re-checks FindMi and only trusts Google-signed tokens", async () =
     assert.equal((await call({ action: "refresh", idToken: t })).code, 401, t.slice(0, 40));
 });
 
-test("crew lookup returns one person's certificates and nothing private", async () => {
-  for (const k in docs) delete docs[k];
-  const self = (last, code, store) => call({ action: "self", last, code, store });
-  for (const last of ["Ruiz", "o'brien", "O'Brien Ruiz"]) {
-    const r = await self(last, "a8g3", "102");
-    assert.equal(r.code, 200, last);
-    assert.deepEqual(Object.keys(r.body.employee).sort(), ["certs", "id", "name", "pos", "storeNum"]);
-    assert.equal(r.body.employee.certs.food_handler.expiresAt, "2027-01-01");
-    assert.ok(!/private|555|secret|high/.test(JSON.stringify(r.body)));
-  }
-  const wrongName = await self("Smith", "A8G3", "102"), wrongCode = await self("Ruiz", "ZZZZ", "102");
-  assert.equal(wrongName.code, 404); assert.deepEqual(wrongName.body, wrongCode.body, "a wrong name and a wrong code look the same");
-  assert.equal((await self("Ruiz", "GONE", "101")).code, 404);
-  assert.equal((await self("Ruiz", "A8G3", "101")).body.error, "store");
-  assert.equal((await self("Ruiz", "../config/app", "101")).code, 400);
-  for (let i = 0; i < 20; i++) await self("Smith", "A8G3", "102");
-  assert.equal((await self("Ruiz", "A8G3", "102")).code, 429);
+test("the crew certificate lookup is gone", async () => {
+  const r = await call({ action: "self", last: "Ruiz", code: "A8G3", store: "102" });
+  assert.notEqual(r.code, 200); assert.ok(!/Ruiz|certs/.test(JSON.stringify(r.body)));
 });
