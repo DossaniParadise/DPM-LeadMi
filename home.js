@@ -254,7 +254,7 @@
     const last = (((INDEX || {}).hourly || {}).stores || {})[num];
     if (!last) return (cache[num] = { S: new Map(), none: true });
     const to = last.to, today = todayIso(), end = addDays(today > to ? today : to, 45);   // through the month and pay period ahead
-    const need = new Set(monthsSpan(addDays(to, -70).slice(0, 7), to.slice(0, 7)).concat(monthsSpan(addDays(to, -70 - 364).slice(0, 7), addDays(end, -364 + 7).slice(0, 7))));
+    const need = new Set(monthsSpan(addDays(to, -100).slice(0, 7), to.slice(0, 7)).concat(monthsSpan(addDays(to, -70 - 364).slice(0, 7), addDays(end, -364 + 7).slice(0, 7))));
     // holidays last year inside the window
     [today, end].forEach(d => { const r = holidayLastYear(d); if (r) need.add(r.slice(0, 7)); });
     const [docs, V] = await Promise.all([Promise.all([...need].map(m => hourlyDoc(num + "_" + m))).then(a => a.filter(Boolean)), loadVariance(num).catch(() => null)]);
@@ -546,6 +546,8 @@
   .tmbox .tmbig { display: flex; align-items: baseline; gap: 10px; } .tmbox .tmbig b { font-size: 2.4rem; line-height: 1.05; color: var(--navy); min-width: 0; } .tmbox .tmbig span { font-weight: 600; }
   .tmhave { margin-top: 2px; } .tmgap { font-weight: 700; } .tmgap.ok { color: #15803d; } .tmgap.short { color: #b91c1c; } .tmgap.over { color: #b45309; }
   .tmbox .tmstep input[type=range] { width: 140px; } .tmbox .tmstep b { font-size: 1rem; min-width: 4.6em; } .tmbox .tmstep span { font-size: .72rem; min-width: 13em; }
+  .tmtiles2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tmavg b { font-size: 1.15rem; }
+  .tmsmall { margin-top: 6px; } .tmsmall .tmtile { padding: 4px 6px; font-size: .74rem; } .tmsmall .tmtile b { font-size: .9rem; }
   .tmhelp { font-size: .78rem; margin-top: 2px; }
   .tmchk { margin: 6px 0 10px; } .tmchk summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--accent, #2a2a86); }
   .tmcheck { margin-top: 6px; } .tmcheck { max-width: 1100px; } .tmbox table.tmcheck td, .tmbox table.tmcheck th { vertical-align: top; text-align: left; } .tmbox table.tmcheck td:last-child, .tmbox table.tmcheck th:last-child { text-align: right; } .tmcheck td:first-child { width: 30%; } .tmcheck td:nth-child(2) { width: 16%; }
@@ -697,13 +699,26 @@
   /* ---------- Tune suggestions (admins): sales per man hour ----------
      One SPMH target for every store, plus an optional +/− $ for a store. Moving the slider or typing
      sales only previews here; "Save" writes config/labor_guide and every suggestion in LeadMi follows. */
-  const lvWeeks = L => L ? [L.last].concat(L.prior || []).filter(Boolean).slice(0, 4) : [];
-  function spmhRef(L) {
-    const W = lvWeeks(L); if (!W.length) return null;
+  /* The last n full weeks (Mon–Sun) of the Labor Variance report, summed. Long enough that a holiday week
+     barely moves it. Weeks with fewer than 5 days in the report are left out; .weeks says how many counted. */
+  const LV_WEEKS = 12;
+  function lvWindow(L, n) {
+    if (!L || !L.V) return null;
+    const end = L.last ? L.last.to : dowOf(L.to) === 0 ? L.to : addDays(mondayOf(L.to), -1), W = [];
+    for (let i = 0; i < n; i++) {
+      const to = addDays(end, -7 * i), from = addDays(to, -6), w = { from, to, s: 0, ah: 0, ch: 0, ih: 0, days: [] };
+      for (let j = 0; j < 7; j++) { const d = addDays(from, j), x = L.V.get(d); if (!x) continue; w.days.push(Object.assign({ iso: d }, x)); w.s += +x.s || 0; w.ah += +x.ah || 0; w.ch += +x.ch || 0; w.ih += +x.ih || 0; }
+      if (w.days.length >= 5) W.push(w);
+    }
+    if (!W.length) return null;
     const t = W.reduce((a, w) => ({ s: a.s + w.s, ah: a.ah + w.ah, ch: a.ch + w.ch, ih: a.ih + w.ih }), { s: 0, ah: 0, ch: 0, ih: 0 });
-    return { weeks: W.length, from: W[W.length - 1].from, to: W[0].to, s: t.s, ah: t.ah, act: t.ah ? t.s / t.ah : null, sch: t.ch ? t.s / t.ch : null, ideal: t.ih ? t.s / t.ih : null, last: W[0] };
+    return Object.assign(t, { W, weeks: W.length, from: W[W.length - 1].from, to: W[0].to });
   }
-  let chainRefP = null;   // every store's last 4 weeks of Labor Variance, for "where stores are today"
+  function spmhRef(L) {
+    const t = lvWindow(L, LV_WEEKS); if (!t) return null;
+    return { weeks: t.weeks, from: t.from, to: t.to, s: t.s, ah: t.ah, act: t.ah ? t.s / t.ah : null, sch: t.ch ? t.s / t.ch : null, ideal: t.ih ? t.s / t.ih : null, last: t.W[0] };
+  }
+  let chainRefP = null;   // every store's last 12 weeks of Labor Variance, for "where stores are today"
   function chainRef() {
     if (chainRefP && chainRefP.v === vstamp()) return chainRefP.p;
     const vs = ((INDEX || {}).variance || {}).stores || {};
@@ -716,7 +731,7 @@
      Everything is a preview until "Save for all stores" writes config/labor_guide. A store's own +/− $
      sits folded at the bottom of its column. Each column has the same sections in the same order, and the
      columns share rows (CSS subgrid), so the same section lines up across all three. */
-  const TM = { open: false, view: "week", stores: [], adj: {}, k: {}, pics: {}, g: null };
+  const TM = { open: false, view: "avg", stores: [], adj: {}, k: {}, pics: {}, g: null };
   const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct"];
   const expLabel = y => y >= 1 ? nf1(y) + " yrs" : Math.round(y * 12) + " mo";
   // crew factors as 5 named steps; the % behind each step shows in small text
@@ -756,6 +771,42 @@
     const D = daysIn(per.from, per.to).map(d => tmDay(p, d, G)), sum = k => D.reduce((a, x) => a + (+x[k] || 0), 0), part = k => D.reduce((a, x) => a + (+x.st[k] || 0), 0);
     return { per, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"), fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp"), newh: part("newh") };
   }
+  /* Averages that holidays can't swing much: the typical week from the last 12 full weeks of actual sales
+     (each weekday averaged on its own), and the typical month from the last 3 full months. A week or month
+     with days missing from the sales history is left out; .n says how many counted. Typed sales (TM.k) scale
+     these too. */
+  const AVG_WEEKS = 12, AVG_MONTHS = 3;
+  const kOf = num => TM.k[num] != null ? TM.k[num] : 1;
+  function planFor(p, iso, sales, G, openIso) {   // one day's plan from a sales figure, with that weekday's open hours
+    const f = p.fc(openIso || iso), hrs = f.shape ? hourly(Object.assign({}, f, { total: sales })) : null;
+    const open = openFlags(p.num, openIso || iso, hrs), P = planDay(sales, open, withExp(G), p.num);
+    return { P, open: open.filter(Boolean).length };
+  }
+  function avgWeek(p, G, wk) {
+    const end = dowOf(p.asOf) === 0 ? p.asOf : addDays(mondayOf(p.asOf), -1), W = [];
+    for (let i = 0; i < AVG_WEEKS; i++) { const to = addDays(end, -7 * i), from = addDays(to, -6); if (daysIn(from, to).filter(d => tot(p.S, d) > 0).length >= 6) W.push(from); }
+    if (!W.length) return null;
+    const k = kOf(p.num);
+    const D = [0, 1, 2, 3, 4, 5, 6].map(i => {
+      const base = W.reduce((a, f) => a + tot(p.S, addDays(f, i)), 0) / W.length, sales = base * k, rep = addDays(wk, i), r = planFor(p, rep, sales, G);
+      return { iso: rep, base, sales, hours: sales > 0 ? r.P.total : 0, open: r.open, st: r.P, avg: true };
+    });
+    const sum = q => D.reduce((a, x) => a + (+x[q] || 0), 0), part = q => D.reduce((a, x) => a + (+x.st[q] || 0), 0);
+    return { per: { key: "avg", label: "Average week", from: W[W.length - 1], to: addDays(W[0], 6) }, n: W.length, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"),
+             fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp"), newh: part("newh") };
+  }
+  function avgMonth(p, G) {
+    let m = addDays(p.asOf, 1).slice(0, 7) !== p.asOf.slice(0, 7) ? p.asOf.slice(0, 8) + "01" : addDays(p.asOf.slice(0, 8) + "01", -1).slice(0, 8) + "01";
+    const M = []; const k = kOf(p.num);
+    for (let i = 0; i < AVG_MONTHS; i++) {
+      const last = addDays(addDays(m, 32).slice(0, 8) + "01", -1), ds = daysIn(m, last);
+      if (ds.filter(d => tot(p.S, d) > 0).length >= ds.length - 2) { let base = 0, hours = 0, open = 0; ds.forEach(d => { const b = tot(p.S, d); base += b; if (b > 0) { const r = planFor(p, d, b * k, G); hours += r.P.total; open += r.open; } }); M.push({ from: m, to: last, base, hours, open }); }
+      m = addDays(m, -1).slice(0, 8) + "01";
+    }
+    if (!M.length) return null;
+    const avg = q => M.reduce((a, x) => a + x[q], 0) / M.length;
+    return { per: { key: "avgm", label: "Average month", from: M[M.length - 1].from, to: M[0].to }, n: M.length, base: avg("base"), sales: avg("base") * k, hours: avg("hours"), open: avg("open") };
+  }
   // open hours in words: "Mon–Thu 6a–12a · Fri–Sat 6a–1a · Sun 7a–12a"
   function hoursText(num, wk) {
     const g = []; daysIn(wk, addDays(wk, 6)).forEach(d => { const o = openFlags(num, d, null), lab = o.fromFindMi ? o.label + " (" + o.filter(Boolean).length + ")" : "not in FindMi"; const l = g[g.length - 1]; if (l && l.lab === lab) l.to = d; else g.push({ from: d, to: d, lab }); });
@@ -766,7 +817,8 @@
     if (!p) return blank(`<div class="hnote">Loading…</div>`);
     if (p.none) return blank(`<div class="hnote">No sales history loaded for this store.</div>`);
     const G = tmGuide(), sp = spmhFor(G, num), own = +((G.adj || {})[num]) || 0, PS = periodsFor(p.today);
-    const R = { week: tmPeriod(p, PS.week, G), pay: tmPeriod(p, PS.pay, G), month: tmPeriod(p, PS.month, G) }, V = R[TM.view];
+    const R = { week: tmPeriod(p, PS.week, G), pay: tmPeriod(p, PS.pay, G), month: tmPeriod(p, PS.month, G), avg: avgWeek(p, G, PS.week.from), avgm: avgMonth(p, G) };
+    const V = R[TM.view] || R.week, A = R.avg || R.week;
     const out = {};
     out.info = `<div class="tmtarget">Target here: <b>${usd(sp)}</b>${own ? ` <span class="hmuted">(${usd(G.spmh)} ${own > 0 ? "+" : "−"} ${usd(Math.abs(own))} for this store)</span>` : ""}</div>
       <div class="tmopen"><b>Open ${nf0.format(R.week.open)} hrs this week</b> <span class="hmuted">${esc(hoursText(num, PS.week.from))}</span></div>
@@ -775,31 +827,39 @@
         const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)}, leadership-weighted</b> <span class="hmuted">(company ${expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""})</span>
           <br><span class="hmuted">${esc(expBreakdown(s))}${s.gone.length ? ` · ${s.gone.map(k => (k === "gm" || k === "agm") && !s.seats[k] ? `no ${EXP_LAB[k]} on file` : `no ${EXP_LAB[k]} start date`).join(", ")}, share spread to the rest` : ""}${s.missing ? ` · ${s.missing} without a start date left out` : ""}</span>
           <br><b>${s.fresh} new in the last 90 days</b> <span class="hmuted">(${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})</span>`; })()}</div>`;
-    // people: the number they judge by. This week's need next to who the store has now
-    const N = weekNeed({ num, week: R.week.D }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
+    // people: the number they judge by. An average week's need (12-week average) next to who the store has now
+    const N = weekNeed({ num, week: A.D }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
     if (N) {
       const need = N.crew + N.shift, hv = N.have ? N.have.crew + N.have.shift : s0 ? s0.n + s0.missing : null, gap = hv == null ? null : need - hv;
-      out.need = `<div class="tmneed"><div class="tmsec">People needed this week</div>
+      out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average week${R.avg.n < AVG_WEEKS ? ` (only ${R.avg.n} weeks of history)` : ""}` : "this week"}</div>
         <div class="tmbig"><b>${need}</b> <span>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</span></div>
         <div class="tmhave">${hv == null ? `<span class="hmuted">Roster not loaded</span>` : `Has now <b>${hv}</b>${N.have ? ` <span class="hmuted">(${N.have.crew} crew + ${N.have.shift} shift)</span>` : ` <span class="hmuted">people on file</span>`} · <span class="tmgap ${Math.abs(gap) <= 1 ? "ok" : gap > 0 ? "short" : "over"}">${Math.abs(gap) <= 1 ? "about right" : gap > 0 ? `${gap} short` : `${-gap} more than needed`}</span>`}</div></div>`;
-    } else out.need = `<div class="tmsec">People needed this week</div><div class="hnote">No sales plan for this week yet.</div>`;
-    // last full week of the Labor Variance report: what these settings would have suggested vs what happened
-    const w = p.lv && p.lv.last;
-    if (w) {
-      const GX = withExp(G), sug = w.days.reduce((a, x) => a + planDay(x.s, openFlags(num, x.iso, null), GX, num).total, 0), d = sug - w.ah, near = Math.abs(d) < 0.03 * w.ah;
-      out.lw = `<div class="tmsec">Last week · ${dlab(w.from, { month: "short", day: "numeric" })} – ${dlab(w.to, { month: "short", day: "numeric" })} · sales ${usd(w.s)}</div>
+    } else out.need = `<div class="tmsec">People needed</div><div class="hnote">No sales history to plan from yet.</div>`;
+    // the last 12 weeks of the Labor Variance report, per average week: what these settings would have suggested vs what happened
+    const lw = lvWindow(p.lv, LV_WEEKS);
+    if (lw) {
+      const GX = withExp(G), n = lw.weeks, sug = lw.W.reduce((a, w) => a + w.days.reduce((b, x) => b + planDay(x.s, openFlags(num, x.iso, null), GX, num).total, 0), 0) / n;
+      const s1 = lw.s / n, ah = lw.ah / n, ih = lw.ih / n, d = sug - ah, near = Math.abs(d) < 0.03 * ah;
+      out.lw = `<div class="tmsec">Last ${n} weeks, per week · ${dlab(lw.from, { month: "short", day: "numeric" })} – ${dlab(lw.to, { month: "short", day: "numeric" })} · sales ${usd(s1)}</div>
         <table class="hhtab tmtab"><tr><th></th><th>Hours</th><th>SPMH</th></tr>
-        <tr><td>Suggested</td><td><b>${nf0.format(sug)}</b></td><td>${sug ? usd(w.s / sug) : "–"}</td></tr>
-        <tr><td>Worked</td><td>${nf0.format(w.ah)}</td><td>${w.ah ? usd(w.s / w.ah) : "–"}</td></tr>
-        <tr><td>BK Ideal</td><td>${nf0.format(w.ih)}</td><td>${w.ih ? usd(w.s / w.ih) : "–"}</td></tr></table>
-        <div class="tmverdict ${near ? "ok" : d < 0 ? "warn" : "up"}">${near ? "About what the store worked" : d < 0 ? `${nf0.format(-d)} hours fewer than worked` : `${nf0.format(d)} hours more than worked`}</div>`;
-    } else out.lw = `<div class="tmsec">Last week</div><div class="hnote">No Labor Variance week loaded for this store yet.</div>`;
+        <tr><td>Suggested</td><td><b>${nf0.format(sug)}</b></td><td>${sug ? usd(s1 / sug) : "–"}</td></tr>
+        <tr><td>Worked</td><td>${nf0.format(ah)}</td><td>${ah ? usd(s1 / ah) : "–"}</td></tr>
+        <tr><td>BK Ideal</td><td>${nf0.format(ih)}</td><td>${ih ? usd(s1 / ih) : "–"}</td></tr></table>
+        <div class="tmverdict ${near ? "ok" : d < 0 ? "warn" : "up"}">${near ? "About what the store worked" : d < 0 ? `${nf0.format(-d)} hours a week fewer than worked` : `${nf0.format(d)} hours a week more than worked`}</div>`;
+    } else out.lw = `<div class="tmsec">Last 12 weeks</div><div class="hnote">No Labor Variance weeks loaded for this store yet.</div>`;
     // week, pay period and month side by side; each sales box can be typed in, and the others follow
-    out.tiles = `<div class="tmtiles">${["week", "pay", "month"].map(k => { const r = R[k]; return `<div class="tmtile ${TM.view === k ? "on" : ""}" data-tmview="${k}">
+    const avgTile = k => { const r = R[k]; if (!r) return `<div class="tmtile"><div class="hk">${k === "avg" ? "Average week" : "Average month"}</div><div class="hnote">Not enough sales history</div></div>`;
+      const full = k === "avg" ? AVG_WEEKS : AVG_MONTHS, unit = k === "avg" ? "weeks" : "months";
+      return `<div class="tmtile tmavg ${TM.view === k ? "on" : ""}" ${k === "avg" ? 'data-tmview="avg"' : ""}>
+        <div class="hk">${k === "avg" ? "Average week" : "Average month"}</div><div class="tmdates">last ${r.n} full ${unit}${r.n < full ? " (all there is)" : ""} · ${dlab(r.per.from, { month: "short", day: "numeric" })} – ${dlab(r.per.to, { month: "short", day: "numeric" })}</div>
+        <label class="tmsales">$ <input type="number" step="100" min="0" data-tmsales="${k}" data-num="${esc(num)}" value="${Math.round(r.sales)}"></label>
+        <div><b>${nf0.format(r.hours)}</b> hrs</div><div class="hmuted">${nf0.format(r.open)} open hrs · ${r.open ? nf1(r.hours / r.open) : "–"} avg on floor</div></div>`; };
+    out.tiles = `<div class="tmtiles tmtiles2">${avgTile("avg")}${avgTile("avgm")}</div>
+      <div class="tmtiles tmsmall">${["week", "pay", "month"].map(k => { const r = R[k]; return `<div class="tmtile ${TM.view === k ? "on" : ""}" data-tmview="${k}">
         <div class="hk">${esc(r.per.label)}</div><div class="tmdates">${dlab(r.per.from, { month: "short", day: "numeric" })} – ${dlab(r.per.to, { month: "short", day: "numeric" })}</div>
         <label class="tmsales">$ <input type="number" step="100" min="0" data-tmsales="${k}" data-num="${esc(num)}" value="${Math.round(r.sales)}"></label>
         <div><b>${nf0.format(r.hours)}</b> hrs</div><div class="hmuted">${nf0.format(r.open)} open hrs · ${r.open ? nf1(r.hours / r.open) : "–"} avg on floor</div></div>`; }).join("")}</div>
-      <div class="tmnote">${TM.k[num] != null ? `Sales typed: ${pctS(TM.k[num] - 1)} vs forecast · <a href="#" data-tmfc="${esc(num)}">back to forecast</a>` : "Forecast sales, actual where loaded"}</div>`;
+      <div class="tmnote">${TM.k[num] != null ? `Sales typed: ${pctS(TM.k[num] - 1)} vs history and forecast · <a href="#" data-tmfc="${esc(num)}">back to actual</a>` : "Averages from actual sales; this week, pay period and month use forecast where not yet sold"}</div>`;
     // where the chosen period's hours come from, factor by factor
     const parts = [[`Sales ÷ ${usd(sp)}`, V.fromSales - V.exp - V.newh], ["Crew experience", V.exp, true], ["New hires", V.newh, true], [`Minimum ${G.min} people`, V.floorTop], ["Fixed open/close/prep", V.fixed], ["Rush help", V.rush]];
     out.why = `<div class="tmsec">Where the ${nf0.format(V.hours)} hours come from · ${esc(V.per.label)}</div>
@@ -808,7 +868,7 @@
     // the days (week or pay period) or the weeks (month)
     const rows = TM.view === "month" ? (() => { const W = []; V.D.forEach(x => { const k = mondayOf(x.iso), l = W[W.length - 1]; if (l && l.k === k) { l.sales += x.sales; l.hours += x.hours; l.open += x.open; l.to = x.iso; } else W.push({ k, from: x.iso, to: x.iso, sales: x.sales, hours: x.hours, open: x.open }); });
         return W.map(x => `<tr><td>${dlab(x.from, { month: "short", day: "numeric" })}–${x.to.slice(8).replace(/^0/, "")}</td><td>${usdK(x.sales)}</td><td><b>${nf0.format(x.hours)}</b></td><td class="hmuted">${x.open}</td></tr>`); })()
-      : V.D.map(x => `<tr><td>${DOWS[dowOf(x.iso)]} ${x.iso.slice(5).replace("-", "/")}</td><td>${x.sales ? usdK(x.sales) : "Closed"}${x.actual ? '<span class="hmuted"> a</span>' : ""}</td><td><b>${x.hours ? nf1(x.hours) : ""}</b></td><td class="hmuted">${x.open || ""}</td></tr>`);
+      : V.D.map(x => `<tr><td>${DOWS[dowOf(x.iso)]}${x.avg ? "" : " " + x.iso.slice(5).replace("-", "/")}</td><td>${x.sales ? usdK(x.sales) : "Closed"}${x.actual ? '<span class="hmuted"> a</span>' : ""}</td><td><b>${x.hours ? nf1(x.hours) : ""}</b></td><td class="hmuted">${x.open || ""}</td></tr>`);
     out.detail = `<table class="hhtab tmtab tmdays"><tr><th>${TM.view === "month" ? "Week" : "Day"}</th><th>Sales</th><th>Hours</th><th>Open</th></tr>${rows.join("")}</table>`;
     return out;
   }
@@ -855,7 +915,7 @@
       <div class="hnote tmmath">${esc(tmWords(G))}</div>
       <div class="hnote" id="tmChain"></div>
       <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per man hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
-      <div class="tmviews">Show: ${[["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
+      <div class="tmviews">Show: ${[["avg", "Average week by day"], ["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
       <div class="tmcols">${TM.stores.map((n, i) => `<div class="tmcol"><div class="tmhead">${tmColHead(n, i)}</div>${SECS.map(k => `<div class="tms" data-tms="${k}" data-num="${esc(n)}">${S[i][k]}</div>`).join("")}<div class="tms">${tmAdj(n)}</div></div>`).join("")}</div></div>`;
     tmChainLine();
     const wd = $("tmW"); wd.addEventListener("toggle", () => TM.wOpen = wd.open);
@@ -911,12 +971,12 @@
       });
       rows.push(`<tr><td>Hours without a manager, shift managers vs goal</td><td colspan="2" class="hmuted">Shown in Coverage; not in this check yet</td><td></td></tr>`);
       return `<table class="hhtab tmtab tmcheck"><tr><th>Number</th><th>Link</th><th>What it means</th><th>Stores</th></tr>${rows.join("")}</table>
-        <div class="hnote">Each store's last 4 weeks of sales per hour worked (Labor Variance), lined up against the number. A link only means the two move together, not that one causes the other. Only a strong or moderate link is worth a control in the tuner.</div>`;
+        <div class="hnote">Each store's last 12 weeks of sales per hour worked (Labor Variance), lined up against the number. A link only means the two move together, not that one causes the other. Only a strong or moderate link is worth a control in the tuner.</div>`;
     });
   }
   function tmChainLine() {
     chainRef().then(c => { const el = $("tmChain"); if (!el || !c) return; const sp = tmGuide().spmh, k = c.list.filter(x => x.act < sp).length;
-      el.innerHTML = `<b>All stores today</b> (last 4 weeks of Labor Variance, ${c.n} stores): the middle store does ${usd(c.med)} per hour worked, half are between ${usd(c.p25)} and ${usd(c.p75)}. ${k} of ${c.n} are below ${usd(sp)}, so this target would trim their hours; the other ${c.n - k} would get more.`; });
+      el.innerHTML = `<b>All stores today</b> (last 12 weeks of Labor Variance, ${c.n} stores): the middle store does ${usd(c.med)} per hour worked, half are between ${usd(c.p25)} and ${usd(c.p75)}. ${k} of ${c.n} are below ${usd(sp)}, so this target would trim their hours; the other ${c.n - k} would get more.`; });
   }
   function tmRefresh(skip) {   // numbers moved: redraw the sections, but leave the box being typed in alone
     const G = tmGuide(), saved = Object.assign({}, DEFAULT_GUIDE, GUIDE);
@@ -949,8 +1009,8 @@
     else if (t.dataset.tmadj) TM.adj[t.dataset.tmadj] = +t.value || 0;
     else if (t.dataset.tmsales) {   // typed sales for one period: the store's whole forecast scales to match
       const n = t.dataset.num, p = TM.pics[n]; if (!p || p.none) return;
-      const per = periodsFor(p.today)[t.dataset.tmsales], keep = TM.k[n]; delete TM.k[n];
-      const base = tmPeriod(p, per, tmGuide()).base; TM.k[n] = base ? Math.max(0, +t.value || 0) / base : keep;
+      const key = t.dataset.tmsales, keep = TM.k[n]; delete TM.k[n]; const G0 = tmGuide();
+      const r = key === "avg" ? avgWeek(p, G0, periodsFor(p.today).week.from) : key === "avgm" ? avgMonth(p, G0) : tmPeriod(p, periodsFor(p.today)[key], G0), base = r ? r.base : 0; TM.k[n] = base ? Math.max(0, +t.value || 0) / base : keep;
       return tmRefresh(t);
     } else return;
     tmRefresh();
