@@ -596,7 +596,6 @@
     <span class="who" id="whoChip"></span>
     <!-- Roster now comes from the RTI time punches; the HR roster import stays in the code but is off. -->
     <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
-    <button class="hbtn" onclick="exportReport()">⬇ Report</button>
     <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
     <button class="hbtn admin-only" onclick="openSettings()">⚙ Settings</button>
     <button class="hbtn" onclick="signOut()" title="Sign out">⏻</button>
@@ -1609,34 +1608,7 @@ window.applyImport = async function () {
   finally { $("impApply").textContent = "Apply to database"; }
 };
 
-/* ============================================================
-   EXPORT REPORT
-   ============================================================ */
-window.exportReport = function () {
-  if (!window.XLSX) { alert("Excel library didn't load."); return; }
-  const certKeys = Object.keys(config.certs);
-  const rowsOf = [];
-  const walk = (node, ctx) => {
-    if (node.kind === "store") storeEmployees(node).forEach(e => rowsOf.push([e, Object.assign({}, ctx, { store: node.name })]));
-    else {
-      if (node.kind !== "un") rowsOf.push([personRecord(node), Object.assign({}, ctx, { store: "" })]);
-      const c2 = Object.assign({}, ctx); if (node.kind === "do") c2.do = node.name; if (node.kind === "dm") c2.dm = node.name;
-      (node.children || []).forEach(n => walk(n, c2)); (node.stores || node.directStores || []).forEach(n => walk(n, c2));
-    }
-  };
-  walk(tree.vp, { do: "", dm: "" }); walk(tree.unassigned, { do: "(unassigned)", dm: "" });
-  if (seesAll()) Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)).forEach(e => rowsOf.push([e, { do: "", dm: "", store: "(not in FindMi) " + (e.storeDesc || e.storeNum || "") }]));
-  const data = rowsOf.map(([e, c]) => {
-    const ev = evalEmp(e); const o = { "EE Code": e.eeCode || "", "Name": e.name, "Position": posLabel(e.pos), "In Training": e.train ? "Yes" : "", "Store": c.store, "DM": c.dm, "Director": c.do, "Compliant": ev.required ? (ev.compliant ? "Yes" : "No") : "n/a", "Missing": ev.counts.missing, "Expired": ev.counts.expired, "Expiring": ev.counts.expiring };
-    certKeys.forEach(k => { const c = (e.certs || {})[k]; const req = ev.items.some(i => i.key === k); o[config.certs[k].label] = c && c.fileUrl ? (certStatus(c) + (c.expiresAt ? " " + c.expiresAt : "")) : (req ? "MISSING" : ""); });
-    const rec = canSeeTalent(e) ? talentRec(e) : {}, tl = rec.talent || {}; o["Potential"] = canSeeTalent(e) && TALENT[talentLevel(e)] ? TALENT[talentLevel(e)].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (rec.notes || []).length;
-    o["Phone"] = fmtPhone(e.phone); o["Email"] = e.email || e.persEmail || "";
-    return o;
-  });
-  const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Certifications");
-  ws["!cols"] = Object.keys(data[0] || {}).map(k => ({ wch: Math.min(34, Math.max(k.length, ...data.map(r => String(r[k] ?? "").length)) + 2) }));
-  XLSX.writeFile(wb, "LeadMi_People_" + today() + ".xlsx");
-};
+/* The "Report" export (every person with phone and email, as Excel) was removed in PR 75: too much contact data in one file. */
 
 /* ============================================================
    SIGN IN — same model as DPM FixMi: work email + role password, roles and
