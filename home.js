@@ -138,7 +138,7 @@
   }
   // forecast sales per clock hour (index 0 = midnight) from a day forecast
   function hourly(f) { const h = new Float64Array(24); if (!f || !f.shape) return h; for (let i = 0; i < QH; i++) h[i >> 2] += f.shape[i] * f.total; return h; }
-  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, salesPct: 0, fixed: 0, rush: 0, expPct: 0 };
+  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0 };
   // open: true/false from the store's FindMi hours; undefined = unknown, so go by sales
   function staffFor(sales, G, open) { G = G || DEFAULT_GUIDE; if (open === false || (open === undefined && sales < G.open)) return 0; return Math.max(G.min, Math.round(G.base + sales / G.per)); }
   // SPMH: the store's target sales per man hour (company target + the store's own +/− $)
@@ -150,17 +150,20 @@
   //   fixed hours    + set hours a day for opening, closing and prep
   //   rush help      + extra people in the lunch (11a–1p) and dinner (5p–7p) hours the store is open
   //   experience     sales hours + expPct % for each year the store's crew is newer than the company average
-  //                  (− for a more experienced crew, capped at ±30%). G._exp = {store: years newer than average}
+  //                  (− for a more experienced crew). G._exp = {store: years newer than average}
+  //   new hires      sales hours + newPct % for each 10 points more of the crew under 90 days than the company
+  //                  (− for fewer). G._new = {store: share under 90 days − company share}. The two together are capped at ±30%
   const RUSH = [11, 12, 17, 18];
   function planDay(sales, open, G, num) {
     G = G || DEFAULT_GUIDE; const openH = open.filter(Boolean).length, sp = spmhFor(G, num);
     const z = { total: 0, openH, sales: sales || 0, adjSales: 0, spmh: sp, fromSales: 0, floor: openH * G.min, floorTop: 0, fixed: 0, rush: 0, rushH: 0, atFloor: false };
     if (!(sales > 0) || !openH) return z;
     const adjSales = sales * (1 + (+G.salesPct || 0) / 100), raw = adjSales / sp;
-    const em = Math.min(1.3, Math.max(0.7, 1 + (+G.expPct || 0) / 100 * (+((G._exp || {})[num]) || 0))), fromSales = raw * em, exp = fromSales - raw;
+    const d1 = (+G.expPct || 0) / 100 * (+((G._exp || {})[num]) || 0), d2 = (+G.newPct || 0) / 100 * 10 * (+((G._new || {})[num]) || 0);
+    const cap = Math.abs(d1 + d2) > 0.3 ? 0.3 / Math.abs(d1 + d2) : 1, exp = raw * d1 * cap, newh = raw * d2 * cap, fromSales = raw + exp + newh;
     const floor = openH * G.min, base = Math.max(floor, fromSales);
     const fixed = Math.max(0, +G.fixed || 0), rushH = RUSH.filter(h => open[h]).length, rush = Math.max(0, +G.rush || 0) * rushH;
-    return Object.assign(z, { total: base + fixed + rush, adjSales, fromSales, raw, exp, floor, floorTop: base - fromSales, fixed, rush, rushH, atFloor: fromSales < floor });
+    return Object.assign(z, { total: base + fixed + rush, adjSales, fromSales, raw, exp, newh, floor, floorTop: base - fromSales, fixed, rush, rushH, atFloor: fromSales < floor });
   }
   // people each clock hour (index = clock hour): minimum when open, the rest by that hour's share of sales
   function spreadHours(total, hrs, open, min) {
@@ -193,6 +196,7 @@
   const usd = v => "$" + nf0.format(Math.round(v || 0));
   const usdK = v => v >= 10000 ? "$" + (v / 1000).toFixed(v >= 100000 ? 0 : 1) + "k" : usd(v);
   const pctS = v => (v >= 0 ? "+" : "") + Math.round(v * 100) + "%";
+  const pct0 = v => v == null ? "–" : v > 0 && v < 0.1 ? (v * 100).toFixed(1) + "%" : Math.round(v * 100) + "%";
   const DOWS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dlab = (iso, o) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", o || { weekday: "short", month: "short", day: "numeric" });
   const hlab = h => h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p";
@@ -283,26 +287,28 @@
     return Object.values(M.restaurants).find(r => String(r.storeNumber || "").replace(/\D/g, "") === num || new RegExp("#" + num + "\\b").test(r.storeName || "")) || null;
   }
   /* Crew experience per store, from the HR report's seniority dates (labor.js LMHR): active hourly people
-     (salaried managers left out). People with no start date are left out of the average and counted. */
+     (salaried managers left out). People with no start date are left out of the average and counted.
+     .fresh = how many started in the last 90 days, .newShare = fresh ÷ people with a date. */
   let expC = null;
+  const NEW_YRS = 90 / 365.25;
   function crewExp() {
     const LMx = root.LM || {}, H = root.LMHR, P = LMx.people;
     if (!H || !H.loaded() || !P) return null;
     if (expC && expC.P === P) return expC;
-    const by = {}; let all = 0, n = 0;
+    const by = {}; let all = 0, n = 0, fresh = 0;
     Object.entries(P).forEach(([eid, p]) => {
       if (p.status && !/^(active|check)$/.test(p.status)) return; if (/salary/i.test(p.payRole || p.role || "")) return;
-      const s = by[p.store] || (by[p.store] = { sum: 0, n: 0, missing: 0 }), r = H.find(eid, p.name, p.store), y = r && r.n ? H.years(r.n) : null;
-      if (y == null || y < 0) { s.missing++; return; } s.sum += y; s.n++; all += y; n++;
+      const s = by[p.store] || (by[p.store] = { sum: 0, n: 0, missing: 0, fresh: 0 }), r = H.find(eid, p.name, p.store), y = r && r.n ? H.years(r.n) : null;
+      if (y == null || y < 0) { s.missing++; return; } s.sum += y; s.n++; all += y; n++; if (y < NEW_YRS) { s.fresh++; fresh++; }
     });
-    Object.values(by).forEach(s => s.avg = s.n ? s.sum / s.n : null);
-    return (expC = { P, by, avg: n ? all / n : null });
+    Object.values(by).forEach(s => { s.avg = s.n ? s.sum / s.n : null; s.newShare = s.n ? s.fresh / s.n : null; });
+    return (expC = { P, by, avg: n ? all / n : null, newShare: n ? fresh / n : null, n });
   }
   function withExp(G) {
-    if (!+G.expPct || G._exp) return G;
+    if ((!+G.expPct && !+G.newPct) || G._exp) return G;
     const E = crewExp(); if (!E || E.avg == null) return G;
-    const d = {}; Object.entries(E.by).forEach(([k, s]) => { if (s.avg != null && s.n >= 3) d[k] = E.avg - s.avg; });
-    return Object.assign({}, G, { _exp: d });
+    const d = {}, nw = {}; Object.entries(E.by).forEach(([k, s]) => { if (s.avg != null && s.n >= 3) { d[k] = E.avg - s.avg; nw[k] = s.newShare - E.newShare; } });
+    return Object.assign({}, G, { _exp: d, _new: nw });
   }
   // open flags (clock hours) for a store-day: FindMi hours, else any hour with forecast sales over $15
   function openFlags(num, iso, hrs) {
@@ -495,6 +501,9 @@
   .tmbox table.tmtab th { font-size: .64rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .tmbox .tmdays td { padding: 3px 6px; }
   .tmverdict { margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: .82rem; border-left: 4px solid var(--line); background: var(--surface-2, #f6f6fa); }
+  .tmhelp { font-size: .78rem; margin-top: 2px; }
+  .tmchk { margin: 6px 0 10px; } .tmchk summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--accent, #2a2a86); }
+  .tmcheck { margin-top: 6px; } .tmcheck { max-width: 1100px; } .tmbox table.tmcheck td, .tmbox table.tmcheck th { vertical-align: top; text-align: left; } .tmbox table.tmcheck td:last-child, .tmbox table.tmcheck th:last-child { text-align: right; } .tmcheck td:first-child { width: 30%; } .tmcheck td:nth-child(2) { width: 16%; }
   .tmverdict.ok { border-left-color: #16a34a; background: #f0fdf4; } .tmverdict.warn { border-left-color: #d97706; background: #fff7ed; } .tmverdict.up { border-left-color: #2563eb; background: #eff6ff; }
   .tmbig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; } .tmbig b { font-size: 1.15rem; } .tmbig .hk { font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .tmwk { margin-top: 8px; } .tmback1 { align-self: flex-start; }
@@ -663,7 +672,7 @@
      sits folded at the bottom of its column. Each column has the same sections in the same order, and the
      columns share rows (CSS subgrid), so the same section lines up across all three. */
   const TM = { open: false, view: "week", stores: [], adj: {}, k: {}, pics: {}, g: null };
-  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct"];
+  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct"];
   const expLabel = y => y >= 1 ? nf1(y) + " yrs" : Math.round(y * 12) + " mo";
   function tmGuide() { return Object.assign({}, GUIDE, TM.g, { adj: Object.assign({}, GUIDE.adj || {}, TM.adj) }); }
   // the pay period holding today: two weeks from the latest payroll period LeadMi has, else two weeks from this Monday
@@ -691,7 +700,7 @@
   }
   function tmPeriod(p, per, G) {
     const D = daysIn(per.from, per.to).map(d => tmDay(p, d, G)), sum = k => D.reduce((a, x) => a + (+x[k] || 0), 0), part = k => D.reduce((a, x) => a + (+x.st[k] || 0), 0);
-    return { per, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"), fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp") };
+    return { per, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"), fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp"), newh: part("newh") };
   }
   // open hours in words: "Mon–Thu 6a–12a · Fri–Sat 6a–1a · Sun 7a–12a"
   function hoursText(num, wk) {
@@ -709,7 +718,8 @@
       <div class="tmopen"><b>Open ${nf0.format(R.week.open)} hrs this week</b> <span class="hmuted">${esc(hoursText(num, PS.week.from))}</span></div>
       <div class="tmopen">${(() => { const E = crewExp(), s = E && E.by[num]; if (!E) return `<span class="hmuted">Crew experience: load the HR report to see it</span>`;
         if (!s || !s.n) return `<span class="hmuted">Crew experience: no start dates for this store's crew</span>`;
-        const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)} on average</b> <span class="hmuted">(company ${expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""} · ${s.n} people${s.missing ? `, ${s.missing} without a start date left out` : ""})</span>`; })()}</div>`;
+        const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)} on average</b> <span class="hmuted">(company ${expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""} · ${s.n} people${s.missing ? `, ${s.missing} without a start date left out` : ""})</span>
+          <br><b>${s.fresh} new in the last 90 days</b> <span class="hmuted">(${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})</span>`; })()}</div>`;
     // last full week of the Labor Variance report: what these settings would have suggested vs what happened
     const w = p.lv && p.lv.last;
     if (w) {
@@ -729,7 +739,7 @@
       <div class="tmnote">${TM.k[num] != null ? `Sales typed: ${pctS(TM.k[num] - 1)} vs forecast · <a href="#" data-tmfc="${esc(num)}">back to forecast</a>` : "Forecast sales, actual where loaded"}</div>`;
     // where the chosen period's hours come from, factor by factor
     const N = weekNeed({ num, week: R.week.D });
-    const parts = [[`Sales ÷ ${usd(sp)}`, V.fromSales - V.exp], ["Crew experience", V.exp, true], [`Minimum ${G.min} people`, V.floorTop], ["Fixed open/close/prep", V.fixed], ["Rush help", V.rush]];
+    const parts = [[`Sales ÷ ${usd(sp)}`, V.fromSales - V.exp - V.newh], ["Crew experience", V.exp, true], ["New hires", V.newh, true], [`Minimum ${G.min} people`, V.floorTop], ["Fixed open/close/prep", V.fixed], ["Rush help", V.rush]];
     out.why = `<div class="tmsec">Where the ${nf0.format(V.hours)} hours come from · ${esc(V.per.label)}</div>
       <table class="hhtab tmtab">${parts.map(([l, v, sg]) => `<tr><td>${l}</td><td>${Math.abs(v) > 0.5 ? (v > 0 ? "+" : "−") + nf0.format(Math.abs(v)) : "–"}</td></tr>`).join("")}<tr><td><b>Suggested</b></td><td><b>${nf0.format(V.hours)}</b></td></tr></table>
       <div class="tmnote">${N ? `This week needs <b>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</b>${N.have ? ` · on roster ${N.have.crew} crew, ${N.have.shift} shift` : ""}` : ""}</div>`;
@@ -754,6 +764,7 @@
   function tmWords(G) {
     const w = [`sales${G.salesPct ? ` ${G.salesPct > 0 ? "+" : ""}${G.salesPct}%` : ""} ÷ ${usd(G.spmh)}`, `at least ${G.min} people every open hour`];
     if (G.expPct) w.push(`${G.expPct}% more sales hours for each year a store's crew is newer than the company average (less when more experienced)`);
+    if (G.newPct) w.push(`${G.newPct}% more sales hours for each 10 points more of the crew hired in the last 90 days than the company (less when fewer)`);
     if (G.fixed) w.push(`+${G.fixed} hrs a day to open, close and prep`); if (G.rush) w.push(`+${G.rush} ${G.rush === 1 ? "person" : "people"} at lunch (11a–1p) and dinner (5p–7p)`);
     return `Each day's suggested hours = ${w.join(", ")}. Store hours from FindMi. A preview until you save.`;
   }
@@ -763,23 +774,79 @@
     const G = tmGuide(), saved = Object.assign({}, DEFAULT_GUIDE, GUIDE), dirty = FACTORS.some(k => +G[k] !== +saved[k]);
     const S = TM.stores.map(n => tmSections(n));
     m.innerHTML = `<div class="tmbox" role="dialog" aria-label="Tune suggestions">
-      <div class="tmtop"><h3>Tune suggestions</h3><span class="hnote" id="tmSaved">Saved now: ${usd(saved.spmh)} SPMH, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}</span><button class="btn" data-tmclose>Close</button></div>
+      <div class="tmtop"><h3>Tune suggestions</h3><span class="hnote" id="tmSaved">Saved now: ${usd(saved.spmh)} SPMH, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}${saved.newPct ? `, new hires ${saved.newPct}%` : ""}</span><button class="btn" data-tmclose>Close</button></div>
       <div class="tmctl">
         <label class="htsl">Sales per man hour <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
         <label class="htsl tmsm">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
         <label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
         <label>Fixed hrs a day (open, close, prep) <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
-        <label title="Extra sales hours for a greener crew: this % for each year the store's crew averages newer than the company, less for a more experienced crew (capped at 30%).">Experience, % per year newer <input id="tmExp" type="number" min="0" max="30" step="1" value="${G.expPct}" style="width:56px"></label>
+        <label title="Extra sales hours for a greener crew: this % for each year the store's crew averages newer than the company, less for a more experienced crew.">Newer crew: + % hours per year <input id="tmExp" type="number" min="0" max="30" step="1" value="${G.expPct}" style="width:56px"></label>
+        <label title="Extra sales hours for a store with more people hired in the last 90 days: this % for each 10 points above the company's share, less below it.">New hires: + % hours per 10 pts <input id="tmNew" type="number" min="0" max="30" step="1" value="${G.newPct}" style="width:56px"></label>
         <label>Rush help, extra people <input id="tmRush" type="number" min="0" max="4" step="1" value="${G.rush}" style="width:52px"></label>
         <span class="grow"></span>
         <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>Save for all stores</button>
       </div>
+      <div class="hnote tmhelp">How the crew boxes work: at <b>10</b>, a crew 1 year newer than the company average gets 10% more sales hours, and 1 year more experienced gets 10% fewer. New hires at <b>10</b>: a store with 25% of its crew hired in the last 90 days, against 15% for the company, gets 10% more. 0 turns either off. Together they never move a store more than 30%.</div>
       <div class="hnote tmmath">${esc(tmWords(G))}</div>
       <div class="hnote" id="tmChain"></div>
+      <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per man hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
       <div class="tmviews">Show: ${[["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
       <div class="tmcols">${TM.stores.map((n, i) => `<div class="tmcol"><div class="tmhead">${tmColHead(n, i)}</div>${SECS.map(k => `<div class="tms" data-tms="${k}" data-num="${esc(n)}">${S[i][k]}</div>`).join("")}<div class="tms">${tmAdj(n)}</div></div>`).join("")}</div></div>`;
     tmChainLine();
+    const ck = $("tmChk"), fill = () => { TM.chk = ck.open; if (ck.open) metricCheck().then(h => { const b = $("tmChkBody"); if (b) b.innerHTML = h; }); };
+    ck.addEventListener("toggle", fill); if (ck.open) fill();
     TM.stores.forEach(n => { if (!TM.pics[n]) storePicture(n).then(p => { TM.pics[n] = p; if (TM.open) tmRender(); }).catch(() => { TM.pics[n] = { none: true }; if (TM.open) tmRender(); }); });
+  }
+  /* "Which store numbers go with sales per man hour?" (admins). For every store with Labor Variance weeks,
+     line its last-4-week sales per hour worked up against what LeadMi knows about its crew, and rank-correlate
+     (Spearman: does the store that's higher on one tend to be higher on the other?). In plain words, with the
+     store count, and saying so when the link is weak or there are too few stores to tell. */
+  const MIN_STORES = 8;
+  function rankOf(a) { const o = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = new Array(a.length); let i = 0;
+    while (i < o.length) { let j = i; while (j + 1 < o.length && o[j + 1][0] === o[i][0]) j++; for (let k = i; k <= j; k++) r[o[k][1]] = (i + j) / 2 + 1; i = j + 1; } return r; }
+  function spearman(x, y) { const a = rankOf(x), b = rankOf(y), n = a.length, m = (n + 1) / 2; let sab = 0, saa = 0, sbb = 0;
+    for (let i = 0; i < n; i++) { sab += (a[i] - m) * (b[i] - m); saa += (a[i] - m) ** 2; sbb += (b[i] - m) ** 2; } return saa && sbb ? sab / Math.sqrt(saa * sbb) : 0; }
+  function storeMetrics() {   // {metric: {store: value}} from what's loaded: HR dates, the people list, the latest payroll
+    const LMx = root.LM || {}, E = crewExp(), M = { exp: {}, fresh: {}, ot: {}, turn: {} };
+    if (E) Object.entries(E.by).forEach(([k, s]) => { if (s.n >= 3) { M.exp[k] = s.avg; M.fresh[k] = s.newShare; } });
+    const ot = {}; (LMx.payroll || []).forEach(r => { if (/salary/i.test(r.role || "")) return; const o = ot[r.store] || (ot[r.store] = { ot: 0, h: 0 }); o.ot += +r.ot || 0; o.h += (+r.reg || 0) + (+r.ot || 0); });
+    Object.entries(ot).forEach(([k, o]) => { if (o.h > 100) M.ot[k] = o.ot / o.h; });
+    const since = addDays(new Date().toISOString().slice(0, 10), -90), tn = {};
+    Object.values(LMx.people || {}).forEach(p => { if (/salary/i.test(p.payRole || p.role || "")) return; const t = tn[p.store] || (tn[p.store] = { on: 0, left: 0 });
+      if (!p.status || /^(active|check)$/.test(p.status)) t.on++; else if (p.status === "inactive" && (p.lastSeen || "") >= since) t.left++; });
+    Object.entries(tn).forEach(([k, t]) => { if (t.on >= 5) M.turn[k] = t.left / (t.on + t.left); });
+    return M;
+  }
+  const METRICS = [
+    { k: "exp", name: "Crew experience", hi: "more experienced crews", fmt: v => expLabel(v) },
+    { k: "fresh", name: "New hires (last 90 days)", hi: "more new hires", fmt: pct0 },
+    { k: "ot", name: "Overtime", hi: "more overtime", fmt: v => (v * 100).toFixed(1) + "%", src: "latest payroll" },
+    { k: "turn", name: "Turnover (last 90 days)", hi: "more people leaving", fmt: pct0 },
+  ];
+  function strength(r, n) {
+    if (n < MIN_STORES) return { w: "Too few stores to tell", c: "na" };
+    const a = Math.abs(r), chance = a < 1.96 / Math.sqrt(n - 1);
+    if (a < 0.2 || chance) return { w: a < 0.2 ? "No clear link" : "Weak, could be chance", c: "na" };
+    return a >= 0.6 ? { w: "Strong link", c: "ok" } : a >= 0.4 ? { w: "Moderate link", c: "ok" } : { w: "Weak link", c: "warn" };
+  }
+  function metricCheck() {
+    return chainRef().then(c => {
+      if (!c) return `<div class="hnote">Load Labor Variance weeks first: the check compares each store's sales per hour worked.</div>`;
+      const act = {}, M = storeMetrics(); c.list.forEach(x => act[x.num] = x.act);
+      const rows = METRICS.map(m => {
+        const ks = Object.keys(act).filter(k => M[m.k][k] != null), n = ks.length;
+        if (n < 3) return `<tr><td>${m.name}</td><td colspan="2" class="hmuted">${m.k === "ot" ? "Load a payroll file to include it" : m.k === "turn" ? "Needs more punch history" : "Load the HR report to include it"}</td><td class="hmuted">${n}</td></tr>`;
+        const vals = ks.map(k => M[m.k][k]).sort((a, b) => a - b);
+        if (vals[0] === vals[vals.length - 1]) return `<tr><td>${m.name}<div class="hmuted">every store ${m.fmt(vals[0])}</div></td><td><span class="pill na">Nothing to compare yet</span></td><td>Every store has the same number so far.</td><td class="hmuted">${n}</td></tr>`;
+        const r = spearman(ks.map(k => M[m.k][k]), ks.map(k => act[k])), S = strength(r, n);
+        const say = S.c === "na" ? (n < MIN_STORES ? `Need at least ${MIN_STORES} stores with this number.` : "Stores don't line up on this one.")
+          : `Stores with ${m.hi} tend to do <b>${r > 0 ? "more" : "less"}</b> sales per hour worked.`;
+        return `<tr><td>${m.name}<div class="hmuted">stores range ${m.fmt(vals[0])} to ${m.fmt(vals[vals.length - 1])}</div></td><td><span class="pill ${S.c}">${S.w}</span></td><td>${say}</td><td class="hmuted">${n}</td></tr>`;
+      });
+      rows.push(`<tr><td>Hours without a manager, shift managers vs goal</td><td colspan="2" class="hmuted">Shown in Coverage; not in this check yet</td><td></td></tr>`);
+      return `<table class="hhtab tmtab tmcheck"><tr><th>Number</th><th>Link</th><th>What it means</th><th>Stores</th></tr>${rows.join("")}</table>
+        <div class="hnote">Each store's last 4 weeks of sales per hour worked (Labor Variance), lined up against the number. A link only means the two move together, not that one causes the other. Only a strong or moderate link is worth a control in the tuner.</div>`;
+    });
   }
   function tmChainLine() {
     chainRef().then(c => { const el = $("tmChain"); if (!el || !c) return; const sp = tmGuide().spmh, k = c.list.filter(x => x.act < sp).length;
@@ -810,6 +877,7 @@
     else if (t.id === "tmFix") g.fixed = Math.max(0, +t.value || 0);
     else if (t.id === "tmRush") g.rush = Math.max(0, Math.round(+t.value || 0));
     else if (t.id === "tmExp") g.expPct = Math.min(30, Math.max(0, +t.value || 0));
+    else if (t.id === "tmNew") g.newPct = Math.min(30, Math.max(0, +t.value || 0));
     else if (t.dataset.tmadj) TM.adj[t.dataset.tmadj] = +t.value || 0;
     else if (t.dataset.tmsales) {   // typed sales for one period: the store's whole forecast scales to match
       const n = t.dataset.num, p = TM.pics[n]; if (!p || p.none) return;
