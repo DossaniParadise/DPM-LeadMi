@@ -48,6 +48,13 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
+**Not clocking in** (`clockin.js`): Bench Plan's first card counts salaried managers with no punches in the latest full week (Mon–Sun), at the level you're on. District Managers, Directors and admins see it; store logins and view-only office logins don't. Click it for the names. An all-stores admin also gets a notice under the header when LeadMi opens or new punches are uploaded; Hide lasts until the week or the names change.
+- Salaried means every GM in FindMi, plus an AGM whose punches are `Mgmt Salary`. Nobody's pay is read, so no extra database rule is needed.
+- An AGM who has never punched, someone hired in the last 14 days, someone marked as left, and someone who has clocked in since that week are listed under "Check these" and not counted. A store with no punches that week is listed as having no data.
+- Names that differ between FindMi and RTI (married name, second surname) are matched to an unclaimed salaried person at the same store who shares part of the name. The list says which name they clock in under.
+- `LMClock.store(num)` gives each GM's and AGM's hours for that week. With no punches it gives 50 with `assumed: true`.
+- Tests: `node --test tests/clockin.test.js`.
+
 ## Every pay period
 
 Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `TimePunches.csv` (plus `Payroll.csv` when you have it). The preview shows:
