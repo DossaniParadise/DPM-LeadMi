@@ -9,6 +9,7 @@
     { "collectionGroup": "labor_cost_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
     { "collectionGroup": "talent_manager", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
     { "collectionGroup": "talent_coach", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "labor_home_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
     { "collectionGroup": "talent_director", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] }
   ],
   "fieldOverrides": []
