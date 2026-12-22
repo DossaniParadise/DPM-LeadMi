@@ -768,17 +768,22 @@
     // hours per person: the Tune slider if set, else every store of the brand (a short-staffed store's own long weeks would hide its shortage)
     const pick = role => +((P && P.co[role]) || {}).v || 0, own = role => P && P.store[role] && P.store[role].n >= PH_MIN ? P.store[role].v : null;
     const avgCrew = +g.crewHrs > 0 ? +g.crewHrs : pick("crew") || 25, avgShift = pick("shift") || 35, ratio = +g.mgrRatio > 0 ? +g.mgrRatio : (H && H.ratio) || 1.5;
-    const sal = H && H.sal ? H.sal : (R ? R.gm.length + R.agm.length : 2) * 45, mgr = Math.min(hours, open * ratio), crewH = Math.max(0, hours - mgr);
+    // GM and AGM hours: LMClock (clockin.js) gives each one's punched hours for the latest full week, or 50 for a GM who
+    // doesn't clock in (assumed). Labor Variance, and so sales per hour, holds every punched hour, salaried too, so the
+    // managers' punched hours come out of this week's hours; a GM's assumed 50 was never in there, so it doesn't.
+    const C = root.LMClock && root.LMClock.store ? (() => { try { return root.LMClock.store(num); } catch (e) { return null; } })() : null, useC = !!(C && !C.noData);
+    const sumH = (a, f) => (a || []).reduce((t, x) => t + (f ? f(x) : +x.h || 0), 0), gmA = useC ? sumH(C.gm, x => x.assumed ? +x.h || 0 : 0) : 0;
+    const sal = useC ? sumH(C.gm) + sumH(C.agm) : H && H.sal ? H.sal : (R ? R.gm.length + R.agm.length : 2) * 45, mgr = Math.min(hours + gmA, open * ratio), crewH = Math.max(0, hours - (mgr - gmA));
     return { hours, open, spmh, ratio, avgShift, avgCrew, sal, mgr, crewH, shift: Math.max(0, Math.round((mgr - sal) / avgShift)), crew: Math.round(crewH / avgCrew),
              punches: !!pick("crew"), ownCrew: own("crew"), ownShift: own("shift"), ownN: P && P.store.crew ? P.store.crew.n : 0, pFrom: P && P.from, pTo: P && P.to,
-             salFromPunches: !!(H && H.sal), ratioFromPunches: !!(H && H.ratio), setCrew: +g.crewHrs > 0, setRatio: +g.mgrRatio > 0 };
+             salFromPunches: useC || !!(H && H.sal), gmA, gmAsk: useC ? (C.gm || []).filter(x => x.assumed).length : 0, ratioFromPunches: !!(H && H.ratio), setCrew: +g.crewHrs > 0, setRatio: +g.mgrRatio > 0 };
   }
   function spmhWhy(Q) {
     return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (GM and AGM not counted)`,
       `This week needs ${nf0.format(Q.hours)} labor hours: sales ÷ ${usd(Q.spmh)} per hour, plus the other Tune settings.`,
       `Managers: ${Q.ratio} on the clock for each of ${nf0.format(Q.open)} open hours = ${nf0.format(Q.mgr)} hours.`,
-      `The GM and AGM cover about ${nf0.format(Q.sal)} of those${Q.salFromPunches ? "" : " (a guess until punches load)"}. The other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
-      `The other ${nf0.format(Q.crewH)} hours ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members.`,
+      `The GM and AGM cover about ${nf0.format(Q.sal)} of those${Q.gmAsk ? ` (the GM doesn't clock in, so assumed ${nf0.format(Q.gmA)} a week)` : Q.salFromPunches ? "" : " (a guess until punches load)"}. The other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
+      Q.gmA ? `This week's ${nf0.format(Q.hours)} hours less ${nf0.format(Q.mgr - Q.gmA)} punched manager hours leaves ${nf0.format(Q.crewH)} ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members. (The assumed GM hours aren't in sales per hour.)` : `The other ${nf0.format(Q.crewH)} hours ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members.`,
       Q.setCrew ? `${nf1(Q.avgCrew)} hours per team member is set in Tune.` : Q.punches ? `Hours per person: what team members and shift managers at every store worked a week, ${dlab(Q.pFrom, { month: "short", day: "numeric" })} – ${dlab(Q.pTo, { month: "short", day: "numeric" })}.` : "No punches loaded: using 25 and 35 hours a week until they are.",
       Q.ownCrew != null ? `This store's own team members work ${nf1(Q.ownCrew)} hours a week${Q.ownShift != null ? `, shift managers ${nf1(Q.ownShift)}` : ""}.` : Q.punches ? "Too few punches at this store to show its own hours." : "",
       Q.setRatio ? `${Q.ratio} managers per open hour is set in Tune.` : Q.ratioFromPunches ? "" : "1.5 managers per open hour is a guess until punches load."].filter(Boolean).join("\n");
