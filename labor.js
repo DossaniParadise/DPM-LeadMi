@@ -272,7 +272,7 @@
   function rebuildHr() {
     Object.keys(storeKeys).forEach(k => delete storeKeys[k]);
     hrIdx = {}; LM.hrIndex = null;
-    if (!(LM.hrRows || []).length) return;
+    if (!(LM.hrRows || []).length) { hrIdx = Object.assign({}, LM.hrByEid); return; }   // not an admin: rows already matched, own stores only
     const I = LM.hrIndex = hrIndex(LM.hrRows);
     Object.entries(LM.people || {}).forEach(([eid, p]) => { const m = hrMatch(I, p.name, p.store); if (m) hrIdx[eid] = m; });
     const links = (LM.hrLinks || {}).links || {}, byKey = {}; LM.hrRows.forEach(r => byKey[hrKey(r)] = r);
@@ -282,7 +282,7 @@
   const yrs = iso => { const d = new Date(iso + "T12:00:00"); return isNaN(d) ? null : (Date.now() - d) / (864e5 * 365.25); };
   const longDate = iso => { const d = new Date(iso + "T12:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
   window.LMHR = {
-    loaded: () => (LM.hrRows || []).length > 0,
+    loaded: () => (LM.hrRows || []).length > 0 || Object.keys(LM.hrByEid || {}).length > 0,
     find(eid, name, store) { return (eid && hrIdx[eid]) || (LM.hrIndex && name ? hrMatch(LM.hrIndex, name, store) : null); },
     years: iso => yrs(iso),
     label(iso) { const y = yrs(iso); return y == null ? "" : y >= 1 ? y.toFixed(1) + " yrs" : Math.max(0, Math.round(y * 12)) + " mo"; },
@@ -441,6 +441,8 @@
   /* ---------- storage: shared Firestore (same project as the roster) ----------
      labor_days/{store}_{YYYY-MM}  punches for one store and month; an import replaces the dates it covers
      labor_payroll/{from}_{to}     one pay period's totals and rates
+     labor_pay_store/{from}_{to}_{store}, labor_hr_store/{store}   per-store copies of labor_payroll and labor_hr/roster,
+                                   for people limited to their own stores (syncStoreCopies)
      labor_people/{eid}            everyone seen in punches: store, role, rate, first/last seen, status, events
      labor_imports/{at}            import log (dates, files, counts, who)
      labor_hr/roster               one-time HR report: names, stores, hire + seniority dates, salaried pay
@@ -495,10 +497,21 @@
     const sc = scopeNow(); loadedKey = scopeKey(sc);
     if (sc === undefined) return;   // not signed in yet: the sign-in fires leadmi-scope
     loadScope = sc;
+    // a person limited to some stores keeps no copies of other stores' data from an earlier, wider sign-in on this browser
+    if (sc) {
+      await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store"].map(c => FSync.keepOnly(c, sc))
+        .concat(FSync.keepOnly("bench", { field: "fmStore", values: sc.values }), FSync.keepOnly("labor_payroll", { field: "none", values: [] })));
+    }
+    const admin = typeof isAdmin === "function" && isAdmin();
     $("labNote").textContent = "Loading labor data…";
     try {
       const rows = o => Object.entries(o).map(([id, d]) => Object.assign({ _id: id }, d));
-      const [peopleById, pays, imps, hr, hrl] = await Promise.all([FSync.load("labor_people", sc), FSync.load("labor_payroll").then(rows), FSync.load("labor_imports").then(rows), FS.getDoc(FS.doc(FS.db, "labor_hr", "roster")).catch(() => null), FS.getDoc(FS.doc(FS.db, "labor_hr", "links")).catch(() => null)]);
+      // Payroll periods and the HR report cover every store in one document, so only people who see every store read those.
+      // Everyone else reads the per-store copies an admin's browser keeps up to date (syncStoreCopies).
+      const hrDoc = id => admin ? FS.getDoc(FS.doc(FS.db, "labor_hr", id)).catch(() => null) : null;
+      const [peopleById, pays, imps, hr, hrl, hrCopies] = await Promise.all([FSync.load("labor_people", sc), sc ? FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))) : FSync.load("labor_payroll").then(rows), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
+        admin ? {} : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; })]);
+      LM.hrByEid = {}; Object.values(hrCopies).forEach(d => (d.rows || []).forEach(r => LM.hrByEid[r.e] = r));
       LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
       LM.people = {}; Object.entries(peopleById).forEach(([id, p]) => LM.people[id] = Object.assign({ _id: id }, p));
@@ -510,8 +523,45 @@
       LM.available = last ? { from: first, to: last } : null;
       if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
       await migrateOldTerms();
+      if (admin && !sc) syncStoreCopies(pays).catch(e => console.warn("store copies", e));
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
     afterData(true);
+  }
+  // one payroll period, put back together from this person's stores: {_id, from, to, rows}
+  function joinPay(docs) {
+    const by = {};
+    docs.forEach(d => { const k = d.from + "_" + d.to, p = by[k] = by[k] || { _id: k, from: d.from, to: d.to, rows: [] }; p.rows = p.rows.concat(d.rows || []); });
+    return Object.values(by).filter(p => p.rows.length);
+  }
+  /* Per-store copies of the two documents that cover every store, so the database rules can hand each person
+     only their own stores: labor_pay_store/{from}_{to}_{store} and labor_hr_store/{store} (no home ZIPs).
+     Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice. */
+  const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + "." + s.length; };
+  async function syncStoreCopies(pays) {
+    const ref = FS.doc(FS.db, "labor_hr", "store_copies"), snap = await FS.getDoc(ref);
+    const was = snap.exists() ? snap.data() : {}, next = { pay: Object.assign({}, was.pay), hr: was.hr || {} }, ops = [], now = Date.now();
+    const byStore = (rows, key) => { const o = {}; rows.forEach(r => { const s = String(key(r) || ""); if (s && !s.includes("/")) (o[s] = o[s] || []).push(r); }); return o; };
+    const copy = (old, groups, sig, col, id, extra) => {
+      if (old && old.sig === sig) return old;
+      const stores = Object.keys(groups).sort();
+      // a store that dropped out of a re-imported file gets an empty copy
+      new Set(stores.concat((old && old.stores) || [])).forEach(s => ops.push([col, id(s), Object.assign({ store: s, rows: groups[s] || [], updatedAt: now }, extra)]));
+      return { sig, stores };
+    };
+    pays.forEach(p => { const k = p.from + "_" + p.to; next.pay[k] = copy(next.pay[k], byStore(p.rows || [], r => r.store), (p.importedAt || p.updatedAt || 0) + "." + (p.rows || []).length, "labor_pay_store", s => k + "_" + s, { from: p.from, to: p.to }); });
+    if ((LM.hrRows || []).length) {
+      rebuildHr();
+      const rows = Object.keys(hrIdx).sort().map(eid => { const r = hrIdx[eid], x = { e: eid, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" }; if (r.y) x.y = r.y; return x; });
+      const groups = byStore(rows, r => (LM.people[r.e] || {}).store);
+      next.hr = copy(next.hr, groups, hash(JSON.stringify(groups)), "labor_hr_store", s => s, {});
+    }
+    if (!ops.length) return;
+    // the note of what was written goes last, so an interrupted run starts over next time
+    ops.push(["labor_hr", "store_copies", Object.assign(next, { updatedAt: now })]);
+    for (let i = 0; i < ops.length; i += 200) {
+      const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d)); await b.commit();
+    }
+    console.info("LeadMi: updated " + (ops.length - 1) + " per-store payroll and HR copies");
   }
   // One-time repairs, run when an admin loads (each is a no-op once fixed):
   //  - imports before the check-with-GM change marked people "left" after 2 weeks with no punches: they become "check with GM"

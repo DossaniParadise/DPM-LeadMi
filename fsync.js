@@ -194,5 +194,14 @@
   async function markMoved(col) {
     try { await FS.setDoc(FS.doc(FS.db, "config", "sync"), { moved: { [col]: Date.now() } }, { merge: true }); } catch (e) { console.warn("sync stamp", e); }
   }
-  root.FSync = { load, loadWhere, watch, markDeleted, markMoved, refresh: col => { Object.keys(asked).forEach(k => { if (k === col || k.startsWith(col + "|")) delete asked[k]; }); } };
+  // Drop saved copies of col that belong to someone else's access (another scope, or every store) from this browser.
+  async function keepOnly(col, sc) {
+    const d = await idb(); if (!d) return; const keep = keyOf(col, sc);
+    return new Promise(res => { try {
+      const t = d.transaction(STORE, "readwrite"), st = t.objectStore(STORE), q = st.getAllKeys();
+      q.onsuccess = () => q.result.forEach(k => { if (k !== keep && (k === col || String(k).startsWith(col + "|"))) { st.delete(k); delete mem[k]; delete asked[k]; } });
+      t.oncomplete = () => res(); t.onerror = () => res();
+    } catch (e) { res(); } });
+  }
+  root.FSync = { keepOnly, load, loadWhere, watch, markDeleted, markMoved, refresh: col => { Object.keys(asked).forEach(k => { if (k === col || k.startsWith(col + "|")) delete asked[k]; }); } };
 })(window);
