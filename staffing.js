@@ -577,9 +577,9 @@
       !s.gm.length ? "You need a GM. (Have 0, goal 1)" : "",
       !s.agm.length ? "You need an AGM. (Have 0, goal 1)" : "",
       A.length ? moveUpWords(A) : "",
-      line(s.varShift, "shift manager", "shift managers", s.shift.length, s.target),
+      line(s.varShift, "shift manager", "shift managers", s.have.shift, s.target),
       U.length ? moveUpWords(U) : "",
-      line(s.varTeam, "team member", "team members", s.tm.length, s.T.team),
+      line(s.varTeam, "team member", "team members", s.have.team, s.T.team),
     ].filter(Boolean).join("\n");
   }
   // "Maria (1.6 years) and James (1.4 years) have been here long enough to be considered."
@@ -803,6 +803,7 @@
   }
 
   const ghostId = (num, name) => "fm_" + num + "_" + idName(name).replace(/ /g, "_");   // a FindMi manager with no punches at the store
+  const tenth = v => Math.round(v * 10) / 10, whole = v => Math.sign(v) * Math.floor(Math.abs(v) + 0.4999) || 0;   // exactly half a person isn't a hire
   function benchModel(LM) {
     const fm = findmiStores(LM && LM.findmi), lmStores = (LM && LM.stores) || {};
     const byStore = peopleByStore(LM);
@@ -860,7 +861,12 @@
       const doName = (lmS && lmS.doName) || "";
       // No punches at all (only FindMi names, or nobody): there's nothing to measure, so the store isn't "short" anything.
       const noPunch = !all.some(p => !p.ghost);
-      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, noPunch, varShift: noPunch ? 0 : shift.length - target, varTeam: noPunch ? 0 : tm.length - T.team, variance: noPunch ? 0 : shift.length + tm.length - target - T.team, counts, candidates, people: all });
+      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, noPunch, counts, candidates, people: all });
+      // Someone who works at several stores counts at each by their share of hours (floaters.js), so what a store has can be a part
+      // number. The gap stays whole people, to the nearest one: a small share neither makes a hire nor hides one.
+      const s = stores[stores.length - 1], F = global.LMFloat, add = F ? F.adds(s) : { shift: 0, tm: 0 }, sum = (L, x) => tenth(L.reduce((a, p) => a + (F ? F.share(p.eid, num) : 1), x));
+      s.have = { shift: sum(shift, add.shift), team: sum(tm, add.tm) };
+      s.varShift = noPunch ? 0 : whole(s.have.shift - target); s.varTeam = noPunch ? 0 : whole(s.have.team - T.team); s.variance = s.varShift + s.varTeam;
     });
     // Within each District Manager, the stores that need the most help come first.
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || need(b) - need(a) || a.name.localeCompare(b.name));
@@ -881,7 +887,7 @@
   const NODO = "No Director of Operations";
   function benchAgg(list) {
     const sum = f => list.reduce((a, s) => a + f(s), 0);
-    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
+    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
   }
   // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
@@ -915,7 +921,7 @@
     const C = global.LMClock;
     if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: atDm ? o.map(e => titleName(e.name)).join(", ") : C.kinds(o) } : null; }, `No punches, ${C.weekText(C.result())}:`, "");
     // shift managers: each store (or group) against its goal, short ones first
-    const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: sum(g, s => s.shift.length), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
+    const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: tenth(sum(g, s => s.have.shift)), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
     const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
       .map(r => `• ${r.name}: ${r.have} of ${r.goal}${r.short || r.extra ? ` (${[r.short ? r.short + " short" : "", r.extra ? r.extra + " extra" : ""].filter(Boolean).join(", ")})` : ""}`));
     if (rows.length > 8) sm.push(`• and ${rows.length - 8} more`);
@@ -939,7 +945,7 @@
     return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" data-bnum="${esc(s.num)}" aria-expanded="${sel}">
       <div class="lh"><span class="kind store">Store</span><div class="grow"><div class="ttl">${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></div></div></div>
       <div class="sub">GM ${who(s.gm, "GM")}<br>AGM ${who(s.agm, "AGM")}</div>
-      <div class="foot"><span>Shift managers ${s.shift.length}/${s.target} · team ${s.tm.length}/${s.T.team != null ? s.T.team : "–"}</span><span>${storeGap(s)}</span></div>
+      <div class="foot"><span>Shift managers ${s.have.shift}/${s.target} · team ${s.have.team}/${s.T.team != null ? s.T.team : "–"}</span><span>${storeGap(s)}</span></div>
       ${s.counts.R + s.counts.R1 || s.counts.AR || IDEAL.data[s.num] ? `<div class="foot"><span>${s.counts.R + s.counts.R1 ? `${s.counts.R + s.counts.R1} ready` : ""}${s.counts.AR ? ` · <span class="c-bad">${s.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[s.num] ? idealCell(IDEAL.data[s.num]) : ""}</span></div>` : ""}</div>`;
   }
   function orgChart(M, who, sel) {
@@ -985,7 +991,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n"));
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
-          <div class="foot"><span>Shift managers ${st.shift.length}/${st.target} · team ${st.tm.length}/${st.T.team != null ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
+          <div class="foot"><span>Shift managers ${st.have.shift}/${st.target} · team ${st.have.team}/${st.T.team != null ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
       focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
@@ -999,7 +1005,7 @@
     M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
     const rows = Object.values(by).map(g => {
       const L = g.list, sum = f => L.reduce((a, s) => a + f(s), 0);
-      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
+      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
     });
     if (rows.length < 2) return "";
     rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
@@ -1053,7 +1059,7 @@
   const BF = {
     gm: { txt: "a GM seat open", fn: s => !s.gm.length },
     agm: { txt: "an AGM seat open", fn: s => !s.agm.length },
-    shift: { txt: "shift managers to hire", fn: s => s.shift.length < s.target },
+    shift: { txt: "shift managers to hire", fn: s => s.varShift < 0 },
     ready: { txt: "someone coded R or R1", fn: s => s.counts.R + s.counts.R1 > 0 },
     risk: { txt: "someone coded AR (at risk)", fn: s => s.counts.AR > 0 },
   };
@@ -1076,10 +1082,10 @@
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
         <td><b>${esc(s.name)}</b> <span class="stf-muted">#${esc(s.num)}</span></td>
         <td>${nameCell(s.gm)}</td><td>${nameCell(s.agm)}</td>
-        <td class="n"><b>${s.shift.length}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
+        <td class="n"><b>${s.have.shift}</b>${tgt(Object.assign({}, s.T, { shift: s.target }), "shift")}</td>
         <td class="n">${storeGap(s)}</td>
         <td class="n">${idealCell(IDEAL.data[s.num])}</td>
-        <td class="n"><b>${s.tm.length}</b>${tgt(s.T, "team")}</td>
+        <td class="n"><b>${s.have.team}</b>${tgt(s.T, "team")}</td>
         ${["R", "R1", "R2", "MIT", "AR"].map(c => `<td class="n">${s.counts[c] ? `<b>${s.counts[c]}</b>` : '<span class="stf-muted">0</span>'}</td>`).join("")}
         <td class="n">${s.candidates ? `<b>${s.candidates}</b>` : '<span class="stf-muted">0</span>'}</td></tr>`;
     });
@@ -1107,8 +1113,8 @@
     const items = [
       !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
       !s.agm.length ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
-      s.varShift < 0 ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.shift.length}, goal ${s.target})` } : null,
-      s.varTeam < 0 ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.tm.length}, goal ${s.T.team})` } : null,
+      s.varShift < 0 ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})` } : null,
+      s.varTeam < 0 ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
       (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
@@ -1131,23 +1137,25 @@
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
     // One box per spot. Open seats (dashed) show how many people the box is short of its target.
-    const team = s.tm.length;
+    const team = s.have.team;
     const bucket = (k, title, list, have, tk, note) => {
       const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
-      const v = target == null ? null : have - target;
+      const v = target == null ? null : k === "shift" ? s.varShift : k === "tm" ? s.varTeam : have - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
-      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Drag someone here") : "Nobody here yet"}</div>` : "";
+      // people whose main store is another one but who work here too (floaters.js)
+      const fl = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
+      const empty = !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Drag someone here") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
-        <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
-        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
+        <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}${sp && sp.n ? ` <span class="stf-goal stf-tp" tabindex="0" data-tip="${esc(sp.tip)}">⇄ ${sp.n} floater${sp.n === 1 ? "" : "s"}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
+        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${fl.html}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
     function secOf(p) { return ["gm", "agm", "shift", "tm"].find(k => s[k].includes(p)); }
@@ -1175,7 +1183,7 @@
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
         ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: T.goal ? "leadmi" : "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
     const targetPanel = `<div class="stf-sec"><h4><span>Staffing targets${H ? tip(`Suggested goals, from about ${H.weeks.toFixed(1)} weeks of punches:\nThe store is open about ${H.open} hours a week.\nIt needs about ${H.need} manager hours (${H.ratio} managers on the clock per open hour).\nSalaried managers cover about ${H.sal}, so shift managers fill about ${Math.max(0, H.need - H.sal)} hours, about ${H.avgShift} h each.\nCrew work about ${H.crew} hours a week, about ${H.avgCrew} h per person.\nType a goal to change it. Suggestions update as punches are uploaded.`) : ""}${canT ? "" : tip("GMs, District Managers and Directors can set these.\nUnlock editing first.")}</span><span>${T.at ? "set by " + esc(T.by) + " · " + esc(new Date(T.at).toLocaleDateString()) : `<span class="tmtip" tabindex="0" data-tip="Nobody has set this store's goals yet, so these are suggestions.\nType a goal, or click Use suggestions.">suggested</span>`}</span></h4>
-      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.shift.length, T.goal ? T.goal.shift : H && H.shift)}${tIn("team", "Team members", s.tm.length, T.goal ? T.goal.crew : H && H.team)}
+      <div class="stf-tgs">${tIn("gm", "GM", s.gm.length, null)}${tIn("agm", "AGM", s.agm.length, null)}${tIn("shift", "Shift managers", s.have.shift, T.goal ? T.goal.shift : H && H.shift)}${tIn("team", "Team members", s.have.team, T.goal ? T.goal.crew : H && H.team)}
         ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
@@ -1186,10 +1194,9 @@
         ${sheetActions(s)}</div>
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
-        ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
+        ${bucket("shift", "Shift Managers", s.shift, s.have.shift, "shift")}
         ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
-      ${global.LMFloat ? LMFloat.alsoHere(s, num => M.stores.some(x => x.num === num)) : ""}
       ${targetPanel}
       ${covTile(s)}
       ${pick ? drawer(pick) : ""}
@@ -1398,7 +1405,7 @@
     else state.hereNums = null;
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = P ? M.stores.filter(s => state.hereNums.has(s.num)) : M.stores;
-    const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: scoped.reduce((a, s) => a + s.shift.length, 0), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
+    const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: tenth(scoped.reduce((a, s) => a + s.have.shift, 0)), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const clk = global.LMClock && LMClock.canSee() && LMClock.result(), clkOut = clk && clk.week ? clockOut(scoped) : null;
     if (!clkOut && state.blist === "clock") state.blist = "";
@@ -1419,12 +1426,12 @@
         ${card("", "", "Stores", scoped.length, (n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(scoped.map(s => s.dm)).size))}
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
         ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
-        ${card("shift", tot.shift < tot.target ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target > tot.shift ? `hire ${tot.target - tot.shift}` : "full"}`)}
+        ${card("shift", tot.target - tot.shift > 0.5 ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target - tot.shift > 0.5 ? `hire ${Math.round(tot.target - tot.shift)}` : "full"}`)}
         ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
         ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
-        ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach person is counted only at their own store.\nClick for the names.`) : ""}
+        ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
       ${!solo && state.blist === "clock" ? LMClock.listHtml(scoped) : ""}
       ${!solo && (state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}
