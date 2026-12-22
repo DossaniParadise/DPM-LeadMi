@@ -72,10 +72,20 @@ service cloud.firestore {
       allow delete:         if talent([], resource.data.storeNum) && editor();
     }
     // Bench plan
+    // GMs, DMs and Directors who aren't editors may set or clear the high potential flag at their own stores, and nothing else.
+    // Each change names who made it (hipoBy, their sign-in email). A GM can't flag or unflag anyone in the GM box (hipoLvl 'gm').
+    function hipoFlag() {
+      let d = request.resource.data;
+      return signedIn() && claims().lmRole in ['manager', 'coach', 'director'] && d.hipo is bool && d.hipoBy == claims().lmEmail
+        && d.hipoLvl in ['gm', 'agm', 'shift', 'tm'] && d.hipoAt is number
+        && (claims().lmRole != 'manager' || (d.hipoLvl != 'gm' && (resource == null || resource.data.get('hipoLvl', '') != 'gm')));
+    }
+    function hipoKeys() { return ['hipo', 'hipoBy', 'hipoName', 'hipoAt', 'hipoLvl', 'updatedAt']; }
     match /bench/{id} {
       allow read:   if (everyStore() || myStore(resource.data.fmStore));
-      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && editor();
-      allow update: if (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore))) && editor();
+      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && (editor() || (hipoFlag() && request.resource.data.keys().hasOnly(hipoKeys().concat(['fmStore', 'name', 'role']))));
+      allow update: if (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore)))
+                    && (editor() || (hipoFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(hipoKeys())));
       allow delete: if (everyStore() || myStore(resource.data.fmStore)) && editor();
     }
 

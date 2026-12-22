@@ -73,6 +73,10 @@ The preview shows stores, dates, total sales and what will be replaced. It also 
 
 Load the full history once, then add the latest week whenever you like. Days already saved are replaced, never doubled. Writes go out in small batches, about 1,300 records for the full hourly history, which is well inside Firestore's free daily write limit. If the upload stops partway, **Resume** continues where it left off.
 
+## Closer stores (admins only)
+
+The **Closer stores** tab (`closer.js`) lists everyone who lives at least 5 miles closer to another store of the same brand, longest trip saved first, and shows whether that store is short on people in their role. Home is the center of the ZIP code in the HR report and stores use their FindMi map position, so distances are rough straight lines. They're worked out in the browser from `zips.js`; no ZIP or name is sent to an outside service. It covers only the stores the signed-in admin has in LeadMi.
+
 ## Data (Firestore, project `dpm-trainmi`)
 
 | Collection | What |
