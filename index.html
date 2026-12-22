@@ -247,7 +247,7 @@
   .itip.lbl { width: auto; height: auto; border: 0; background: none; font: 600 .74rem/1.2 var(--font-sans); color: var(--muted); gap: 5px; display: inline-flex; align-items: center; }
   .itip.lbl::before { content: "i"; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-2); font: italic 700 10px/1 Georgia, serif; }
   .itip.lbl:hover, .itip.lbl:focus-visible { box-shadow: none; color: var(--navy); }
-  #tipPop { position: fixed; z-index: 2000; max-width: 320px; padding: 8px 11px; border-radius: 8px; background: var(--navy-900); color: #fff; font: 500 .76rem/1.45 var(--font-sans); box-shadow: var(--shadow-md); pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
+  #tipPop { position: fixed; z-index: 9500; max-width: 380px; white-space: pre-line; padding: 8px 11px; border-radius: 8px; background: var(--navy-900); color: #fff; font: 500 .76rem/1.45 var(--font-sans); box-shadow: var(--shadow-md); pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
   #tipPop.on { opacity: 1; transform: none; }
   .gate .btn { margin-top: 12px; }
 
@@ -684,18 +684,19 @@
 <script>
 /* One shared tooltip for every [data-tip] element: hover or keyboard focus shows it, it stays inside the window. */
 (function () {
-  const pop = document.getElementById("tipPop"); let cur = null;
+  const pop = document.getElementById("tipPop"); let cur = null, shownAt = 0;
   window.tipHtml = (text, label) => `<span class="itip${label ? " lbl" : ""}" tabindex="0" role="img" aria-label="${String(text).replace(/"/g, "&quot;")}" data-tip="${String(text).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">${label || "i"}</span>`;
   function show(el) {
-    cur = el; pop.textContent = el.getAttribute("data-tip"); pop.classList.add("on");
+    cur = el; shownAt = Date.now(); pop.textContent = el.getAttribute("data-tip"); pop.classList.add("on");
     const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.top - h - 8;
     if (y < 8) y = r.bottom + 8;
     pop.style.left = x + "px"; pop.style.top = y + "px";
   }
   function hide() { cur = null; pop.classList.remove("on"); }
-  document.addEventListener("mouseover", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t && t !== cur) show(t); else if (!t && cur) hide(); });
+  document.addEventListener("mouseover", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t && t !== cur) show(t); else if (!t && cur && document.activeElement !== cur) hide(); });   // a tapped or focused one stays until tapped again or focus moves
   document.addEventListener("focusin", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t) show(t); });
+  document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t && !t.closest("button, a")) { if (t !== cur) show(t); else if (Date.now() - shownAt > 400) hide(); } else if (cur && !t) hide(); });   // phones: tap to show, tap again to hide
   document.addEventListener("focusout", hide);
   document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
   addEventListener("scroll", hide, true);
@@ -2982,12 +2983,12 @@ function syncEmployeeWatch() {
 <script src="uploads.js?v=20261222b"></script>
 <script src="staffing.js?v=20261222g" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261222o"></script>
+<script src="home.js?v=20261222r"></script>
 <script src="closer.js?v=20261222c"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "96";
+window.LEADMI_VERSION = "97";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
