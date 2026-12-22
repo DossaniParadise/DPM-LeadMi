@@ -901,7 +901,7 @@
         : "Every store has the people it needs.",
       ready: a.ready ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.R + s.counts.R1); return r ? { v: r, t: `${r} ready` } : null; }, "Ready to move up now or within a month:", "") : "",
       promo: a.promo ? LMOrg.tipLines(n, g => { const r = sum(g, upCount); return r ? { v: r, t: `${r} to consider promoting` } : null; }, `With us longer than ${PROMO_PCT}% of their peers, with an open seat above them at their own store:`, "Open Bench Plan and click \"Consider promoting\" for the names.") : "",
-      near: a.near ? LMOrg.tipLines(n, g => { const r = nearOf(L(g)).length; return r ? { v: r, t: `${r} could work closer to home` } : null; }, "Live 10+ miles closer to a store that's short in their job:", "Open Bench Plan and click \"Could work closer to home\" for the names.") : "",
+      near: a.near ? LMOrg.tipLines(n, g => { const r = nearOf(L(g)).length; return r ? { v: r, t: `${r} could work closer to home` } : null; }, `Live ${LMHome.MIN}+ miles closer to a store that's short in their job:`, "Open Bench Plan and click \"Could work closer to home\" for the names.") : "",
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
@@ -1413,7 +1413,7 @@
         ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
-        ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? (n => n ? `${n} without leaving a gap` : nearL.length === 1 ? "would leave a gap" : "all would leave a gap")(nearL.filter(r => r.k === "grow" || !r.gap).length) : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${10}+ miles closer to a store of the same brand that's short in their job.\nClick for the names.`) : ""}
+        ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? (n => n ? `${n} without leaving a gap` : nearL.length === 1 ? "would leave a gap" : "all would leave a gap")(nearL.filter(r => r.k === "grow" || !r.gap).length) : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job.\nClick for the names.`) : ""}
       </div>`}
       ${!solo && state.blist === "clock" ? LMClock.listHtml(scoped) : ""}
       ${!solo && (state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}

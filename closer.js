@@ -26,7 +26,7 @@
   "use strict";
   const PAGE = 100;
   const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
-  const MIN = Math.max(10, HOME_MIN_MILES);   // a ZIP code is only its center, so smaller gaps say little
+  const MIN = HOME_MIN_MILES;   // 15 miles (index.html): the owner found 10 too sensitive
   const miles = d => d < 1 ? "under 1 mi" : "about " + Math.round(d) + " mi";
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
   const dmName = num => ((LM.stores || {})[num] || {}).dmName || "No District Manager";
@@ -212,7 +212,7 @@
     const rank = r => r.k === "grow" ? 0 : r.short ? 2 : 1;
     return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
   }
-  root.LMHome = { who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
+  root.LMHome = { MIN, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
 
   /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
   const css = `
