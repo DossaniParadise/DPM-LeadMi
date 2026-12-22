@@ -63,7 +63,9 @@ test("Settings → Admins ticks decide who is an admin", async () => {
   const r = (e, on) => handler._t.roleFor(M, e, on);
   assert.equal(r("Claudia@dossaniparadise.com"), "admin");
   assert.equal(r("claudia@dossaniparadise.com", { "claudia@dossaniparadise.com": false }), "coach");
-  assert.equal(handler._t.roleFor(MASTER, "claudia@dossaniparadise.com", { "claudia@dossaniparadise.com": true }), null, "gone from FindMi");
+  assert.equal(handler._t.roleFor(MASTER, "claudia@dossaniparadise.com", {}), "admin", "doesn't depend on FindMi");
+  assert.equal(r("left@dossaniparadise.com", { "left@dossaniparadise.com": true }), null, "a tick doesn't outlive FindMi");
+  assert.equal(r("only@dossaniparadise.com"), null, "FindMi's admins list doesn't count");
   assert.equal(r("cee@dossaniparadise.com", { "cee@dossaniparadise.com": true }), "admin");
   assert.equal(r("rahim@dossaniparadise.com"), "admin");
   assert.equal(r("rahim@dossaniparadise.com", { "rahim@dossaniparadise.com": false }), "support");
@@ -76,6 +78,19 @@ test("Settings → Admins ticks decide who is an admin", async () => {
   const off = await call({ action: "refresh", idToken: idToken({ lmEmail: "dee@dossaniparadise.com", lmRole: "admin" }) });
   delete db["config/admins"];
   assert.equal(on.body.role, "admin"); assert.equal(off.body.role, "coach");
+});
+
+test("only company addresses, whatever FindMi says", async () => {
+  const bad = ["me@evil.com", "me@dossaniparadise.com.evil.com", "me@evildossaniparadise.com", "me@x.dossaniparadise.com", "me@dossaniparadise.co", "me@evil.com,me@dossaniparadise.com", "<me@evil.com>me@dossaniparadise.com", "me@dossaniparadise.com\n", "me@dossanipara\u0501ise.com"];
+  const kept = MASTER.vps, sent = mails.length;
+  MASTER.vps = Object.assign({}, kept, Object.fromEntries(bad.map((email, i) => ["b" + i, { email }])));
+  for (const e of bad.filter(x => x === x.trim())) {
+    assert.equal(handler._t.roleFor(MASTER, e, { [e]: true }), null, e);
+    assert.equal((await call({ action: "send", email: e })).code, 404, e);
+    assert.equal((await call({ action: "refresh", idToken: idToken({ lmEmail: e, lmRole: "admin" }) })).code, 401, e);
+  }
+  assert.equal(mails.length, sent);
+  MASTER.vps = kept;
 });
 
 test("status, send, wrong code, right code, one use", async () => {

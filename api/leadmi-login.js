@@ -60,11 +60,12 @@ const RESEND_GAP_MS = 30 * 1000;
 const ACCESS_TTL_S = 24 * 3600;
 
 // Kept in step with LeadMi's index.html (ADMIN_EMAILS, SUPPORT_STAFF, VIEWER_STAFF).
-const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com"];
+// ADMIN_EMAILS are admins unless unticked in Settings → Admins, even if FindMi drops them.
+const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com", "claudia@dossaniparadise.com"];
+// Codes go only to company addresses: FindMi can be edited by people outside IT, so an address there isn't enough.
+const COMPANY_EMAIL = /^[a-z0-9._%+'-]+@dossaniparadise\.com$/;
 // Always an admin: can't be switched off in Settings, so nobody can lock everyone out. firestore.rules names it too.
 const OWNER_EMAIL = "itsupport@dossaniparadise.com";
-// Admins until someone unticks them in Settings, as long as FindMi still lists them.
-const ADDED_ADMINS = ["claudia@dossaniparadise.com"];
 const SUPPORT_STAFF = ["karim@dossaniparadise.com"];
 const VIEWER_STAFF = ["armaan@dossaniparadise.com"];
 
@@ -81,23 +82,21 @@ function isRestaurant(r) {
   return /burger\s*king|\bbk\b|subway/i.test(r.storeName || "");
 }
 /** The LeadMi role for an email, or null if it may not sign in. ticks = config/admins "on": { email: true | false }.
-    A tick makes someone an admin only while FindMi still lists them, so removing a leaver from FindMi is enough. */
+    Admins come only from LeadMi: ADMIN_EMAILS and the ticks, never from FindMi's admins list, which more people can edit.
+    A tick on anyone else counts only while FindMi still lists them, so removing a leaver from FindMi is enough. */
 function roleFor(master, email, ticks) {
   const e = lc(email), t = Object.prototype.hasOwnProperty.call(ticks || {}, e) ? ticks[e] : undefined;
-  if (e === OWNER_EMAIL) return "admin";
-  if (t === false) return findMiRole(master, e, true);
-  const role = findMiRole(master, e, false);
-  return role && (t === true || ADDED_ADMINS.includes(e)) ? "admin" : role;
+  if (!COMPANY_EMAIL.test(e)) return null;
+  if (e === OWNER_EMAIL || (ADMIN_EMAILS.includes(e) && t !== false)) return "admin";
+  const role = findMiRole(master, e);
+  return role && t === true ? "admin" : role;
 }
-function findMiRole(master, e, notAdmin) {
-  const M = master || {};
-  if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return null;
-  const me = o => lc(o.email) === e;
+function findMiRole(master, e) {
+  const M = master || {}, me = o => lc(o.email) === e;
   const tier = t => vals(M.admins).filter(a => lc(a.tier) === t);
   if (vals(M.viewers).concat(tier("viewer")).some(me) || VIEWER_STAFF.includes(e)) return "viewer";
   if (vals(M.supportStaff || M.support).concat(tier("support")).some(me) || SUPPORT_STAFF.includes(e)) return "support";
-  if (!notAdmin && (ADMIN_EMAILS.includes(e) || vals(M.admins).some(me))) return "admin";
-  if (vals(M.vps).some(me)) return "support";   // FindMi's Support Staff list (admins listed there stay admins)
+  if (vals(M.vps).some(me)) return "support";   // FindMi's Support Staff list
   if (vals(M.directors).some(me)) return "director";
   if (vals(M.areaCoaches).some(me)) return "coach";
   if (vals(M.restaurants).filter(isRestaurant).some(me)) return "manager";
@@ -331,6 +330,7 @@ module.exports = async (req, res) => {
       if (!role) return res.status(401).json({ error: "unknown", message: "Your email isn't in FindMi any more. Ask IT Support for access." });
       return res.status(200).json(await grant(sa, m, mail, role));
     }
+    if (!COMPANY_EMAIL.test(email)) return res.status(404).json({ error: "unknown", message: "Use your @dossaniparadise.com email." });
     const master = await (await fetch(cfg.masterUrl, { cache: "no-store" })).json();
     const role = roleFor(master, email, await adminTicks(sa));
     if (!role) return res.status(404).json({ error: "unknown", message: "We couldn't find that email in FindMi. Check it's the email on file." });
