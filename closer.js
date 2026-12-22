@@ -23,7 +23,7 @@
   "use strict";
   const PAGE = 100;
   const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
-  const ui = { tile: "all", dm: "", min: HOME_MIN_MILES, all: false };
+  const ui = { tile: "all", dm: "", min: Math.max(10, HOME_MIN_MILES), all: false };   // 10 miles to start: a ZIP code is only its center, so smaller gaps say little
   const miles = d => d < 1 ? "under 1 mi" : "about " + Math.round(d) + " mi";
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
   const dmName = num => ((LM.stores || {})[num] || {}).dmName || "No District Manager";
