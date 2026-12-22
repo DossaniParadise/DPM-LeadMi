@@ -672,7 +672,7 @@
       if (f.closed) A.push({ c: "ok", i, hol: 1, t: `<b>${dlab(f.iso)}: likely closed</b> (${esc(f.method)}).` });
       else if (f.holiday) A.push({ c: "up", i, hol: 1, t: `<b>${dlab(f.iso)} is ${esc(f.holiday)}.</b> Forecast ${usd(f.total)}, based on the same holiday last year.` });
       else if (f.A && f.typical && f.total / f.typical - 1 >= 0.12) A.push({ c: "up", i, t: `<b>${dlab(f.iso)} looks busy:</b> ${usd(f.total)} forecast, ${pctS(f.total / f.typical - 1)} vs a normal ${DOWS[dowOf(f.iso)]}. Consider an extra person at the peak.` });
-      else if (f.A && f.typical && f.total / f.typical - 1 <= -0.15) A.push({ c: "ok", i, t: `<b>${dlab(f.iso)} looks slow:</b> ${usd(f.total)} forecast, ${pctS(f.total / f.typical - 1)} vs a normal ${DOWS[dowOf(f.iso)]}.` });
+      else if (f.A && f.typical && f.total / f.typical - 1 <= -0.15) A.push({ c: "bad", slow: 1, i, t: `<b>${dlab(f.iso)} looks slow:</b> ${usd(f.total)} forecast, ${pctS(f.total / f.typical - 1)} vs a normal ${DOWS[dowOf(f.iso)]}.` });
     });
     p.spikes.slice(0, 3).forEach(s => A.push({ c: "up", t: `<b class="tmtip" tabindex="0" data-tip="If this was a promo or event, tell your District Manager.\nThen the forecast can plan for the next one.">Sales spike ${dlab(s.iso)}:</b> ${usd(s.actual)}, ${pctS(s.up)} over what was expected.` }));
     if (p.lab) {
@@ -806,6 +806,7 @@
       Q.setRatio ? `${Q.ratio} managers per open hour is set in Tune.` : Q.ratioFromPunches ? "" : "1.5 managers per open hour is a guess until punches load."].filter(Boolean).join("\n");
   }
   const attr = t => esc(t).replace(/"/g, "&quot;");
+  const toLookAt = a => a.c !== "ok" && !a.hol && !a.slow;   // what the "heads up" counts count: a holiday or a slow day is news, not a problem to fix
   // vs BK Ideal and vs last year are colored by LMTone (org.js), the same everywhere
   const idealPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ideal(v)}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
   const lyPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ly(v)}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
@@ -847,7 +848,7 @@
     const short = items.length;
     const head = short ? items.map(x => x.t).join(" · ") : "Fully staffed for this week";
     const sub = ok.length ? `${ok.join(" and ").replace(/^./, c => c.toUpperCase())} ${ok.length > 1 ? "are" : "is"} covered.` : "";
-    return { cls: short ? "warn" : "ok", head, sub, short };
+    return { cls: short ? "bad" : "ok", head, sub, short };
   }
   // plain verdict on a week of the BK Labor Variance report
   function idealVerdict(w) {
@@ -891,7 +892,7 @@
       ${W.some(x => x.ideal) ? `<tr><th class="tmtip" tabindex="0" data-tip="BK's Ideal labor hours for that day's sales.\nLeadMi counts only people on the floor during open hours, so it runs lower.">BK Ideal hrs</th>${W.map(x => cell(x, x.ideal ? nf0.format(x.ideal) : "–")).join("")}<td><b>${nf0.format(W.reduce((a, x) => a + (x.ideal || 0), 0))}</b></td></tr>` : ""}</table></div>`;
     if (N) {
       const V = verdict(N), hv = N.have, Q = N.sp, M = peopleBy(N), ws = attr(tipFor(N, peopleBy(N, "sales"))), wq = Q ? attr(tipFor(N, peopleBy(N, "hours"))) : "", wm = attr(tipFor(N, M));
-      const row = (lab, need, q, use, have) => `<tr><td>${lab}</td><td><span class="tmtip" tabindex="0" data-tip="${ws}">${need}</span></td><td>${q == null ? "–" : `<span class="tmtip" tabindex="0" data-tip="${wq}">${q}</span>`}</td><td><b class="tmtip" tabindex="0" data-tip="${wm}">${use}</b></td><td>${have == null ? "–" : have}</td><td>${have == null ? "" : have >= use ? '<span class="pill ok">OK</span>' : `<span class="pill warn">short ${use - have}</span>`}</td></tr>`;
+      const row = (lab, need, q, use, have) => `<tr><td>${lab}</td><td><span class="tmtip" tabindex="0" data-tip="${ws}">${need}</span></td><td>${q == null ? "–" : `<span class="tmtip" tabindex="0" data-tip="${wq}">${q}</span>`}</td><td><b class="tmtip" tabindex="0" data-tip="${wm}">${use}</b></td><td>${have == null ? "–" : have}</td><td>${have == null ? "" : have >= use ? '<span class="pill ok">OK</span>' : `<span class="pill bad">short ${use - have}</span>`}</td></tr>`;
       h += `<div class="hverdict ${V.cls}"><div class="hvh"${V.sub ? ` data-tip="${attr(V.sub)}"` : ""}>${esc(V.head)}</div></div>
         <table class="hhtab hwk hneed"><tr><th>People</th><th>By weekly sales</th><th>By hours</th><th class="hlead tmtip" tabindex="0" data-tip="${attr(`The number LeadMi uses: ${mixLabel(M.mix)}.\nAdmins set the blend in Tune.`)}">LeadMi asks for</th><th>On roster</th><th></th></tr>
         ${row("Shift managers", N.shift, Q && Q.shift, M.shift, hv && hv.shift)}${row("Crew", N.crew, Q && Q.crew, M.crew, hv && hv.crew)}${row("<b>Total</b>", N.crew + N.shift, Q && Q.crew + Q.shift, M.crew + M.shift, hv && hv.crew + hv.shift)}</table>`;
@@ -1425,7 +1426,7 @@
     ${(() => {
       const one = (r, g) => {
       if (r.none || r.err) return `<tr${g}><td>${esc(storeName(r.num))}</td><td colspan="8" class="hmuted">${r.err ? "Couldn't load: " + esc(r.err) : "No sales history loaded"}</td></tr>`;
-      const d = r.days[0], hrsT = r.staff.hours || 0, L = r.lab, n = alertsFor(r).filter(a => a.c !== "ok" && !a.hol).length;
+      const d = r.days[0], hrsT = r.staff.hours || 0, L = r.lab, n = alertsFor(r).filter(toLookAt).length;
       return `<tr class="row" data-store="${esc(r.num)}"${g}><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? lyPct(r.weekCmp / r.weekLY - 1) : `<span class="hmuted">new</span>`}</td><td>${lvRows.length ? (r.lv && r.lv.last ? idealPct(r.lv.last.pct) : `<span class="hmuted">–</span>`) : (L ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`)}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
           };
       // With more than one District Manager, each one's stores fold under a summary row; click it to open them in place.
@@ -1434,7 +1435,7 @@
       if (groups.length < 2) return rows.map(r => one(r, "")).join("");
       return groups.map(dm => {
         const list = rows.filter(r => dmOf(r) === dm), okL = list.filter(r => !r.none && !r.err), open = ui.open.has(dm), S = f => okL.reduce((a, r) => a + (f(r) || 0), 0);
-        const ly = S(r => r.weekLY), cmp = S(r => r.weekCmp), heads = S(r => alertsFor(r).filter(a => a.c !== "ok" && !a.hol).length);
+        const ly = S(r => r.weekLY), cmp = S(r => r.weekCmp), heads = S(r => alertsFor(r).filter(toLookAt).length);
         return `<tr class="hgrp" data-grp="${esc(dm)}" tabindex="0" role="button" aria-expanded="${open}"><td><span class="car">${open ? "▾" : "▸"}</span>${esc(dm)} <span class="hmuted">${list.length} store${list.length === 1 ? "" : "s"}</span></td><td>${usd(S(r => r.days[0].closed ? 0 : r.days[0].total))}</td><td></td><td>${nf0.format(S(r => r.staff.reduce((a, v) => a + v, 0)))}</td><td></td><td>${usd(S(r => r.weekVal))}</td><td>${ly ? lyPct(cmp / ly - 1) : ""}</td><td></td><td>${heads ? `<span class="pill warn">${heads}</span>` : ""}</td></tr>`
           + list.map(r => one(r, ` data-g="${esc(dm)}"${open ? "" : " hidden"}`)).join("");
       }).join("");
@@ -1509,7 +1510,7 @@
       const p = pics[n.num];
       const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div>`;
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
-      const N = weekNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(a => a.c !== "ok" && !a.hol).length;
+      const N = weekNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(toLookAt).length;
       return head + LMOrg.actions([
         V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed for this week's sales, against who's on the roster.\nHire to close the gap." } : null,
         IV ? { text: esc(IV.head), tone: IV.cls, tip: IV.sub } : null,
