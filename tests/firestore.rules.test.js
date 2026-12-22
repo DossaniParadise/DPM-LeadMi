@@ -238,3 +238,35 @@ test("Paycom codes can come off a record but never go on", async () => {
   const db = admin(), b = writeBatch(db); b.set(doc(db, "employees", "p_2"), { storeNum: "101", name: "x" }); b.delete(doc(db, "employees", "ee_A8G3"));
   await assertSucceeds(b.commit());
 });
+
+test("SPMH tuning: all-stores admins tune everything, scoped admins and ticked Directors only their own stores", async () => {
+  const guide = db => doc(db, "config", "labor_guide"), tuners = db => doc(db, "config", "tuners");
+  const one = (n, v) => ({ stores: { [n]: { spmh: v, by: "x" } } });
+  await env.withSecurityRulesDisabled(x => setDoc(guide(x.firestore()), { spmh: 55, stores: { "101": { spmh: 50 }, "103": { spmh: 52 } } }));
+  const DOt = as("director", ["", "101", "102"], { lmEmail: "paul@x.com" }), otherDO = as("director", ["", "103"], { lmEmail: "other@x.com" });
+  const bkAdmin = as("admin", ["", "101", "102"], { lmEmail: "bk@x.com" });
+  // a Director can't tune until an all-stores admin ticks them, and only an all-stores admin can tick
+  await assertFails(setDoc(guide(DOt), one("101", 60), { merge: true }));
+  for (const db of [DOt, bkAdmin, support(), dm()]) await assertFails(setDoc(tuners(db), { on: { "paul@x.com": true } }, { merge: true }));
+  await assertSucceeds(setDoc(tuners(admin()), { on: { "paul@x.com": true } }, { merge: true }));
+  // ticked Director and scoped admin: their own stores, nothing else, nothing at the top
+  for (const db of [DOt, bkAdmin]) {
+    await assertSucceeds(setDoc(guide(db), one("101", 60), { merge: true }));
+    await assertSucceeds(setDoc(guide(db), { stores: { "101": { spmh: 61 }, "102": { spmh: 61 } } }, { merge: true }));
+    await assertFails(setDoc(guide(db), one("103", 60), { merge: true }));
+    await assertFails(setDoc(guide(db), { spmh: 40 }, { merge: true }));
+    await assertFails(setDoc(guide(db), Object.assign({ spmh: 40 }, one("101", 60)), { merge: true }));
+    await assertFails(updateDoc(guide(db), { stores: { "101": { spmh: 1 } } }));   // replacing the whole map drops store 103
+    await assertFails(deleteDoc(guide(db)));
+  }
+  // an unticked Director, a DM, a GM and support can't tune at all
+  for (const db of [otherDO, dm(), gm(), support()]) await assertFails(setDoc(guide(db), one("101", 70), { merge: true }));
+  // all-stores admin: any store, the default at the top, and the latest save wins
+  await assertSucceeds(setDoc(guide(admin()), Object.assign({ spmh: 54 }, one("103", 49)), { merge: true }));
+  await assertSucceeds(setDoc(guide(admin()), one("101", 48), { merge: true }));
+  const d = (await assertSucceeds(getDoc(guide(gm())))).data();
+  if (d.stores["101"].spmh !== 48 || d.stores["102"].spmh !== 61 || d.stores["103"].spmh !== 49 || d.spmh !== 54) throw new Error(JSON.stringify(d));
+  // unticking ends it at once
+  await assertSucceeds(setDoc(tuners(admin()), { on: { "paul@x.com": false } }, { merge: true }));
+  await assertFails(setDoc(guide(DOt), one("101", 60), { merge: true }));
+});

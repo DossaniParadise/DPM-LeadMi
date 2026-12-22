@@ -77,7 +77,18 @@ service cloud.firestore {
     match /config/sync            { allow read: if signedIn(); allow create, update: if editor(); }
     // Who is an admin: { on: { email: true | false } }. Nobody can switch themselves off, and it can't be deleted.
     match /config/admins          { allow read: if signedIn(); allow create, update: if admin() && request.resource.data.on is map && request.resource.data.on.get(claims().lmEmail, true) == true; }
-    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin() && doc != 'admins'; }
+    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin() && !(doc in ['admins', 'labor_guide', 'tuners']); }
+    // Sales-per-man-hour tuning. labor_guide holds the company default at the top and each store's own tune under
+    // stores.{store number}; the latest save for a store wins. An all-stores admin may write all of it. An admin limited
+    // to some stores (their token carries lmStores), or a Director ticked in config/tuners, may change only their own
+    // stores' entries and nothing at the top. Only an all-stores admin changes who is ticked.
+    function allTune()   { return admin() && !('lmStores' in claims()); }   // the same as allAdmin() once admin scopes ship
+    function tuner()     { return signedIn() && claims().lmRole == 'director' && exists(/databases/$(database)/documents/config/tuners) && get(/databases/$(database)/documents/config/tuners).data.on.get(claims().lmEmail, false) == true; }
+    function ownTunes()  { return (admin() || tuner()) && 'lmStores' in claims() && resource != null
+                                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stores'])
+                                  && request.resource.data.stores.diff(resource.data.get('stores', {})).affectedKeys().hasOnly(claims().lmStores); }
+    match /config/labor_guide     { allow read: if signedIn(); allow create, delete: if allTune(); allow update: if allTune() || ownTunes(); }
+    match /config/tuners          { allow read: if signedIn(); allow write: if allTune() && request.resource.data.on is map; }
 
     // Labor, one store per document. Only admins import. Nothing here may hold what a person earns: a store's GM, DM and
     // DO can read all of it. v is LeadMi's COPY_V; older versions wrote copies with pay in them, so those are refused.
