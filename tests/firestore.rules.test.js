@@ -270,3 +270,14 @@ test("SPMH tuning: all-stores admins tune everything, scoped admins and ticked D
   await assertSucceeds(setDoc(tuners(admin()), { on: { "paul@x.com": false } }, { merge: true }));
   await assertFails(setDoc(guide(DOt), one("101", 60), { merge: true }));
 });
+
+test("Company crew average: everyone reads it, only an all-stores admin writes it", async () => {
+  const ca = db => doc(db, "config", "crew_avg"), v = { co: { team: { sum: 10, n: 5 } }, newShare: 0.1, n: 5 };
+  const bkAdmin = as("admin", ["", "101", "102"], { lmEmail: "bk@x.com" });
+  for (const db of [bkAdmin, DO(), dm(), gm(), support()]) await assertFails(setDoc(ca(db), v));
+  await assertFails(setDoc(ca(nobody()), v));
+  await assertSucceeds(setDoc(ca(admin()), v));
+  await assertFails(setDoc(ca(admin()), { n: 5 }));
+  for (const db of [gm(), DO(), bkAdmin]) await assertSucceeds(getDoc(ca(db)));
+  await assertFails(getDoc(ca(nobody())));
+});

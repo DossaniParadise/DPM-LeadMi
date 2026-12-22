@@ -349,8 +349,32 @@
       });
     });
     Object.values(by).forEach(s => { const b = blendExp(s.g, W); s.avg = s.n ? b.avg : null; s.gone = b.gone; s.newShare = s.n ? s.fresh / s.n : null; });
-    const cb = blendExp(co, W);
-    return (expC = { P, key, W, by, co, avg: n ? cb.avg : null, newShare: n ? fresh / n : null, n });
+    // The company average must be the same whoever looks, or a Director tuning their stores would see other numbers
+    // than an admin. Only a browser that loaded every store knows it: it saves the group averages (no names, no dates)
+    // to config/crew_avg, and everyone limited to some stores compares against that saved average.
+    let C = { co, newShare: n ? fresh / n : null, n };
+    if (fullView()) saveCrewCo(C); else if (CREW_CO && CREW_CO.co) C = { co: CREW_CO.co, newShare: CREW_CO.newShare, n: CREW_CO.n, saved: CREW_CO.at || true };
+    const cb = blendExp(C.co, W);
+    return (expC = { P, key, W, by, co: C.co, avg: C.n ? cb.avg : null, newShare: C.newShare, n: C.n, coSaved: C.saved || null, coMissing: !fullView() && !C.saved });
+  }
+  let CREW_CO = null, crewSig = null;
+  const fullView = () => typeof root.LeadMiReadScope === "function" && root.LeadMiReadScope() === null;
+  function loadCrewCo() {
+    if (CREW_CO || fullView()) return Promise.resolve();
+    return FS.getDoc(FS.doc(FS.db, "config", "crew_avg")).then(d => { CREW_CO = d.exists() ? d.data() : {}; expC = null; }).catch(() => { CREW_CO = {}; });
+  }
+  function saveCrewCo(C) {   // only an all-stores admin's browser, and only when the numbers changed
+    const S = typeof SESSION !== "undefined" ? SESSION : null;
+    if (!S || S.role !== "admin" || S._sim || !C.n || (typeof adminStores === "function" && adminStores())) return;
+    const round = x => Math.round(x * 1000) / 1000, co = {};
+    EXP_GROUPS.forEach(k => { const g = C.co[k]; if (g && g.n) co[k] = { sum: round(g.sum), n: g.n }; });
+    const doc = { co, newShare: round(C.newShare || 0), n: C.n }, sig = JSON.stringify(doc);
+    if (sig === crewSig) return; crewSig = sig;
+    FS.getDoc(FS.doc(FS.db, "config", "crew_avg")).then(d => {
+      const o = d.exists() ? d.data() : null;
+      if (o && JSON.stringify({ co: o.co, newShare: o.newShare, n: o.n }) === sig) return;
+      return FS.setDoc(FS.doc(FS.db, "config", "crew_avg"), Object.assign(doc, { at: Date.now() }));
+    }).catch(e => console.warn("crew average", e));
   }
   const expShare = (W, k) => { W = expWeights(W); const t = EXP_GROUPS.reduce((a, x) => a + W[x], 0); return t ? 100 * W[k] / t : 0; };
   function expBreakdown(s) {   // "GM 4.2 yrs · AGM 2.1 yrs · Shift 1.5 yrs (6) · Team 9 mo (18)"
@@ -882,9 +906,9 @@
     out.info = `<div class="tmwho">${e0 && e0.at ? `Last tuned by <b>${esc(e0.byName || e0.by || "someone")}</b>, ${esc(new Date(e0.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}` : "Never tuned: follows the company default"}${canTune(num) ? "" : ` · <span class="tmout">not one of your stores, so your changes don't apply here</span>`}</div>
       <div class="tmtarget">Target here: <b>${usd(sp)}</b>${own ? ` <span class="hmuted">(${usd(G.spmh)} ${own > 0 ? "+" : "−"} ${usd(Math.abs(own))} for this store)</span>` : ""}</div>
       <div class="tmopen"><b>Open ${nf0.format(R.week.open)} hrs this week</b> <span class="hmuted">${esc(hoursText(num, PS.week.from))}</span></div>
-      <div class="tmopen">${(() => { const E = crewExp(G.expW), s = E && E.by[num]; if (!E) return `<span class="hmuted">Crew experience: load the HR report to see it</span>`;
+      <div class="tmopen">${(() => { const E = crewExp(G.expW), s = E && E.by[num]; if (!E) return `<span class="hmuted">Crew experience: ${typeof isAdmin === "function" && isAdmin() ? "load the HR report to see it" : "no start dates loaded yet"}</span>`;
         if (!s || !s.n) return `<span class="hmuted">Crew experience: no start dates for this store's crew</span>`;
-        const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)}, leadership-weighted</b> <span class="hmuted">(company ${expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""})</span>
+        const d = E.avg - s.avg; return `<b>Crew ${expLabel(s.avg)}, leadership-weighted</b> <span class="hmuted">(company ${E.coMissing ? "average not saved yet, so this compares your stores only" : expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""})</span>
           <br><span class="hmuted">${esc(expBreakdown(s))}${s.gone.length ? ` · ${s.gone.map(k => (k === "gm" || k === "agm") && !s.seats[k] ? `no ${EXP_LAB[k]} on file` : `no ${EXP_LAB[k]} start date`).join(", ")}, share spread to the rest` : ""}${s.missing ? ` · ${s.missing} without a start date left out` : ""}</span>
           <br><b>${s.fresh} new in the last 90 days</b> <span class="hmuted">(${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})</span>`; })()}</div>`;
     // people: the number they judge by. An average week's need (12-week average) next to who the store has now
@@ -1115,6 +1139,7 @@
   }
   async function openTuner(first) {
     if (!TUNERS) await loadTuners();
+    await loadCrewCo();
     if (!tunePurview() || tunePurview().length) {} else return toast("Tuning is for admins and the Directors they choose.");
     const all = visibleStores().map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1])).map(x => x[0]);
     const mine = tuneTargets();
@@ -1221,6 +1246,7 @@
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();
     if (typeof SESSION !== "undefined" && SESSION && SESSION.role === "director" && !TUNERS) await loadTuners();   // may this Director tune?
+    await loadCrewCo();   // the company crew average, for anyone who sees only some stores
     if (seq !== renderSeq) return;
     const nums = visibleStores();
     if (!INDEX || !nums.length) { el.innerHTML = `<div class="home"><div class="hcard"><h3>No sales history yet</h3><div class="hnote">${typeof isAdmin === "function" && isAdmin() ? "Load hourly sales in Settings → Sales history and forecasts will show up here." : "Forecasts show up here once an admin loads sales history."}</div></div></div>`; return; }
