@@ -132,6 +132,22 @@ test("high potential: GMs, DMs and Directors flag people below them at their own
   await assertFails(setDoc(doc(dmNE(), "bench", "d101"), { code: "R" }, { merge: true }));                           // still not an editor
 });
 
+test("not right now: GMs, DMs and Directors switch a could-move-up flag at their own stores, and change nothing else", async () => {
+  const mu = (email, no, o) => Object.assign({ moveUpNo: no, moveUpBy: email, moveUpName: "Someone", moveUpAt: Date.now(), updatedAt: Date.now() }, o);
+  const dmNE = () => as("coach", ["", "101", "102"], { lmEmail: "dm2@x.com" });
+  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", true), { merge: true }));
+  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", false), { merge: true }));
+  await assertSucceeds(setDoc(doc(gm(), "bench", "mu1"), mu("manager@x.com", true, { fmStore: "101", name: "Crew One", role: "Crew" })));
+  await assertSucceeds(setDoc(doc(dmNE(), "bench", "d101"), mu("dm2@x.com", true), { merge: true }));
+  await assertSucceeds(setDoc(doc(DO(), "bench", "d103"), mu("director@x.com", true), { merge: true }));
+  await assertFails(setDoc(doc(gm(), "bench", "d102"), mu("manager@x.com", true), { merge: true }));                 // not another store
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("someone@else.com", true), { merge: true }));              // signed by themselves
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", true, { code: "R" }), { merge: true }));  // nothing but the switch
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", "yes"), { merge: true }));
+  await assertFails(setDoc(doc(gm(), "bench", "mu2"), mu("manager@x.com", true, { fmStore: "101", slot: "gm" })));
+  await assertFails(setDoc(doc(as("viewer"), "bench", "d101"), mu("viewer@x.com", true), { merge: true }));
+});
+
 test("only admins import or change settings, so nobody can make themselves an editor", async () => {
   for (const db of [gm(), dm(), support()]) {
     for (const [col, id] of [["config", "app"], ["config", "auth"], ["config", "sales_index"], ["config", "labor_guide"], ["labor_days", "d101"], ["labor_people", "d101"], ["labor_payroll", "p"], ["labor_pay_store", "d101"], ["labor_hr", "roster"], ["labor_hr_store", "d101"], ["labor_cost_store", "d101"], ["labor_imports", "1"], ["sales_hourly", "101_2026-12"], ["sales_imports", "1"], ["login_codes", "x"]])

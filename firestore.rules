@@ -81,11 +81,19 @@ service cloud.firestore {
         && (claims().lmRole != 'manager' || (d.hipoLvl != 'gm' && (resource == null || resource.data.get('hipoLvl', '') != 'gm')));
     }
     function hipoKeys() { return ['hipo', 'hipoBy', 'hipoName', 'hipoAt', 'hipoLvl', 'updatedAt']; }
+    // "Could move up" switched to "Not right now" (and back): the same people, at their own stores, and nothing else.
+    function moveUpFlag() {
+      let d = request.resource.data;
+      return signedIn() && claims().lmRole in ['manager', 'coach', 'director'] && d.moveUpNo is bool && d.moveUpBy == claims().lmEmail && d.moveUpAt is number;
+    }
+    function moveUpKeys() { return ['moveUpNo', 'moveUpBy', 'moveUpName', 'moveUpAt', 'updatedAt']; }
     match /bench/{id} {
       allow read:   if (everyStore() || myStore(resource.data.fmStore));
-      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && (editor() || (hipoFlag() && request.resource.data.keys().hasOnly(hipoKeys().concat(['fmStore', 'name', 'role']))));
+      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && (editor() || (hipoFlag() && request.resource.data.keys().hasOnly(hipoKeys().concat(['fmStore', 'name', 'role'])))
+                    || (moveUpFlag() && request.resource.data.keys().hasOnly(moveUpKeys().concat(['fmStore', 'name', 'role']))));
       allow update: if (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore)))
-                    && (editor() || (hipoFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(hipoKeys())));
+                    && (editor() || (hipoFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(hipoKeys()))
+                        || (moveUpFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(moveUpKeys())));
       allow delete: if (everyStore() || myStore(resource.data.fmStore)) && editor();
     }
 

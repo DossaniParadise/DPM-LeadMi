@@ -430,7 +430,7 @@
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
   .stf .stf-gap{font-weight:800;white-space:nowrap}
-  .stf .stf-tp{cursor:help} .stf .foot span.stf-tp,.stf .sub span.stf-tp{text-decoration:underline dotted;text-underline-offset:3px}
+  .stf .stf-tp{cursor:help} .stf .stf-gap.up{color:var(--ok,#15803d)} .stf .stf-mu[data-mu]{cursor:pointer} .stf .foot span.stf-tp,.stf .sub span.stf-tp{text-decoration:underline dotted;text-underline-offset:3px}
   .stf .stf-gap.need{color:var(--bad,#b91c1c)}
   .stf .stf-gap.ok{color:var(--ok,#15803d)}
   .stf .stf-gap.over{color:var(--muted)}
@@ -548,7 +548,9 @@
   function storeGap(s) {
     const short = Math.max(0, -s.varShift) + Math.max(0, -s.varTeam), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
-    return short ? `<span class="stf-gap need"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over"${t}>${extra} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`;
+    const up = s.varShift < 0 ? promoOf(s).length : 0;
+    return (short ? `<span class="stf-gap need"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over"${t}>${extra} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`)
+      + (up ? ` <span class="stf-gap up"${t}>⬆ ${up} could move up</span>` : "");
   }
   function gapCell(n, tipText) {
     const t = tipText ? ` tabindex="0" data-tip="${esc(tipText)}"` : "";
@@ -561,22 +563,28 @@
       const n = Math.abs(v), w = n === 1 ? one : many;
       return (v < 0 ? `You should have ${n} more ${w}.` : v > 0 ? `You have ${n} extra ${w}.` : `You have the right number of ${many}.`) + ` (Have ${have}, goal ${goal})`;
     };
-    const P = promoOf(s), C = promoCut(s.num);
+    const U = s.varShift < 0 ? promoOf(s) : [];
     return [
       !s.gm.length ? "You need a GM. (Have 0, goal 1)" : "",
       !s.agm.length ? "You need an AGM. (Have 0, goal 1)" : "",
       line(s.varShift, "shift manager", "shift managers", s.shift.length, s.target),
+      U.length ? moveUpWords(U) : "",
       line(s.varTeam, "team member", "team members", s.tm.length, s.T.team),
-      P.length ? `You have ${P.length} team member${P.length === 1 ? "" : "s"} who may be up for promotion. (With the company over ${fmtMo(C.m)})` : "",
     ].filter(Boolean).join("\n");
   }
-  /* ---------- who may be up for promotion ----------
-     A team member is flagged when their time with the company is past the 75th percentile for team members in the
+  // "Maria (1.6 years) and James (1.4 years) have been here long enough to be considered."
+  function moveUpWords(U) {
+    const nm = p => `${p.name} (${fmtMo(tenureMo(p))})`, L = U.slice(0, 4).map(nm), more = U.length - L.length;
+    const list = more ? L.join(", ") + ` and ${more} more` : L.length > 1 ? L.slice(0, -1).join(", ") + " and " + L[L.length - 1] : L[0];
+    return `${list} ${U.length === 1 ? "has" : "have"} been here long enough to be considered.`;
+  }
+  /* ---------- who could move up ----------
+     A team member is flagged when their time with the company is past the 90th percentile for team members in the
      same business (Burger King, c-stores, ...), counted from the HR report's seniority date (or a hire date typed on
      the bench). LeadMi has no "started this position" date, so time with the company stands in for time in the job.
      An all-stores admin works the cutoff out from every store and saves it (config/promo_cutoff, numbers only), so
      GMs, DMs and Directors, who only see their own stores, use the same cutoff. */
-  const PROMO = { live: null, saved: null, asked: false, wrote: "" };
+  const PROMO = { live: null, saved: null, asked: false, wrote: "" }, PROMO_PCT = 90;   // a saved cutoff from another percentile is ignored until an all-stores admin replaces it
   const fmtMo = m => m >= 12 ? (m / 12).toFixed(1).replace(/\.0$/, "") + " years" : Math.round(m) + " months";
   const brandOf = num => { const n = (G.storeIndex() || {})[num]; const b = String((n && n.brand) || "bk").toLowerCase(); return /^(bk|burger)/.test(b) ? "bk" : /c-?store|car ?wash|^c$/.test(b) ? "cstore" : b; };
   function tenureMo(p) {
@@ -587,7 +595,7 @@
     const by = {};
     M.stores.forEach(st => st.tm.forEach(p => { const m = tenureMo(p); if (m != null) (by[brandOf(st.num)] = by[brandOf(st.num)] || []).push(m); }));
     const out = {};
-    Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = 0.75 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
+    Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = PROMO_PCT / 100 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
     return out;
   }
   function promoPrep(M) {
@@ -595,17 +603,20 @@
     if (all && M.stores.length) {
       PROMO.live = promoLive(M);
       const key = JSON.stringify(PROMO.live), FS = global.FS;
-      if (key !== "{}" && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
+      if (key !== "{}" && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
     } else PROMO.live = null;
     if (!PROMO.asked && global.FS && !BENCH.local) {
       PROMO.asked = true;
-      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists()) { PROMO.saved = d.data().brands || {}; rerenderLast(); } }).catch(() => {});
+      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = d.data().brands || {}; rerenderLast(); } }).catch(() => {});
     }
   }
   function promoCut(num) { const b = brandOf(num); return ((PROMO.live || PROMO.saved || {})[b]) || null; }
-  function promoOf(s) {
+  // Who could move up: high potential first, then the longest with the company. "Not right now" leaves them out (all: keep them).
+  function promoOf(s, all) {
     const C = promoCut(s.num); if (!C) return [];
-    return s.tm.filter(p => { const m = tenureMo(p); return m != null && m > C.m; });
+    const hp = new Set(s.hipo || []);
+    return s.tm.filter(p => { const m = tenureMo(p); return m != null && m > C.m && (all || !p.doc.moveUpNo); })
+      .sort((a, b) => hp.has(b) - hp.has(a) || tenureMo(b) - tenureMo(a));
   }
   function liveReady(fnum) {
     return Object.entries(BENCH.docs).filter(([id, d]) => d && d.fmStore === fnum && !id.startsWith("promo_") && !id.startsWith("target_") && /^(R|R1)$/.test(d.code || ""))
@@ -863,7 +874,7 @@
     const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
     const seat = (k, t) => LMOrg.tipLines(n, g => { const o = sum(g, s => k(s) ? 0 : 1); return o ? { v: o, t: atDm ? "" : `${pl(o, "store")}` } : null; },
       `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
-    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") } : null; };
+    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, s => s.varShift < 0 ? promoOf(s).length : 0); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} could move up)` : "") } : null; };
     const T = {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
       agm: a.agmOpen ? seat(s => s.agm.length, "AGM") : "",
@@ -1051,8 +1062,8 @@
       s.varShift < 0 ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.shift.length}, goal ${s.target})` } : null,
       s.varTeam < 0 ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.tm.length}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
-      ready ? { text: `${ready} ready to promote`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their promotion." } : null,
-      (P => P.length ? { text: `⬆ ${P.length} may be up for promotion`, tone: "info", tip: `You have ${P.length} team member${P.length === 1 ? "" : "s"} who may be up for promotion:\n${P.map(p => "• " + p.name + " (" + fmtMo(tenureMo(p)) + ")").join("\n")}\nThey've been with the company longer than ${fmtMo(promoCut(s.num).m)}, which is longer than 3 out of 4 team members in this business.\nLook for ⬆ on their tiles.` } : null)(promoOf(s)),
+      ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
+      (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} could move up`, tone: "info", tip: `${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})\nLook for ⬆ on their tiles.` } : null)(promoOf(s)),
     ];
     if (global.LMOrg) return LMOrg.actions(items, "✓ Fully staffed");
     return "";
@@ -1066,10 +1077,12 @@
       const hr = !p.doc.hired && hrRec(p), h = p.doc.hired || (hr && hr.n) || p.firstSeen || "", mo = monthsSince(h);
       return mo == null ? "" : (mo < 1 ? "new" : (p.doc.hired || hr ? "" : "about ") + (mo >= 12 ? (mo / 12).toFixed(1) + " years" : mo.toFixed(0) + (Math.round(mo) === 1 ? " month" : " months")));
     };
-    const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s)), cut = promoCut(s.num);
+    const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s, true)), canMu = !G.session() || !G.session()._sim ? canFlag("tm") : false;
     const tile = (p, sec) => {
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
-      const tags = [promoSet.has(p) && !copy ? `<span class="pill ok" tabindex="0" data-tip="This employee has been with us longer than 75% of team members.">⬆ promote?</span>` : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+      const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
+        ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked not right now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">Not right now</span>`
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of team members.${canMu ? "\nNot a fit right now? Click to switch to Not right now." : ""}`)}">⬆ Could move up</span>`) : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
@@ -1120,7 +1133,7 @@
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")} · ${tip(edit ? "Drag a tile into the box it belongs in. Drop it between two tiles to set the order.\nOn a phone, press and hold first.\nDrag into High Potential to flag someone. Drag the yellow copy out to unflag them.\nTap a tile to edit its code, hire date, mentor and comments.\nChanges save right away." : canFlag("tm") ? "Tap a tile for details, or to mark someone ★ high potential.\nUnlock editing to move people and set codes, comments and mentors." : "Tap a tile for details.\nUnlock editing to move people and set codes, comments and mentors.", "How to use")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
-        ${viewer() === "gm" && M.stores.length === 1 ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
+        ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
         ${sheetActions(s)}</div>
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
@@ -1168,6 +1181,14 @@
     if (!board) return;
     const edit = G.canEdit();
     const openPick = eid => { state.bpick = state.bpick === eid ? "" : eid; rerenderLast(); };
+    // "Could move up" <-> "Not right now": a catch-all, no reason asked. GMs and up at their own stores, like the star.
+    board.querySelectorAll("[data-mu]").forEach(b => {
+      const flip = e => { e.preventDefault(); e.stopPropagation(); const eid = b.dataset.mu, had = BENCH.docs[eid] || null, S = G.session() || {}; let C = null; try { C = typeof CLAIMS !== "undefined" ? CLAIMS : null; } catch (x) {}
+        const tl = b.closest(".stf-tile");
+        saveDoc(eid, Object.assign(had ? {} : { fmStore: sel.num, name: tl.dataset.name, role: tl.dataset.role }, { moveUpNo: !(had && had.moveUpNo), moveUpBy: (C && C.lmEmail) || S.email || G.editor(), moveUpName: G.editor(), moveUpAt: Date.now() })).then(rerenderLast); };
+      b.addEventListener("click", flip);
+      b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") flip(e); });
+    });
     board.querySelectorAll(".stf-tile").forEach(t => {
       t.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPick(t.dataset.eid); return; }
@@ -1175,7 +1196,7 @@
       });
       t.addEventListener("contextmenu", e => { if (e.pointerType !== "mouse") e.preventDefault(); });
       t.addEventListener("pointerdown", e => {
-        if (e.button > 0) return;
+        if (e.button > 0 || e.target.closest("[data-mu]")) return;
         const id = e.pointerId, touch = e.pointerType !== "mouse", x0 = e.clientX, y0 = e.clientY, r = t.getBoundingClientRect();
         let armed = edit && !touch, started = false, lift = null, drop = null, ph = null, raf = 0, lastY = y0, hold = 0;
         if (edit && touch) hold = setTimeout(() => { armed = true; t.classList.add("held"); if (navigator.vibrate) navigator.vibrate(12); }, 300);
@@ -1499,7 +1520,7 @@
             r.gapHours ? { text: `${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"} with no manager`, tip: "Hours with crew on the clock and no manager, in these dates.\nSchedule a manager into them (see the grid)." } : null,
             r.short.gm ? { text: "⚠ Hire a GM" } : null, r.short.agm ? { text: "⚠ Hire an AGM" } : null,
             r.shift.length < r.targets.shift ? { text: `Hire ${r.targets.shift - r.shift.length} shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}`, tip: `You should have ${r.targets.shift - r.shift.length} more shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}. (Have ${r.shift.length}, goal ${r.targets.shift})` } : null,
-            r.ready.length ? { text: `${r.ready.length} ready to promote`, tone: "ok" } : null,
+            r.ready.length ? { text: `${r.ready.length} ready to move up`, tone: "ok" } : null,
           ], r.hasPunches ? "✓ Always a manager" : "No punches in these dates") : ""}</div>
         ${mgrLine(r.gm, "General Manager", r.targets.gm)}${mgrLine(r.agm, "Assistant GM", r.targets.agm)}
         <div class="stf-sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev || r.joined.length || r.left.length ? `<div class="stf-note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">Joined:</b> ${esc(r.joined.map(e => e.name + " (" + e.why + ")").join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">Left:</b> ${esc(r.left.map(e => e.name + " (" + e.why + ")").join(", "))}` : ""}${!r.joined.length && !r.left.length ? "No manager changes this period." : ""}</div>` : ""}</div>

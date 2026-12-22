@@ -133,19 +133,26 @@
        panel(n)  -> the opened store (HTML); its action items go first
        leafClass -> extra class on every card
        below     -> HTML under the cards when no store is open (a table, a list)  */
+  // "Up one level": store > its District Manager > its Director > the whole company, never above your own level.
+  function upBtn(A) {
+    const p = A.place; if (RANK[p.level] <= RANK[p.floor]) return "";
+    const to = p.level === "store" ? { do: p.do, dm: p.dm, store: "" } : p.level === "dm" ? { do: p.do, dm: "", store: "" } : { do: "", dm: "", store: "" };
+    const name = p.level === "store" ? p.dm : p.level === "dm" ? p.do : "All Directors";
+    return `<div class="org-upbar"><button type="button" class="org-up" data-orgp="${esc(JSON.stringify(to))}" aria-label="Up one level, to ${esc(name)}"><span class="org-up-ar" aria-hidden="true">↑</span><span><b>Up one level</b><span class="org-up-to">${esc(name)}</span></span></button></div>`;
+  }
   function chart(opts) {
     const A = at(), p = A.place, o = opts || {};
     const cls = o.leafClass ? " " + o.leafClass : "";
     if (!stores().length) return `<div class="empty">${esc(o.empty || "No stores yet.")}</div>`;
     if (p.level === "store") {
       const sibs = p.floor === "store" ? [] : A.kids;
-      return `<div class="org org-at-store">
+      return `${upBtn(A)}<div class="org org-at-store">
         ${A.above.length ? `<nav class="org-crumbs" aria-label="Where you are">${A.above.map(pill).join('<span class="org-sep">›</span>')}</nav>` : ""}
         ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b> <span class="org-num">#${esc(n.num)}</span>${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
     const f = A.focus;
-    return `<div class="chart org">
+    return `${upBtn(A)}<div class="chart org">
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
         ${o.focus ? o.focus(f) : ""}</div>
@@ -155,6 +162,8 @@
   // Clicks on any card, pill or chip move you there (and Enter / Space do too).
   function bind(el) {
     if (!el) return;
+    const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
+    if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
     el.querySelectorAll("[data-orgp]").forEach(t => {
       const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
         if (e && e.type === "click" && e.target.closest("[data-tip]") && e.target.closest("[data-tip]") !== t && matchMedia("(hover: none)").matches) return;   /* phones: a tap on a number shows its tip; tap the card's name to open it */
