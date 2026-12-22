@@ -21,7 +21,8 @@ One-time setup:
 
 | Who | Sees | Can change |
 |---|---|---|
-| Admins (itsupport@, rahim@, claudia@, or anyone ticked in Settings → **People & access** → Admins) | every store | everything: FindMi sync, settings, labor imports |
+| Admin for all stores (itsupport@, or anyone set to it in Settings → **People & access** → Admins) | every store | everything: FindMi sync, settings, labor imports, the admin list |
+| Admin for the Burger Kings (claudia@) or the c-stores (rahim@) | those stores | certificates, talent, bench plans and staffing guide there, with pay rates and home ZIPs; no uploads, sync or settings |
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
@@ -29,7 +30,7 @@ One-time setup:
 
 Talent and notes are only shown for people below your own level.
 
-**Admins list:** ticks are saved at once in `config/admins` as `{ on: { email: true | false } }`. The sign-in server gives the role, `firestore.rules` refuses an unticked admin right away even if their token still says admin, and their open page reloads into their FindMi role. FindMi's own `admins` list doesn't make anyone a LeadMi admin. A tick only counts while FindMi still lists the person (itsupport@, rahim@ and claudia@ don't depend on FindMi). itsupport@ can't be unticked, and nobody can untick themselves.
+**Admins list:** ticks are saved at once in `config/admins` as `{ on: { email: true | false }, scope: { email: "all" | "bk" | "cstore" } }`. `scope` is which stores someone is admin for, by FindMi's store type: the server signs it into the token (`lmScope`) with the store numbers (`lmStores`), and a token whose scope no longer matches the list is refused. A number shared with another kind of store is left out. LeadMi loads no c-stores yet, so a c-store admin sees a note saying so. The sign-in server gives the role, `firestore.rules` refuses an unticked admin right away even if their token still says admin, and their open page reloads into their FindMi role. FindMi's own `admins` list doesn't make anyone a LeadMi admin. A tick only counts while FindMi still lists the person (itsupport@, rahim@ and claudia@ don't depend on FindMi). itsupport@ can't be unticked, and nobody can untick themselves.
 
 **Company addresses only:** the server sends codes to, and renews access for, `@dossaniparadise.com` addresses and no others, whatever FindMi lists.
 
@@ -84,6 +85,7 @@ Load the full history once, then add the latest week whenever you like. Days alr
 | `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}`, `labor_cost_store/{store}` | what everyone who isn't an admin reads, one store per document: payroll hours without rates, start dates without salaries or home ZIPs, and the store's blended cost per hour for each pay period. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
 | `labor_people/{eid}` | everyone seen in punches: store, role, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
+| `labor_admin_store/{store}` | one store's pay rates, salaries and home ZIPs, for an admin limited to some stores; written by an all-stores admin's browser with the copies above |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; no hourly pay rates, which come from RTI payroll) |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
 | `labor_variance/{store}_{YYYY-MM}` | BK Labor Variance report: each day's projected and actual sales and standard, scheduled, ideal and actual labor hours and dollars (store totals, no people) |
@@ -109,7 +111,8 @@ Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-train
 | Not signed in | nothing |
 | GM, District Manager, Director | their own stores' people, certificates, punches, payroll hours, start dates, sales and bench plans, talent and notes about people below their level, plus shared settings |
 | Support, Viewer | every store, except pay rates, the HR report and employees' phones and emails |
-| Admin | everything except sign-in codes |
+| Admin for all stores | everything except sign-in codes |
+| Admin for some stores | everything for those stores, except phones and emails; no company-wide files, uploads or settings |
 
 Only ticked editors (in their own stores) and admins can change people or bench plans; only admins can import or change settings. The TrainMi page has no sign-in, so it can't read the database under these rules.
 

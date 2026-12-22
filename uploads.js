@@ -22,7 +22,7 @@
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
   const fmt = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
   const fmtS = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-  const isAdminNow = () => typeof root.isAdmin === "function" && root.isAdmin();
+  const isAdminNow = () => typeof root.isAllAdmin === "function" && root.isAllAdmin();
 
   const st = document.createElement("style");
   st.textContent = `table.upl { width: 100%; border-collapse: collapse; font-size: .8rem; }
