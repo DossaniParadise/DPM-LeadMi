@@ -138,7 +138,7 @@
   }
   // forecast sales per clock hour (index 0 = midnight) from a day forecast
   function hourly(f) { const h = new Float64Array(24); if (!f || !f.shape) return h; for (let i = 0; i < QH; i++) h[i >> 2] += f.shape[i] * f.total; return h; }
-  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, mix: 0, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, perTM: 0, crewHrs: 0, mgrRatio: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
+  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, mix: 100, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, perTM: 0, crewHrs: 0, mgrRatio: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
   // open: true/false from the store's FindMi hours; undefined = unknown, so go by sales
   function staffFor(sales, G, open) { G = G || DEFAULT_GUIDE; if (open === false || (open === undefined && sales < G.open)) return 0; return Math.max(G.min, Math.round(G.base + sales / G.per)); }
   // SPMH: the store's target sales per man hour (company target + the store's own +/− $)
@@ -725,7 +725,7 @@
     const G = withExp(p.G || guideFor(p.num)), div = perTM(A, G), base = sales / div, d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
     const R = rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R ? null : haveFrom(p.num);
-    return { mix: Math.max(0, Math.min(100, +G.mix || 0)), sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    return { mix: mixOf(G.mix), sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
@@ -743,6 +743,7 @@
       why: [`Goal: ${crew} team members and ${shift} shift managers. (GM and AGM not counted)`, `LeadMi blends its two counts: ${mixLabel(m)}.`,
         `Team members: ${N.crew} by weekly sales, ${Q.crew} by hours, so ${crew}.`, `Shift managers: ${N.shift} by weekly sales, ${Q.shift} by hours, so ${shift}.`].join("\n") };
   }
+  const mixOf = v => v == null || v === "" || isNaN(+v) ? 100 : Math.max(0, Math.min(100, +v));
   const mixLabel = m => m <= 0 ? "all weekly sales" : m >= 100 ? "all hours" : `${100 - m}% weekly sales, ${m}% hours`;
   /* Hours a week per person, from punches: the last 6 full weeks (Mon–Sun) of punches loaded, per role (Crew, Mgmt Hrly).
      A person's first week (when they started inside the punch history) and last week (when they stopped) are left out,
@@ -1162,9 +1163,9 @@
           <div class="hmuted" id="tmPerS">${+G.perTM ? `small stores ${usd(Math.round(G.perTM * 0.8))}` : "BK's rule"}</div>
           <div class="tmwt" id="tmTotS"></div></div>
         <div class="tmmid"><div class="tmwh">LeadMi uses</div>
-          <input id="tmMix" type="range" min="0" max="100" step="10" value="${+G.mix || 0}" aria-label="Blend of the two counts">
+          <input id="tmMix" type="range" min="0" max="100" step="10" value="${mixOf(G.mix)}" aria-label="Blend of the two counts">
           <div class="tmmixl"><span>Weekly sales</span><span>Hours</span></div>
-          <div class="tmmixv" id="tmMixV">${mixLabel(+G.mix || 0)}</div>
+          <div class="tmmixv" id="tmMixV">${mixLabel(mixOf(G.mix))}</div>
           <div class="tmtot" id="tmTot">Counting your stores…</div>
           <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button></div>
         <div class="tmway"><div class="tmwh">By hours <span class="hmuted">sales ÷ sales per hour, split by role</span></div>
