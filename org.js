@@ -207,5 +207,21 @@
   }
   const tipAttr = t => t ? ` tabindex="0" data-tip="${esc(t)}"` : "";
 
+  /* ---------- red or green ----------
+     The one rule for the two percentages every tab shows. Both judge the rounded number on screen, so a "-10%" is never
+     red in one place and green in another.
+       ideal(v): hours worked vs BK Ideal (0.05 = 5% over). Red past 3% over (too much labor) or past 10% under
+                 (short on hours); green in between.
+       ly(v):    sales vs last year. Green when level or up, red when down.
+     Both return "ok", "bad", or "" with nothing to judge. */
+  const IDEAL_OVER = 3, IDEAL_UNDER = 10, pctOf = v => v == null || !isFinite(v) ? null : Math.round(v * 100);
+  root.LMTone = {
+    ideal: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "bad" : "ok"; },
+    ly: v => { const p = pctOf(v); return p == null ? "" : p < 0 ? "bad" : "ok"; },
+    idealRule: `Green is from ${IDEAL_UNDER}% under to ${IDEAL_OVER}% over.`,
+    // what the number means, in words
+    idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
+  };
+
   root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);
