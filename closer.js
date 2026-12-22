@@ -28,7 +28,11 @@
   const FAR = 45;   // miles (the owner's call): few people drive this far to a store job, so someone checks the address first
   const MIN = HOME_MIN_MILES;   // 15 miles (index.html): the owner found 10 too sensitive
   // Miles closer to home, per kind: same job ("side") and a step up ("grow"). Separate so each can be tuned.
-  const MILES = { side: MIN, grow: MIN };
+  const MILES = { side: MIN };
+  // A step up ("grow"): past the 90% cutoff, no open seat above them at their own store. Up to GROW_N stores of the same
+  // brand with a real open seat above them, nearest their home first, within GROW miles of home (or no farther than they
+  // drive now). Not required to be closer than their store: the point is somewhere to grow (the owner's call).
+  const GROW = typeof GROW_MAX_MILES === "number" ? GROW_MAX_MILES : 25, GROW_N = 3;
   const storeLabel = n => String(n.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "") || "Store";
 
   // Homes FAR miles or more from the store (far: to check, ok: confirmed) and people with no usable home ZIP
@@ -92,6 +96,16 @@
       });
       return best;
     };
+    const dmOf = num => { const b = bench[num]; return b && !/^No District Manager$/.test(b.dm || "") ? b.dm || "" : ""; };
+    const growTo = (home, d1, node, open) => {
+      const L = [];
+      Object.values(storeIndex).forEach(n => {
+        if (n === node || n.brand !== node.brand || !bench[n.num] || bench[n.num].noPunch) return;
+        const need = open(bench[n.num]), ll = need && storeLL(n); if (!ll) return;
+        const d2 = milesLL(home, ll); if (d2 <= Math.max(GROW, d1)) L.push({ to: n.num, tn: sfull(n.num), d2: Math.round(d2), need, dm: dmOf(n.num) });
+      });
+      return L.sort((a, b) => a.d2 - b.d2).slice(0, GROW_N);
+    };
     M.stores.forEach(s => {
       const node = storeIndex[s.num], ownLL = node && storeLL(node); if (!ownLL || s.noPunch) return;
       const grow = new Set();
@@ -105,8 +119,8 @@
         const d1 = milesLL(home, ownLL); if (d1 >= FAR && !LMAddr.ok(p.eid, r.z, s.num)) return;   // nobody has checked the address yet
         const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z, ...(d1 >= FAR ? { ok: 1 } : {}),
           dm: /^No District Manager$/.test(s.dm || "") ? "" : s.dm || "", dn: s.doName || "", have: s[box].length, goal: box === "shift" ? s.target : s.T.team };
-        const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat], MILES.grow);
-        if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
+        const ups = grow.has(p) ? growTo(home, d1, node, OPEN[ABOVE[box].seat]) : [];
+        if (ups.length) { const u = ups[0]; rows.push(Object.assign(base, { k: "grow", to: u.to, tn: u.tn, d2: u.d2, need: u.need, opts: ups })); return; }
         const side = nearest(home, d1, node, OPEN[box], MILES.side);
         if (side) rows.push(Object.assign(base, { k: "side", to: side.to, tn: sfull(side.to), d2: Math.round(side.d2), need: side.need }));
       }));
@@ -134,7 +148,7 @@
     const spec = { field: "store", values: sc };
     FSync.keepOnly("labor_home_store", spec).catch(() => {}).then(() => FSync.load("labor_home_store", spec)).then(docs => {
       const rows = [], seen = new Set();
-      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < (MILES[r.k] || MIN) || (r.d1 > FAR && !r.ok)) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap and confirmed-address rules
+      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || (r.k !== "grow" && r.d1 - r.d2 < (MILES[r.k] || MIN)) || (r.k === "grow" && !r.opts) || (r.d1 > FAR && !r.ok)) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap and confirmed-address rules
       H.rows = rows; H.src = "saved:" + key; H.loading = "";
       root.dispatchEvent(new Event("leadmi-home"));
     }).catch(e => { console.warn("home copies", e); H.loading = ""; });
@@ -144,16 +158,18 @@
     if (!(typeof isAllAdmin === "function" && isAllAdmin()) || !root.FS || !FS.db) return;
     if (H.busy) { H.again = true; return; } H.busy = true;
     try {
-      if (!H.pub) { H.pub = {}; const old = await FSync.load("labor_home_store").catch(() => ({})); Object.values(old || {}).forEach(d => { if (d && d.store) H.pub[d.store] = d.h || ""; }); }
+      // copies saved before they carried updatedAt can't be seen to change (FSync reads changes by updatedAt): rewrite them all once
+      if (!H.pub) { H.pub = {}; const old = await FSync.load("labor_home_store").catch(() => ({})); H.stale = Object.values(old || {}).some(d => d && !d.updatedAt); Object.values(old || {}).forEach(d => { if (d && d.store && d.updatedAt) H.pub[d.store] = d.h || ""; }); }
       const ops = [];
       Object.keys(storeIndex).forEach(num => {
-        const out = H.rows.filter(r => r.from === num), inn = H.rows.filter(r => r.to === num).map(r => { const c = Object.assign({}, r); delete c.z; return c; });
+        const out = H.rows.filter(r => r.from === num), inn = H.rows.filter(r => r.to === num || (r.opts || []).some(o => o.to === num)).map(r => { const c = Object.assign({}, r); delete c.z; return c; });
         const body = JSON.stringify([out, inn]); let h = 0; for (let i = 0; i < body.length; i++) h = (h * 31 + body.charCodeAt(i)) | 0;
         const hs = String(h);
         if ((H.pub[num] || "") === hs || (!out.length && !inn.length && H.pub[num] === undefined)) return;
-        ops.push([num, { store: num, v: 2, h: hs, out, in: inn, at: Date.now() }]); H.pub[num] = hs;
+        ops.push([num, { store: num, v: 2, h: hs, out, in: inn, at: Date.now(), updatedAt: Date.now() }]); H.pub[num] = hs;
       });
       for (let i = 0; i < ops.length; i += 200) { const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([id, d]) => b.set(FS.doc(FS.db, "labor_home_store", id), d)); await b.commit(); }
+      if (H.stale && ops.length) { H.stale = false; await FSync.markDeleted("labor_home_store"); }   // every browser reads the new copies in full once
     } catch (e) { console.warn("home copies", e); H.pub = null; } finally { H.busy = false; if (H.again) { H.again = false; publish(); } }
   }
   const WORD = { gm: ["GM", "GMs"], agm: ["AGM", "AGMs"], shift: ["shift manager", "shift managers"], tm: ["team member", "team members"] };
@@ -169,16 +185,20 @@
   function personTip(r) {
     const t = toShort(r), miles = `${r.d2 < 1 ? "under a mile" : r.d2 + (r.d2 === 1 ? " mile" : " miles")} from home instead of ${r.d1}`;
     const spare = [r.have != null && r.goal != null ? `${fromShort(r)} has ${r.have} ${WORD[r.p][r.have === 1 ? 0 : 1]} and needs ${r.goal}${r.spare && r.of > r.spare ? `, so it can spare ${r.spare}, and ${r.of} there could move. Pick who.` : "."}` : r.spare && r.of > r.spare ? `${fromShort(r)} can spare ${r.spare}, and ${r.of} there could move. Pick who.` : ""].filter(Boolean);
-    if (r.k === "grow") {
-      const A = ABOVE[r.p];
-      return [`They've been here longer than 90% of ${WORD[r.p][1]}.`,
-        `Their store has no open ${A.one} seat. ${t} has ${r.need}, and it's ${miles}.`]
-        .concat(spare, [`Ask if they'd like to step up there.`]).join("\n");
-    }
+    if (r.k === "grow") return growLines(r).join("\n");
     const seat = r.p === "gm" || r.p === "agm";
     return [`Same job, closer to home: ${miles}.`,
       seat ? `${t} has no ${WORD[r.p][0]}.` : `${t} is short ${r.need} ${WORD[r.p][r.need === 1 ? 0 : 1]}.`]
       .concat(spare, [`Ask if they'd like to work closer to home.`]).join("\n");
+  }
+  // A step up somewhere else: the stores with an open seat above them, nearest their home first, and what their store keeps
+  const optsOf = r => r.opts || [{ to: r.to, tn: r.tn, d2: r.d2, need: r.need }];
+  function growLines(r) {
+    const A = ABOVE[r.p], L = optsOf(r);
+    return [`No open ${A.one} seat at ${fromShort(r)}. ${L.length === 1 ? "A store" : "Stores"} with one, nearest their home:`]
+      .concat(L.map(o => `• ${o.tn || sfull(o.to)}, ${o.d2 < 1 ? "under a mile" : o.d2 + (o.d2 === 1 ? " mile" : " miles")} from home${o.dm && o.dm !== r.dm ? ` (DM ${o.dm})` : ""}`),
+        r.have != null && r.goal != null ? [`${fromShort(r)} has ${r.have} ${WORD[r.p][r.have === 1 ? 0 : 1]} and needs ${r.goal}, so it would keep ${r.have - 1}.${r.spare && r.of > r.spare ? ` It can spare ${r.spare}, and ${r.of} there could move. Pick who.` : ""}`] : [],
+        [`They live ${r.d1} miles from ${fromShort(r)} now.`, askWho(r)]);
   }
   function personBadge(eid, name, num) {
     const r = personRow(eid, name, num); if (!r) return "";
@@ -186,15 +206,16 @@
   }
   // The other side: on a store's open seats, who works elsewhere and lives closer to this store
   const intoBox = r => r.k === "grow" ? ABOVE[r.p].seat : r.p;
-  function seatRows(num, box) { refresh(); return H.rows.filter(r => r.to === String(num) && intoBox(r) === box); }
+  function seatRows(num, box) { refresh(); num = String(num); return H.rows.filter(r => intoBox(r) === box && (r.k === "grow" ? optsOf(r).some(o => o.to === num) : r.to === num)); }
   // Who to ask: the District Manager of the store they work at now (FindMi), or its Director when it has no DM
   const askWho = r => r.dm ? `Ask ${r.dm}, their DM.` : r.dn ? `Ask ${r.dn}, their Director.` : `Ask their District Manager.`;
   function seatPill(num, box) {
     const L = seatRows(num, box); if (!L.length) return "";
-    const tip = [`Live closer to this store than to where they work now:`]
-      .concat(L.slice(0, 6).map(r => `• ${r.n}, ${WORD[r.p][0]} at ${fromName(r)}, about ${r.d1 - r.d2} mi closer to here${r.k === "grow" ? " (ready to move up)" : ""}.${r.have != null && r.goal != null ? ` ${fromShort(r)} has ${r.have} and needs ${r.goal}.` : ""} ${askWho(r)}`))
+    const up = L.some(r => r.k === "grow");
+    const tip = [up ? `Work at another store and could fill this seat:` : `Live closer to this store than to where they work now:`]
+      .concat(L.slice(0, 6).map(r => `• ${r.n}, ${WORD[r.p][0]} at ${fromName(r)}, ${r.k === "grow" ? `ready to move up, ${(optsOf(r).find(o => o.to === String(num)) || r).d2} mi from home to here` : `about ${r.d1 - r.d2} mi closer to here`}.${r.have != null && r.goal != null ? ` ${fromShort(r)} has ${r.have} and needs ${r.goal}.` : ""} ${askWho(r)}`))
       .concat(L.length > 6 ? [`• and ${L.length - 6} more`] : []).join("\n");
-    return `<span class="stf-badge lmhome lm-home" tabindex="0" data-tip="${esc(tip)}">📍 ${L.length} live${L.length === 1 ? "s" : ""} closer</span>`;
+    return `<span class="stf-badge lmhome lm-home" tabindex="0" data-tip="${esc(tip)}">📍 ${L.length} ${up ? "could fill this" : `live${L.length === 1 ? "s" : ""} closer`}</span>`;
   }
   // Everyone with a suggestion, among these stores (where they work now): growth first, then the biggest trips saved
   function listFrom(nums) {
@@ -202,7 +223,7 @@
     const rank = r => r.k === "grow" ? 0 : 1;
     return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
   }
-  root.LMHome = { MIN, MILES, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
+  root.LMHome = { MIN, MILES, GROW, growLines, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
 
   /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
   const job = e => `<span class="sub">${esc(posLabel(e.pos))}</span>`;

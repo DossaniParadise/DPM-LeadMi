@@ -1057,7 +1057,7 @@
       const row = r => { const s = { name: LMHome.fromName(r).replace(/^\S+ #\d+ /, ""), num: r.from };
         return `<div class="r">${go(r.from, r.e, r.n)}<span class="sub">${BOXW[r.p]} at ${where(s)}</span><span class="pill ${r.k === "grow" ? "ok" : "lmhome"} stf-tp" tabindex="0" data-tip="${esc(LMHome.personTip(r))}">${r.k === "grow" ? "⬆" : "📍"} ${esc(LMHome.badgeText(r))}</span>${r.spare && r.of > r.spare ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(`Their store can spare ${r.spare}, and ${r.of} there could move. Pick who.`)}">store can spare ${r.spare} of ${r.of}</span>` : ""}</div>`; };
       const g = L.filter(r => r.k === "grow"), side = L.filter(r => r.k !== "grow");
-      body = [[g, "A step up, closer to home"], [side, "Same job, closer to home"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
+      body = [[g, "A step up at another store (no room at theirs)"], [side, "Same job, closer to home"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
     }
     return `<div class="stf-panel stf-plist" role="region" aria-label="${k === "promo" ? "Consider promoting" : "Could work closer to home"}">${body}</div>`;
   }
@@ -1140,11 +1140,25 @@
       return mo == null ? "" : (mo < 1 ? "new" : (p.doc.hired || hr ? "" : "about ") + (mo >= 12 ? (mo / 12).toFixed(1) + " years" : mo.toFixed(0) + (Math.round(mo) === 1 ? " month" : " months")));
     };
     const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s, true).concat(promoOf(s, true, "shift"))), canMu = !G.session() || !G.session()._sim ? canFlag("tm") : false;
+    // Past the cutoff with no open seat above them here: where they could step up instead (closer.js), or why nowhere.
+    // GMs don't see other stores or home ZIPs, so they get only the first line.
+    const upWhere = (p, sec) => {
+      if (sec !== "tm" && sec !== "shift" || (sec === "tm" ? s.varShift < 0 : !s.agm.length)) return "";
+      const seat = sec === "tm" ? "shift manager" : "AGM";
+      if (!(global.LMHome && LMHome.who())) return `\nNo open ${seat} seat at this store right now.`;
+      const r = LMHome.personRow(p.eid, p.name, s.num);
+      if (r && r.k === "grow") return "\n" + LMHome.growLines(r).join("\n");
+      const goal = sec === "tm" ? s.T.team : s.target, v = sec === "tm" ? s.varTeam : s.varShift, w = sec === "tm" ? "team member" : "shift manager";
+      if (!(v > 0)) return `\nNo open ${seat} seat here, and ${s.name} can't spare a ${w} right now (has ${Math.round((goal + v) * 10) / 10}, needs ${goal}).`;
+      const hr = global.LMHR && LMHR.loaded() ? LMHR.find(p.eid, p.name, s.num) : undefined;
+      if (hr !== undefined && !(hr && hr.z && typeof zipLL === "function" && zipLL(hr.z))) return `\nNo open ${seat} seat here. We don't have a usable home ZIP for them, so we can't look nearby.`;
+      return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
+    };
     const tile = (p, sec) => {
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
@@ -1203,7 +1217,7 @@
         ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")} · ${tip(edit ? "Drag a tile into the box it belongs in. Drop it between two tiles to set the order.\nOn a phone, press and hold first.\nDrag into High Potential to flag someone. Drag the yellow copy out to unflag them.\nTap a tile to edit its code, hire date, mentor and comments.\nChanges save right away." : canFlag("tm") ? "Tap a tile for details, or to mark someone ★ high potential.\nUnlock editing to move people and set codes, comments and mentors." : "Tap a tile for details.\nUnlock editing to move people and set codes, comments and mentors.", "How to use")}</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
@@ -1249,7 +1263,7 @@
   }
 
   /* Bench sheet boxes: drag a tile between two tiles in its box to change the order, or into High Potential to flag them.
-     A drop in another job box snaps back (placeTile): jobs come from the HR system, not from here.
+     A drop in another job box only shows a what-if (placeTile, never saved): jobs come from the HR system, not from here.
      Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
   /* A subtle arrow from someone to consider promoting to the open seat above them: the first person for each kind of
      open seat, or just whoever the pointer is on. Drawn over the board, so it follows wrapping on phones; redrawn when the board resizes. */
@@ -1476,7 +1490,7 @@
         ${card("ready", tot.ready ? "ok" : "", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
-        ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
+        ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, or ready to move up with no room at their store and an open seat above them within ${LMHome.GROW} miles of home.\nOnly when their own store has more than it needs.\nClick for the names.`) : ""}
         ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
       ${state.blist === "clock" && clkOut ? LMClock.listHtml(scoped) : ""}
