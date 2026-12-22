@@ -21,10 +21,20 @@ service cloud.firestore {
     // person's own store login would read them. (Clearing them is how an admin's browser moves the old ones.)
     function noTalent()  { return !('talent' in request.resource.data) && !('notes' in request.resource.data); }
     function sameTalent(){ return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['talent', 'notes']); }
+    // Phones and emails likewise moved to employee_contacts, for admins only.
+    function noContact() { return !request.resource.data.keys().hasAny(['phone', 'email', 'persEmail']); }
+    function sameContact() { return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone', 'email', 'persEmail']); }
+    // Paycom codes: no longer used, so none can be added, and no record can be named after one (ee_A8G3)
+    function noCode() { return !('eeCode' in request.resource.data) || (resource != null && 'eeCode' in resource.data && request.resource.data.eeCode == resource.data.eeCode); }
+    function contactsOff() { return exists(/databases/$(database)/documents/config/privacy) && get(/databases/$(database)/documents/config/privacy).data.contactsOff == true; }
+    match /employee_contacts/{id} {
+      allow read, delete:   if admin();
+      allow create, update: if admin() && !contactsOff();   // deleted for good in Settings
+    }
     match /employees/{id} {
       allow read:   if (everyStore() || myStore(resource.data.storeNum));
-      allow create: if (everyStore() || myStore(request.resource.data.storeNum)) && editor() && noTalent();
-      allow update: if (everyStore() || (myStore(resource.data.storeNum) && myStore(request.resource.data.storeNum))) && editor() && (noTalent() || sameTalent());
+      allow create: if (everyStore() || myStore(request.resource.data.storeNum)) && editor() && noTalent() && noContact() && noCode() && !id.matches('ee_.*');
+      allow update: if (everyStore() || (myStore(resource.data.storeNum) && myStore(request.resource.data.storeNum))) && editor() && (noTalent() || sameTalent()) && (noContact() || sameContact()) && noCode();
       allow delete: if (everyStore() || myStore(resource.data.storeNum)) && editor();
     }
     // Talent and notes, one collection per level, each named for the lowest role that may read it.
