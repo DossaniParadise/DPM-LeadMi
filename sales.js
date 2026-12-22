@@ -262,7 +262,7 @@
     progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
     let rows;
     if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
-    else { if (!root.XLSX) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); }
+    else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); }
     progress("Organizing by store and year…", 1);
     const res = dailyDocs(rows); if (!res) return null;
     return Object.assign({ kind: "daily", file: file.name }, res);
