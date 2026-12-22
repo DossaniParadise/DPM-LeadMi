@@ -44,7 +44,7 @@
   .brand h1 { display: flex; align-items: center; } .brand leadmi-logo { height: 46px; flex: none; }
   .brand h1 .verhead { display: none; font: 600 .62rem/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 5px; padding: 2px 5px; margin-left: 6px; vertical-align: middle; }
   @media (max-width: 760px) { .brand h1 .verhead { display: inline-block; } body:has(#gate.hidden) #verBadge { display: none; } }
-  .search-wrap { position: relative; flex: 1 1 320px; max-width: 560px; }
+  .search-wrap { position: relative; flex: 1 1 160px; max-width: 560px; }
   .search-wrap .ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: .7; }
   .search-wrap input { width: 100%; padding: 9px 34px 9px 34px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 14px; }
   .search-wrap .clr { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: none; background: var(--line); color: var(--muted); display: none; align-items: center; justify-content: center; font-size: 14px; }
@@ -556,7 +556,7 @@
 <header>
   <div class="brand"><h1><leadmi-logo on="dark"></leadmi-logo><span id="verHead" class="verhead"></span></h1></div>
   <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench Plan</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">🎓</i>Certifications</button><!-- Labor and Sales are hidden for now (their data still loads for Bench Plan); remove style="display:none" to bring them back -->
-    <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button></nav>
+    <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button><button class="tab" data-tab="closer" onclick="setTab('closer')" title="Employees who live closer to another store (admins only)" style="display:none"><i aria-hidden="true">📍</i>Closer stores</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -608,6 +608,7 @@
   </section>
   <section id="homeView" style="display:none;"></section>
   <section id="staffingView" style="display:none;"></section>
+  <section id="closerView" style="display:none;"></section>
 </main>
 
 <!-- Labor import modal -->
@@ -1002,7 +1003,7 @@ function _buildTree() {
   const storeNode = r => {
     const num = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
     const node = { kind: "store", id: "store_" + (num || r.id), num, name: storeShort(r), fullName: r.storeName || "",
-                   address: r.address || "", phone: r.phone || "", email: r.email || "", managers: managersOf(r), brand: brandOf(r),
+                   address: r.address || "", phone: r.phone || "", email: r.email || "", managers: managersOf(r), brand: brandOf(r), ll: +r.latitude && +r.longitude ? [+r.latitude, +r.longitude] : null,
                    dmIds: coachIds(r).filter(id => coaches[id]), doId: directors[r.assignedDirectorId] ? r.assignedDirectorId : "" };
     if (num) storeIndex[num] = node;
     return node;
@@ -1746,14 +1747,18 @@ function renderSimBanner() {
   if (!b) { b = document.createElement("div"); b.id = "simBanner"; document.querySelector("header").after(b); }
   b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : "every store"} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
 }
-// The Sales tab (forecasts, suggested labor and the SPMH tuning) is for admins only.
 // Sales: GMs and up see it for their own stores (the database only hands them those stores' sales).
 // Tuning stays inside it for admins and ticked Directors (home.js tunePurview).
 const SALES_ROLES = ["admin", "support", "viewer", "director", "coach", "manager"];
 function seesSales() { return !!SESSION && SALES_ROLES.includes(SESSION.role); }
+// Closer stores shows home ZIPs, so it's for admins only.
+const TAB_ALLOWED = { home: seesSales, closer: isAdmin };
 function syncAdminTabs() {
-  const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (b) b.style.display = seesSales() ? "" : "none";
-  if (!seesSales() && currentTab === "home") setTab("staffing");
+  Object.entries(TAB_ALLOWED).forEach(([t, ok]) => {
+    const b = document.querySelector(`#tabs .tab[data-tab="${t}"]`); if (b) b.style.display = ok() ? "" : "none";
+    if (!ok() && currentTab === t) setTab("staffing");
+  });
+  if (!isAdmin() && window.renderCloser) renderCloser();   // clears it
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2084,7 +2089,9 @@ function laborFocus(f) {
 function hrOf(e) { return window.LMHR && LMHR.loaded() ? LMHR.find(e.eid, e.name, e.storeNum) : null; }
 function yearsTag(e) { return window.LMHR && LMHR.loaded() ? LMHR.tag(e.eid, e.name, e.storeNum) + homeTag(e) : ""; }
 /* Home ZIP (HR report, admins only): distance to their store and whether another store is closer.
-   Distances are straight-line between ZIP centers (zips.js, loaded on first use), so treat them as rough. */
+   Distances are straight lines from the center of the home ZIP (zips.js, loaded on first use) to the store's
+   FindMi map position, or to the center of its ZIP when it has none, so treat them as rough. */
+const HOME_MIN_MILES = 5;   // a ZIP center can be a few miles from the real home, so smaller differences mean nothing
 let zipsState = 0;   // 0 not asked, 1 loading, 2 ready
 function zipLL(z) {
   if (zipsState === 2) return (window.LM_ZIPS || {})[z] || null;
@@ -2092,22 +2099,24 @@ function zipLL(z) {
     s.onload = () => { zipsState = 2; window.dispatchEvent(new CustomEvent("leadmi-data")); if (typeof render === "function") render(); }; s.onerror = () => { zipsState = 0; }; document.body.appendChild(s); }
   return null;
 }
+function zipsReady() { if (zipsState !== 2) zipLL("75201"); return zipsState === 2; }   // any ZIP: asking starts the load
+function storeLL(node) { return node && (node.ll || zipLL(storeZip(node))); }
 function storeZip(node) { const m = String(node && node.address || "").match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/); return m ? m[1] : ""; }
 function milesLL(a, b) { const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r, h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2; return 7917.5 * Math.asin(Math.min(1, Math.sqrt(h))); }
 function homeInfo(e) {
   if (!isAdmin()) return null;
   const r = hrOf(e); if (!r || !r.z) return null;
   const out = { zip: r.z }, home = zipLL(r.z); if (!home) return out;
-  const own = storeIndex[digits(e.storeNum)], ownLL = own && zipLL(storeZip(own));
+  const own = storeIndex[digits(e.storeNum)], ownLL = storeLL(own);
   if (ownLL) out.own = milesLL(home, ownLL);
   let best = null;
-  Object.values(storeIndex).forEach(n => { if (n === own) return; const ll = zipLL(storeZip(n)); if (!ll) return; const d = milesLL(home, ll); if (!best || d < best.d) best = { n, d }; });
-  if (best && out.own != null && best.d + 3 < out.own) out.closer = best;   // flag only when another store is at least 3 miles closer
+  Object.values(storeIndex).forEach(n => { if (n === own || (own && n.brand !== own.brand)) return; const ll = storeLL(n); if (!ll) return; const d = milesLL(home, ll); if (!best || d < best.d) best = { n, d }; });
+  if (best && out.own != null && out.own - best.d >= HOME_MIN_MILES) out.closer = best;
   return out;
 }
 function homeTag(e) {
   const h = homeInfo(e); if (!h || !h.closer) return "";
-  return `<span class="pill warn" tabindex="0" data-tip="${esc(`Home ZIP ${h.zip} is about ${Math.round(h.own)} mi from this store and ${Math.round(h.closer.d)} mi from ${h.closer.n.name}. Straight-line between ZIP centers, from the HR report. Admins only.`)}">Closer to #${esc(h.closer.n.num)}</span>`;
+  return `<span class="pill warn" tabindex="0" data-tip="${esc(`Home ZIP ${h.zip} is about ${Math.round(h.own)} mi from this store and ${Math.round(h.closer.d)} mi from ${h.closer.n.name}. Rough straight line from the middle of the ZIP, from the HR report. Admins only.`)}">Closer to #${esc(h.closer.n.num)}</span>`;
 }
 function hrKv(e) {
   const r = hrOf(e); if (!r || !r.n) return "";
@@ -2277,7 +2286,9 @@ window.setTab = function (t) {
   $("q").closest(".search-wrap").style.visibility = t === "people" ? "" : "hidden";
   if (t === "labor" && window.renderLabor) renderLabor();
   if (t === "staffing") renderStaffingTab();
+  $("closerView").style.display = t === "closer" ? "" : "none";
   if (t === "home" && window.renderHome) renderHome();
+  if (t === "closer" && window.renderCloser) renderCloser();
   window.scrollTo({ top: 0 });
 };
 function renderStaffingTab() {
@@ -2888,10 +2899,11 @@ function syncEmployeeWatch() {
 <script src="staffing.js?v=20261222e" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221g"></script>
 <script src="home.js?v=20261222l"></script>
+<script src="closer.js?v=20261222a"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "92";
+window.LEADMI_VERSION = "93";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
