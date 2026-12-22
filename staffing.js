@@ -106,14 +106,8 @@
   }
 
   async function ensureXLSX() {
-    if (global.XLSX) return global.XLSX;
-    await new Promise((ok, fail) => {
-      const s = document.createElement("script");
-      s.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-      s.onload = ok; s.onerror = () => fail(new Error("Couldn't load the spreadsheet reader"));
-      document.head.appendChild(s);
-    });
-    return global.XLSX;
+    const X = await global.lmLib("XLSX"); if (!X) throw new Error("Couldn't load the spreadsheet reader");
+    return X;
   }
 
   async function importBenchFiles(files) {

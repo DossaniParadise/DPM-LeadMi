@@ -16,8 +16,32 @@
 <meta name="apple-mobile-web-app-title" content="TrainMi" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Mulish:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://static.filestackapi.com/filestack-js/3.x.x/filestack.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/* The spreadsheet reader and the certificate uploader are big and most visits never use them, so each loads the first time it's needed. */
+window.lmLib = (() => {
+  const URLS = { XLSX: "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", filestack: "https://static.filestackapi.com/filestack-js/3.x.x/filestack.min.js" }, P = {};
+  return name => window[name] ? Promise.resolve(window[name]) : P[name] || (P[name] = new Promise(ok => {
+    const s = document.createElement("script"); s.src = URLS[name];
+    s.onload = () => ok(window[name]); s.onerror = () => { delete P[name]; ok(undefined); };   // the caller says it didn't load; the next try asks again
+    document.head.appendChild(s);
+  }));
+})();
+/* The loading circle, bottom left. lmWait("sales", true, "Building sales forecasts…") when a wait starts and lmWait("sales", false) when it
+   ends; the circle only shows once something has been going for 2 seconds, so quick loads never flash it. */
+window.lmWait = (() => {
+  const on = new Map(), AFTER = 2000; let el = null;
+  function draw() {
+    const now = Date.now(), late = [...on.values()].filter(w => now - w.at >= AFTER);
+    if (!el && late.length) { el = document.createElement("div"); el.id = "lmWait"; el.setAttribute("role", "status"); el.innerHTML = '<i aria-hidden="true"></i><span></span>'; document.body.appendChild(el); }
+    if (!el) return;
+    if (late.length) el.lastChild.textContent = late[0].text;
+    el.classList.toggle("show", late.length > 0);
+  }
+  return (key, start, text) => {
+    if (start) { if (!on.has(key)) { on.set(key, { at: Date.now(), text }); setTimeout(draw, AFTER + 20); } } else { on.delete(key); draw(); }
+  };
+})();
+</script>
 
 <style>
   :root {
@@ -337,6 +361,11 @@
 
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px); background: #111827; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 600; z-index: 4000; opacity: 0; pointer-events: none; transition: all .18s; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #lmWait { position: fixed; left: 16px; bottom: 16px; z-index: 3900; display: none; align-items: center; gap: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px 8px 10px; font-size: .82rem; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.16); pointer-events: none; }
+  #lmWait.show { display: flex; }
+  #lmWait i { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--navy); animation: lmspin .8s linear infinite; }
+  @keyframes lmspin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #lmWait i { animation-duration: 3s; } }
   footer { font-size: .7rem; color: var(--muted); text-align: center; padding: 12px; }
   .sub a { color: inherit; text-decoration: none; } .sub a:hover { text-decoration: underline; }
   .sub .cp { cursor: pointer; }
@@ -405,6 +434,7 @@
     .tab:hover { color: var(--navy); }
     .tab.on { color: var(--navy); border-top-color: var(--red); background: var(--tint); }
     .tab.on i { filter: none; opacity: 1; }
+    #lmWait { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
     #toast { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: normal; text-align: center; border-radius: 14px; }
     footer { padding-bottom: 16px; }
 
@@ -977,7 +1007,13 @@ function titleCase(w) { return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowe
    for leadership seats nobody on the punches matches.
    "HORRELL, JACOB E" -> "Jacob E Horrell". Words typed in mixed case (McKenzie, DeLeon) are kept as typed;
    only ALL-CAPS or all-lowercase words are re-cased, and accented letters (María, José) stay intact. */
+const CLEANED = new Map();   // the same few thousand names are cleaned on every redraw, so each is worked out once
 function cleanName(raw) {
+  raw = String(raw || ""); let v = CLEANED.get(raw);
+  if (v === undefined) CLEANED.set(raw, v = tidyName(raw));
+  return v;
+}
+function tidyName(raw) {
   let s = String(raw || "").replace(/\s+/g, " ").trim();
   if (s.includes(",")) { const [last, ...rest] = s.split(","); s = (rest.join(",").trim() + " " + last.trim()).trim(); }
   const ROMAN = /^(ii|iii|iv|vi|vii|viii)$/i, SFX = { jr: "Jr", "jr.": "Jr.", sr: "Sr", "sr.": "Sr." };
@@ -992,7 +1028,9 @@ function cleanName(raw) {
 }
 window.cleanName = cleanName;
 function personName(raw) { return cleanName(raw); }
-function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
+const NORMED = new Map();
+function normName(n) { n = String(n || ""); let v = NORMED.get(n); if (v === undefined) NORMED.set(n, v = plainName(n)); return v; }
+function plainName(n) { return n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
 function samePerson(a, b) {
   const A = normName(personName(a)).split(" ").filter(Boolean), B = normName(personName(b)).split(" ").filter(Boolean);
   if (!A.length || !B.length) return false;
@@ -1122,10 +1160,32 @@ function _buildTree() {
 /* People come from the RTI time punches (labor_people): whoever is punching at a store is on its roster.
    A saved employees/{id} doc only adds certifications to that person (contact details: employee_contacts, talent notes: talent_*, both below).
    Seats (GM / AGM / shift manager / team member) come from the Bench plan when it has placed someone. */
+/* Who works where, worked out once per redraw instead of once per store (54 stores used to mean 54 passes over everyone).
+   It's thrown away as soon as the redraw finishes, and whenever the people, stores or settings behind it change. */
+let turnMemo = null;
+function turn() {
+  const P = window.LM && LM.people, b = window.LMBench ? LMBench.docs() : null, t = turnMemo;
+  if (t && t.P === P && t.b === b && t.e === employees && t.s === storeIndex && t.c === config) return t;
+  if (!t) Promise.resolve().then(() => { turnMemo = null; });
+  return (turnMemo = { P, b, e: employees, s: storeIndex, c: config, at: new Map() });
+}
 function punchPeopleAt(num) {
   const P = window.LM && LM.people;
   if (!P || !Object.keys(P).length) return null;
   const al = config.storeAliases || {};
+  if (num) {
+    const t = turn();
+    if (!t.punch) {
+      t.punch = {};
+      Object.entries(P).forEach(x => {
+        const p = x[1]; if (p.status === "inactive") return;
+        const a = digits(al[p.store] || "");
+        (t.punch[p.store] = t.punch[p.store] || []).push(x);
+        if (a && a !== p.store) (t.punch[a] = t.punch[a] || []).push(x);
+      });
+    }
+    return t.punch[num] || [];
+  }
   return Object.entries(P).filter(([, p]) => p.status !== "inactive" && (p.store === num || digits(al[p.store] || "") === num));
 }
 function benchDocs() { try { if (window.LMBench && LMBench.start) LMBench.start(); return (window.LMBench && LMBench.docs()) || {}; } catch (e) { return {}; } }
@@ -1135,8 +1195,14 @@ function posFromPunch(eid, p) {
   return p.role === "Mgmt Salary" ? "AGM" : (p.role === "Mgmt Hrly" || p.role === "Manager") ? "SL" : "TM";
 }
 function storeEmployees(node) {
-  const num = node.num;
-  const docsHere = Object.values(employees).filter(e => e.status !== "T" && storeNumOf(e) === num);
+  const t = turn(); if (t.at.has(node)) return t.at.get(node).slice();
+  const out = storeRoster(node); if (turnMemo === t) t.at.set(node, out);
+  return out.slice();
+}
+function storeRoster(node) {
+  const num = node.num, t = turn();
+  if (!t.docs) { t.docs = {}; Object.values(employees).forEach(e => { if (e.status === "T") return; const n = storeNumOf(e); (t.docs[n] = t.docs[n] || []).push(e); }); }
+  const docsHere = (t.docs[num] || []).slice();
   const pp = punchPeopleAt(num);
   const list = !pp ? docsHere : pp.map(([eid, p]) => {
     const name = personName(p.name), doc = employees[eid] || docsHere.find(e => samePerson(e.name, name));
@@ -1229,6 +1295,8 @@ function orgFocus() {   // keep focusId (used by search, crumbs and "Add person"
 function render() {
   if (!tree || !SESSION) return;
   orgFocus();
+  if (currentTab !== "people") return;   // not on screen: setTab draws it when someone opens Certifications
+  turnMemo = null;
   renderStrip();
   renderCrumbs();
   renderTree();
@@ -1642,12 +1710,12 @@ window.removeCert = async function (id, key) {
   await FS.updateDoc(FS.doc(FS.db, "employees", id), { ["certs." + key]: FS.deleteField(), updatedAt: Date.now() });
   toast("Certificate removed");
 };
-window.uploadCert = function (id, key) {
+window.uploadCert = async function (id, key) {
   if (!unlocked) { openPw(); return; }
   if (!key) return;
   const emp = employees[id] || currentEmp();
   if (!emp) return;
-  if (!fsClient) { if (!window.filestack) { alert("Upload isn't available — the Filestack script didn't load."); return; } fsClient = filestack.init(FILESTACK_KEY); }
+  if (!fsClient) { if (!(await lmLib("filestack"))) { alert("Upload isn't available — the Filestack script didn't load."); return; } fsClient = filestack.init(FILESTACK_KEY); }
   const sub = emp.storeNum ? digits(emp.storeNum) : "corporate";
   fsClient.picker({
     accept: ["application/pdf", "image/*"], maxFiles: 1,
@@ -3037,6 +3105,7 @@ window.applySync = async function () {
 
 async function loadFindMi() {
   const conn = $("conn");
+  lmWait("findmi", true, "Loading stores…");
   try {
     const r = await fetch(FINDMI_URL + "?_=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -3046,7 +3115,7 @@ async function loadFindMi() {
   } catch (e) {
     conn.lastChild.textContent = "FindMi unreachable";
     $("tree").innerHTML = `<div class="node"><div class="empty">Couldn't load the FindMi directory (${esc(e.message)}). <a href="#" onclick="location.reload();return false;">Reload</a></div></div>`;
-  }
+  } finally { lmWait("findmi", false); }
 }
 function startFirestore() {
   const authDone = () => { const first = !AUTH_LOADED; AUTH_LOADED = true; $("gNoPw").style.display = AUTH ? "none" : ""; if (first) { window.dispatchEvent(new Event("leadmi-auth")); if (!SESSION) restoreSession(); } };
@@ -3113,19 +3182,19 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261222a"></script>
-<script src="labor.js?v=20261223d"></script>
+<script src="labor.js?v=20261223e"></script>
 <script src="uploads.js?v=20261223a"></script>
 <script src="org.js?v=20261223a"></script>
-<script src="staffing.js?v=20261223q" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261223r" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
-<script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261223l"></script>
+<script src="sales.js?v=20261223a"></script>
+<script src="home.js?v=20261223m"></script>
 <script src="closer.js?v=20261223i"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "129";
+window.LEADMI_VERSION = "130";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
