@@ -725,7 +725,9 @@
     const G = withExp(p.G || guideFor(p.num)), div = perTM(A, G), base = sales / div, d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
     const R = p.goal ? null : rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R || p.goal ? null : haveFrom(p.num);
-    return { mix: mixOf(G.mix), sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    const sp = hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null;
+    if (sp) Object.assign(sp, { sales, min: +G.min || DEFAULT_GUIDE.min, avgW: p.avg ? { from: p.avg.per.from, to: p.avg.per.to, n: p.avg.n } : null });
+    return { mix: mixOf(G.mix), sp, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
@@ -765,19 +767,45 @@
       if (first[e.emp] > lo && mondayOf(first[e.emp]) === e.wk) return;        // started that week
       if (last[e.emp] < addDays(hi, -7) && mondayOf(last[e.emp]) === e.wk) return;  // stopped that week
       add(by, e.store, e.role, e.h); add(br, (SIDX()[e.store] || {}).brand || "bk", e.role, e.h); });
-    PH = { key, v: { from, to, by, br } }; return PH.v;
+    PH = { key, v: { from, to, by, br } }; saveHoursCo(); return PH.v;
   }
   // { crew, shift } average hours a week, for the store and for its brand; n = person-weeks behind each
   function hoursPer(num) {
     const V = punchHours(); if (!V) return null;
-    const avg = x => x && x.n ? { v: x.h / x.n, n: x.n } : null, s = V.by[num], b = V.br[(SIDX()[num] || {}).brand || "bk"];
+    const bk = (SIDX()[num] || {}).brand || "bk", sv = !fullView() && HOURS_CO && HOURS_CO.br ? HOURS_CO.br[bk] : null;
+    const avg = x => x && x.n ? { v: x.h / x.n, n: x.n } : null, s = V.by[num], b = sv || V.br[bk];
     return { from: V.from, to: V.to, store: { crew: avg(s && s.crew), shift: avg(s && s.shift) }, co: { crew: avg(b && b.crew), shift: avg(b && b.shift) } };
   }
   // The store's punch history (managers per open hour, salaried hours), straight from Bench Plan's punch summary. Read
   // directly, not through the roster: building the roster asks LMPeopleGoal for goals, which counts people, which would build the roster.
   function histOf(num) {
     const SM = root.LeadMiStaffing; if (num == null || !SM || !SM.history || !root.LM) return null;
-    try { return SM.history(root.LM)[num] || null; } catch (e) { return null; }
+    let h = null; try { h = SM.history(root.LM)[num] || null; } catch (e) { return null; }
+    // managers per open hour is a company number: someone who sees only some stores uses the one an all-stores admin saved
+    if (h && !fullView() && HOURS_CO && +HOURS_CO.ratio > 0 && h.ratio !== +HOURS_CO.ratio) h = Object.assign({}, h, { ratio: +HOURS_CO.ratio });
+    return h;
+  }
+  /* Company hours a week per person (by brand) and managers per open hour, the same whoever looks. Only a browser that
+     loaded every store's punches knows them: an all-stores admin's saves them to config/hours_avg (averages only: no
+     names, no pay), and everyone limited to some stores uses that, so a DM's goals match an admin's. */
+  let HOURS_CO = null, hoursSig = null, hoursLoading = null;
+  function loadHoursCo() {
+    if (HOURS_CO || fullView() || !fsOK()) return Promise.resolve();
+    return hoursLoading || (hoursLoading = FS.getDoc(FS.doc(FS.db, "config", "hours_avg")).then(d => { HOURS_CO = d.exists() ? d.data() : {}; }).catch(() => { HOURS_CO = {}; })
+      .then(() => { PH.key = ""; root.dispatchEvent(new Event("leadmi-goals")); }));
+  }
+  function saveHoursCo() {
+    const S = typeof SESSION !== "undefined" ? SESSION : null, V = PH.v;
+    if (!fullView() || !V || !S || S.role !== "admin" || S._sim || (typeof adminStores === "function" && adminStores()) || !fsOK()) return;
+    let ratio = 0; try { const H = root.LeadMiStaffing && LeadMiStaffing.history(root.LM); ratio = +((Object.values(H || {})[0] || {}).ratio) || 0; } catch (e) {}
+    const r1 = x => Math.round(x * 10) / 10, br = {};
+    Object.entries(V.br).forEach(([b, x]) => { br[b] = { crew: { h: r1(x.crew.h), n: x.crew.n }, shift: { h: r1(x.shift.h), n: x.shift.n } }; });
+    if (!Object.keys(br).length) return;
+    const doc = { br, ratio, from: V.from, to: V.to }, sig = JSON.stringify(doc); if (sig === hoursSig) return; hoursSig = sig;
+    FS.getDoc(FS.doc(FS.db, "config", "hours_avg")).then(d => {
+      const o = d.exists() ? d.data() : null; if (o && JSON.stringify({ br: o.br, ratio: o.ratio, from: o.from, to: o.to }) === sig) return;
+      return FS.setDoc(FS.doc(FS.db, "config", "hours_avg"), Object.assign(doc, { at: Date.now() }));
+    }).catch(e => console.warn("hours average", e));
   }
   function spmhNeed(hours, open, R, spmh, G, num) {
     const H = histOf(num), g = G || {}, P = num != null ? hoursPer(num) : null;
@@ -796,13 +824,14 @@
   }
   function spmhWhy(Q) {
     return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (GM and AGM not counted)`,
-      `This week needs ${nf0.format(Q.hours)} labor hours: sales ÷ ${usd(Q.spmh)} per hour, plus the other Tune settings.`,
-      `Managers: ${Q.ratio} on the clock for each of ${nf0.format(Q.open)} open hours = ${nf0.format(Q.mgr)} hours.`,
-      `The GM and AGM cover about ${nf0.format(Q.sal)} of those${Q.gmAsk ? ` (the GM doesn't clock in, so assumed ${nf0.format(Q.gmA)} a week)` : Q.salFromPunches ? "" : " (a guess until punches load)"}. The other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
-      Q.gmA ? `This week's ${nf0.format(Q.hours)} hours less ${nf0.format(Q.mgr - Q.gmA)} punched manager hours leaves ${nf0.format(Q.crewH)} ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members. (The assumed GM hours aren't in sales per hour.)` : `The other ${nf0.format(Q.crewH)} hours ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members.`,
+      Q.avgW ? `Average week: $${nf0.format(Q.sales)} in sales, from the ${Q.avgW.n} full week${Q.avgW.n === 1 ? "" : "s"} ${dlab(Q.avgW.from, { month: "short", day: "numeric" })} – ${dlab(Q.avgW.to, { month: "short", day: "numeric" })}.` : "",
+      `${Q.avgW ? "That week" : "This week"} needs ${nf0.format(Q.hours)} labor hours: each day's sales ÷ ${usd(Q.spmh)} per hour, never fewer than ${Q.min || 2} people each open hour, plus the other Tune settings.`,
+      `Salaried managers first: the GM and AGM work about ${nf0.format(Q.sal)} hours a week${Q.gmAsk ? ` (the GM doesn't clock in, so counted as ${nf0.format(Q.gmA)})` : Q.salFromPunches ? ", from their punches" : " (a guess until punches load)"}.`,
+      `Hourly people fill the rest. A manager is needed on the clock ${Q.ratio} per open hour${Q.setRatio ? " (set in Tune)" : Q.ratioFromPunches ? " (the company average from punches)" : ""}, so ${nf0.format(Q.open)} open hours need ${nf0.format(Q.mgr)} manager hours. The salaried hours cover ${nf0.format(Math.min(Q.sal, Q.mgr))}; shift managers cover the other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
+      Q.gmA ? `Team members cover what's left: ${nf0.format(Q.hours)} hours less ${nf0.format(Q.mgr - Q.gmA)} punched manager hours leaves ${nf0.format(Q.crewH)} ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members. (The assumed GM hours aren't in sales per hour.)` : `Team members cover what's left: ${nf0.format(Q.crewH)} hours ÷ ${nf1(Q.avgCrew)} hours each = ${Q.crew} team members.`,
       Q.setCrew ? `${nf1(Q.avgCrew)} hours per team member is set in Tune.` : Q.punches ? `Hours per person: what team members and shift managers at every store worked a week, ${dlab(Q.pFrom, { month: "short", day: "numeric" })} – ${dlab(Q.pTo, { month: "short", day: "numeric" })}.` : "No punches loaded: using 25 and 35 hours a week until they are.",
       Q.ownCrew != null ? `This store's own team members work ${nf1(Q.ownCrew)} hours a week${Q.ownShift != null ? `, shift managers ${nf1(Q.ownShift)}` : ""}.` : Q.punches ? "Too few punches at this store to show its own hours." : "",
-      Q.setRatio ? `${Q.ratio} managers per open hour is set in Tune.` : Q.ratioFromPunches ? "" : "1.5 managers per open hour is a guess until punches load."].filter(Boolean).join("\n");
+      Q.setRatio || Q.ratioFromPunches ? "" : "1.5 managers per open hour is a guess until punches load."].filter(Boolean).join("\n");
   }
   const attr = t => esc(t).replace(/"/g, "&quot;");
   function needWhy(N) {   // the working, one plain point a line (shown on hover or tap)
@@ -1050,7 +1079,7 @@
         const d = E.avg - s.avg, more = `${s.fresh} hired in the last 90 days. (${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})`;
           return `<b class="tmtip" tabindex="0" data-tip="${attr(expTip(num, G) + "\n" + more)}">Team Exp ${expLabel(s.avg)}</b> <span class="hmuted">${E.coMissing ? "(company average not saved yet)" : `vs company ${expLabel(E.avg)}`}${Math.abs(d) >= 0.1 ? ` · ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""}</span>${s.fresh ? ` · <b>${s.fresh} new in 90 days</b>` : ""}`; })()}</div>`;
     // people: the number they judge by. An average week's need (12-week average) next to who the store has now
-    const N = weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
+    const N = weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, avg: A }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
     if (N) {
       const H = N.have, need = N.crew + N.shift, Q = N.sp, needH = Q ? Q.crew + Q.shift : null, M = peopleBy(N), use = M.crew + M.shift, hv = H ? H.crew + H.shift : s0 ? s0.n + s0.missing : null;
       const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, gapT = (want, w) => { if (hv == null || want == null) return ""; const g = want - hv;
@@ -1139,7 +1168,7 @@
   function needOf(n, G) {
     const p = ALLP[n] || TM.pics[n]; if (!p || p.none) return null;
     const A = avgWeek(p, G, periodsFor(p.today).week.from); if (!A) return null;
-    const N = weekNeed({ num: n, week: A.D, S: p.S, asOf: p.asOf, G }); if (!N) return null;
+    const N = weekNeed({ num: n, week: A.D, S: p.S, asOf: p.asOf, G, avg: A }); if (!N) return null;
     const M = peopleBy(N), Q = N.sp;
     return { s: N.crew + N.shift, sc: N.crew, ss: N.shift, h: Q ? Q.crew + Q.shift : N.crew + N.shift, hc: Q ? Q.crew : N.crew, hs: Q ? Q.shift : N.shift, m: M.crew + M.shift };
   }
@@ -1439,6 +1468,7 @@
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();
     await loadCrewCo();   // the company crew average, for anyone who sees only some stores
+    await loadHoursCo();  // and the company hours per person and managers per open hour
     if (seq !== renderSeq) return;
     const nums = visibleStores();
     if (!INDEX || !nums.length) { el.innerHTML = `<div class="home"><div class="hcard"><h3>No sales history yet</h3><div class="hnote">${typeof isAllAdmin === "function" && isAllAdmin() ? "Load hourly sales in Settings → Sales history and forecasts will show up here." : "Forecasts show up here once an admin loads sales history."}</div></div></div>`; return; }
@@ -1559,8 +1589,9 @@
   function goalInputs() {
     const LMx = root.LM, P = (LMx && LMx.punches) || [], idx = Object.keys(SIDX()).length;
     if (!fsOK() || !idx || (LMx && !LMx.ready)) return null;
+    if (!fullView() && !HOURS_CO) { loadHoursCo(); return null; }
     return [JSON.stringify(GUIDE.updatedAt || 0), Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(","), idx,
-      LMx ? LMx.ready : "-", P.length, P.length ? P[0].date + P[P.length - 1].date : "", Object.keys((LMx && LMx.people) || {}).length, root.LMHR && LMHR.loaded() ? 1 : 0].join("|");
+      LMx ? LMx.ready : "-", fullView() ? "all" : (HOURS_CO && HOURS_CO.at) || 0, P.length, P.length ? P[0].date + P[P.length - 1].date : "", Object.keys((LMx && LMx.people) || {}).length, root.LMHR && LMHR.loaded() ? 1 : 0].join("|");
   }
   const GOAL_WAIT = { loading: true };
   root.LMPeopleGoal = function (num) {
@@ -1570,7 +1601,7 @@
     if (num in GOALS.v) return GOALS.v[num];
     const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return GOAL_WAIT; }
     let out = null;
-    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true }), M = N && peopleBy(N);
+    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true, avg: A }), M = N && peopleBy(N);
       if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to }; } catch (e) { out = null; }
     return (GOALS.v[num] = out);
   };
