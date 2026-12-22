@@ -208,6 +208,32 @@
   .x { background: none; border: none; font-size: 1.2rem; color: var(--muted); }
   .set-tabs { margin: 10px 18px 2px; flex: none; align-self: flex-start; }
   .set-act { font-size: .78rem; color: var(--ink-2, #334155); margin: 2px 0 8px; }
+  /* one ladder on every tab (org.js) */
+  .org-num { color: var(--muted); font-weight: 600; }
+  .org-crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 0 0 8px; }
+  .org-crumbs .anc { box-shadow: none; }
+  .org-sep { color: var(--faint); font-weight: 700; }
+  .org-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 10px; }
+  .org-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); font: inherit; font-size: .78rem; cursor: pointer; color: var(--ink); }
+  .org-chip:hover { border-color: var(--navy); background: var(--tint); }
+  .org-chip.on { border: 2px solid var(--navy); box-shadow: 0 0 0 3px rgba(37,29,127,.14); padding: 4px 9px; }
+  .org-chipst { font-size: .72rem; font-weight: 700; }
+  .org-panel { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--red, #e8091b); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; scroll-margin-top: 90px; }
+  .org-panel:has(> .stf-panel), .org-panel:has(> .stf-detail) { border: 0; padding: 0; background: none; box-shadow: none; }
+  .org-panel > .stf-panel { margin-top: 0; }
+  .org-ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .org-ph .ttl { font-size: 1.1rem; font-weight: 800; }
+  .org-ph .grow { flex: 1; }
+  .org-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+  .org-act { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: .82rem; font-weight: 800; background: #fee2e2; color: #991b1b; }
+  .org-act.warn { background: #fef3c7; color: #92400e; }
+  .org-act.ok { background: #dcfce7; color: #166534; }
+  .org-act.info { background: var(--tint, #eef2ff); color: var(--navy); }
+  .org-people { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+  .org-people .leaf { margin-top: 0; width: 230px; }
+  .org-people .grp { margin: 8px 0 0; text-align: left; }
+  .org-people .leaf::before { display: none; }
+  .focus .foot { font-size: .8rem; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; }
   .tmtip { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
   .set-pane { display: none; } .set-pane.on { display: block; }
   .ed-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 8px; }
@@ -1146,8 +1172,15 @@ function matchesView(e) {
 /* ============================================================
    RENDER — strip, tree, employees
    ============================================================ */
+function orgFocus() {   // keep focusId (used by search, crumbs and "Add person") on the shared place
+  if (window.LMOrg) LMOrg.on("people", () => { selectedId = null; render(); });
+  if (!orgOn()) return;
+  const P = LMOrg.place(), fm = P.level === "store" ? storeIndex[P.store] : P.level === "all" ? tree.vp : nodeByName(P.level, P[P.level]);
+  focusId = fm ? fm.id : null;
+}
 function render() {
   if (!tree || !SESSION) return;
+  orgFocus();
   renderStrip();
   renderCrumbs();
   renderTree();
@@ -1155,18 +1188,20 @@ function render() {
   $("layout").classList.toggle("has-detail", !!selectedId);
 }
 function renderStrip() {
-  const all = subtreeEmployees(tree.vp).concat(subtreeEmployees(tree.unassigned));
-  const a = aggregate(all);
+  orgEmpMemo = null;
+  const here = orgOn() ? LMOrg.at().here : null;
+  const all = here ? orgEmps(here) : subtreeEmployees(tree.vp).concat(subtreeEmployees(tree.unassigned));
+  const a = aggregate(all), nRest = here ? here.stores.length : Object.keys(storeIndex).length;
   const orphans = seesAll() ? Object.values(employees).filter(e => e.status !== "T" && e.storeNum && !resolveStore(e)).length : 0;
   const t = tone(a.pct);
   $("strip").innerHTML = `
     <div class="stat ${t}"><div class="l">Compliance</div><div class="v c-${t}">${a.pct == null ? "—" : a.pct + "%"}</div><div class="s">${a.compliant} of ${a.tracked} fully certified</div></div>
-    <div class="stat"><div class="l tmtip" tabindex="0" data-tip="${Object.keys(storeIndex).length} restaurants · ${window.LM && LM.people && Object.keys(LM.people).length ? "from RTI time punches" : Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length + " on roster"}">People</div><div class="v">${a.total}</div><div class="s">${Object.keys(storeIndex).length} restaurants</div></div>
+    <div class="stat"><div class="l tmtip" tabindex="0" data-tip="${Object.keys(storeIndex).length} restaurants · ${window.LM && LM.people && Object.keys(LM.people).length ? "from RTI time punches" : Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length + " on roster"}">People</div><div class="v">${a.total}</div><div class="s">${nRest} restaurant${nRest === 1 ? "" : "s"}</div></div>
     <div class="stat bad"><div class="l tmtip" tabindex="0" data-tip="Required certificates not on file.">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">${a.missing ? `<b class="c-bad">Collect ${a.missing}</b>` : ""}</div></div>
     <div class="stat bad"><div class="l tmtip" tabindex="0" data-tip="Certificates past their expiry date.">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">${a.expired ? `<b class="c-bad">Renew ${a.expired}</b>` : ""}</div></div>
     <div class="stat warn"><div class="l tmtip" tabindex="0" data-tip="Certificates that expire within ${config.warnDays || 30} days.">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">${a.expiring ? `<b class="c-warn">Renew soon</b>` : ""}</div></div>
     <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => canSeeTalent(e) && talentLevel(e) === "high").length}</div><div class="s"><a href="#" onclick="setView('hipo');return false;"><b>Show them</b></a></div></div>
-    ${orphans ? `<div class="stat warn"><div class="l tmtip" tabindex="0" data-tip="Roster rows at stores that aren't in FindMi.">Unmatched</div><div class="v c-warn">${orphans}</div><div class="s"><b class="c-warn">Fix in Settings → Stores</b></div></div>` : ""}`;
+    ${orphans ? `<div class="stat warn" style="cursor:pointer" onclick="setFocus('orphans')"><div class="l tmtip" tabindex="0" data-tip="Roster rows at stores that aren't in FindMi.">Unmatched</div><div class="v c-warn">${orphans}</div><div class="s"><b class="c-warn">Fix in Settings → Stores</b></div></div>` : ""}`;
 }
 function findNode(id) {
   if (id === "orphans") return orphanNode();
@@ -1198,10 +1233,16 @@ function childrenOf(node) {
 }
 let focusId = null;
 function focusNode() { return (focusId && findNode(focusId)) || tree.vp; }
-window.setFocus = function (id) { focusId = id; selectedId = null; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+window.setFocus = function (id) {
+  selectedId = null;
+  const n = id && id !== "orphans" && findNode(id), path = n ? pathTo(n.id) : [], nm = k => (path.find(x => x.kind === k) || {}).name || "";
+  if (window.LMOrg && n && LMOrg.stores().length) { focusId = null; LMOrg.go(n.kind === "store" ? { store: digits(n.num) } : { do: nm("do"), dm: nm("dm") }); if (n.kind === "store") LMOrg.reveal(); else window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  focusId = id; render(); window.scrollTo({ top: 0, behavior: "smooth" });
+};
 window.navigate = function (o) { setFocus(o.store || o.dm || o.do || tree.vp.id); };
 
 function renderCrumbs() {
+  if (orgOn()) { $("crumbs").innerHTML = ""; return; }   // the ladder's own pills show where you are, the same on every tab
   const path = pathTo(focusNode().id);
   $("crumbs").innerHTML = path.map((n, i) => (i ? " › " : "") + (i === path.length - 1 ? `<b style="cursor:default;text-decoration:none">${esc(n.name)}</b>` : `<b onclick="setFocus('${n.id}')">${esc(n.name)}</b>`)).join("");
 }
@@ -1233,7 +1274,49 @@ function countLabel(node) {
   return [dms ? dms + " DM" + (dms === 1 ? "" : "s") : "", st ? st + " direct store" + (st === 1 ? "" : "s") : ""].filter(Boolean).join(" · ") || kids.length + " groups";
 }
 
+// Certifications on the shared ladder (org.js): same levels, cards and order as Bench Plan, Sales and Closer stores.
+const orgOn = () => !!(window.LMOrg && focusId !== "orphans" && LMOrg.stores().length);
+let orgEmpMemo = null;
+function orgEmps(n) {
+  const m = orgEmpMemo || (orgEmpMemo = {});
+  const at = num => m[num] || (m[num] = storeIndex[num] ? storeEmployees(storeIndex[num]) : []);
+  return n.kind === "store" ? at(n.num) : [].concat(...n.stores.map(s => at(s.num)));
+}
+const orgFm = n => n.kind === "all" ? tree.vp : n.kind === "store" ? storeIndex[n.num] || null : nodeByName(n.kind, n.name);
+function certOrgCard(n) {
+  const a = aggregate(orgEmps(n)), fm = orgFm(n);
+  const gm = n.kind === "store" && fm ? (fm.managers || []).find(m => /^gm$/i.test(m.title || "")) : null;
+  return `${gm ? `<div class="sub">${esc("GM " + personName(gm.name))}</div>` : ""}${meterHtml(a)}
+    <div class="foot"><span>${n.kind === "store" ? `${a.total} ${a.total === 1 ? "person" : "people"}` : ""}</span><span>${a.tracked ? a.compliant + "/" + a.tracked + " certified" : ""}${a.missing + a.expired ? ` · <span class="c-bad">${a.missing + a.expired} gaps</span>` : ""}${a.expiring ? ` · <span class="c-warn">${a.expiring} expiring</span>` : ""}</span></div>
+    ${fm && window.laborLine ? laborLine(fm) : ""}${fm ? talentCount(fm) : ""}`;
+}
+function certPanel(n) {
+  const fm = orgFm(n), all = orgEmps(n), a = aggregate(all), list = all.filter(matchesView), onRoster = all.some(e => !e._ghost);
+  let h = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span>
+    <span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${fm && fm.pos ? personChip(fm) : ""}${meterHtml(a)}
+    ${LMOrg.place().floor !== "store" ? `<button class="btn xs" data-orgp="${esc(JSON.stringify({ do: n.row.do, dm: n.row.dm, store: "" }))}">Close</button>` : ""}</div>`;
+  h += LMOrg.actions([
+    a.missing ? { text: `Collect ${a.missing}`, tip: `${a.missing} required certificate${a.missing === 1 ? " is" : "s are"} not on file. Click "Gaps only" to see who.` } : null,
+    a.expired ? { text: `Renew ${a.expired}`, tip: "Certificates past their expiry date." } : null,
+    a.expiring ? { text: `${a.expiring} expiring soon`, tone: "warn", tip: `Certificates that expire within ${config.warnDays || 30} days.` } : null,
+    !onRoster ? { text: "No roster for this store", tone: "warn", tip: "Only FindMi's GM/AGM are known here. Import a punch file, or add a store alias in Settings if payroll uses a different number." } : null,
+  ], a.tracked ? "✓ Everyone is certified" : "Nothing to collect");
+  if (fm) h += laborFocus(fm) + talentFocus(fm);
+  h += `<div class="org-people">`;
+  if (!list.length) h += `<div class="empty">${view === "all" ? "Nobody on the roster for this store." : "Nobody matches this filter here."}</div>`;
+  let lastPos = null;
+  list.forEach(e => { if (e.pos !== lastPos) { h += `<div class="grp">${esc(posLabel(e.pos))}${e.pos ? "s" : ""}</div>`; lastPos = e.pos; } h += empLeaf(e); });
+  return h + `</div>`;
+}
+function certChip(n) { const a = aggregate(orgEmps(n)); return a.missing + a.expired ? `<span class="c-bad">${a.missing + a.expired} gaps</span>` : a.tracked ? `<span class="c-ok">✓</span>` : ""; }
 function renderTree() {
+  orgEmpMemo = null;
+  if (!orgOn()) return renderTreeFm();
+  $("tree").innerHTML = LMOrg.chart({ card: certOrgCard, chip: certChip, panel: certPanel,
+    focus: f => { const g = orgFm(f), a = aggregate(orgEmps(f)); return `<div class="fm">${g && g.pos ? personChip(g) : ""}${meterHtml(a)}</div>${g ? laborFocus(g) + talentFocus(g) : ""}`; } });
+  LMOrg.bind($("tree"));
+}
+function renderTreeFm() {
   const f = focusNode();
   const path = pathTo(f.id);
   let h = `<div class="chart">`;
@@ -2302,16 +2385,10 @@ function savePlace(p) {
   PLACE = fullPlace(p);
   try { sessionStorage.setItem(PLACE_KEY, JSON.stringify(Object.assign({}, PLACE, { tab: currentTab }))); } catch (e) {}
 }
-// what the tab you're leaving is zoomed in on
+// what the tab you're leaving is zoomed in on. Tabs on the shared ladder (org.js) move PLACE itself, so it's already right.
 function readPlace(tab) {
-  if (tab === "staffing" && window.LMBenchPlace) return LMBenchPlace.get();
-  if (tab === "people" && tree) {
-    const path = pathTo(focusNode().id), at = k => (path.find(n => n.kind === k) || {}).name || "";
-    const st = path.find(n => n.kind === "store");
-    return st ? { store: st.num } : { do: at("do"), dm: at("dm") };
-  }
-  if (tab === "home" && window.LMSalesPlace) { const s = LMSalesPlace.get(); return s.store ? { store: s.store } : { do: PLACE.do, dm: PLACE.dm }; }   // back to "All my stores" leaves the store
-  if (tab === "closer" && window.LMCloserPlace) { const d = LMCloserPlace.get(); return !d.dm ? { do: PLACE.do } : d.dm === PLACE.dm ? PLACE : { dm: d.dm }; }
+  if (tab === "people" && tree && focusId === "orphans") return PLACE;
+  if (tab === "home" && window.LMSalesPlace && !LMSalesPlace.org) { const s = LMSalesPlace.get(); return s.store ? { store: s.store } : { do: PLACE.do, dm: PLACE.dm }; }
   return PLACE;
 }
 // only the parts of a place this person can see (after "View as", or someone else signing in on this browser tab)
@@ -2328,17 +2405,11 @@ function placeInScope(p) {
   // a GM's single store, or a DM's own district, is where they start anyway: no need to hold them anywhere
   return store ? { do: dO, dm, store } : dm && SESSION.role === "director" ? { do: dO, dm, store: "" } : {};
 }
-// open the tab you're going to at that place
+// open the tab you're going to at that place (tabs on the shared ladder read PLACE when they draw)
 function applyPlace(tab) {
   const p = placeInScope(PLACE);
-  if (tab === "staffing" && window.LMBenchPlace) { if (p.do || p.dm || p.store) LMBenchPlace.set(p); }   // nothing yet: a GM still lands on their own store
-  else if (tab === "people" && tree) {
-    const n = (p.store && (storeIndex[p.store] || storeIndex[digits(p.store)])) || nodeByName("dm", p.dm) || nodeByName("do", p.do);
-    if (n) { focusId = n.id; selectedId = null; }
-    else if (!p.store && !p.dm && !p.do && seesAll()) { focusId = null; selectedId = null; }
-  }
-  else if (tab === "home" && window.LMSalesPlace) LMSalesPlace.set(p);
-  else if (tab === "closer" && window.LMCloserPlace) LMCloserPlace.set(p);
+  if (tab === "people" && tree && focusId === "orphans") { focusId = null; selectedId = null; }
+  else if (tab === "home" && window.LMSalesPlace && !LMSalesPlace.org) LMSalesPlace.set(p);
 }
 window.LMPlace = { get: () => PLACE, read: readPlace, apply: applyPlace };
 let placeReady = false;   // a tab has been shown to this person, so its place is theirs to keep (not an empty view after a refresh)
@@ -2414,6 +2485,7 @@ window.jumpToEmp = function (id) {
   const e = employees[id] || Object.values(storeIndex).map(n => storeEmployees(n).find(x => x.id === id)).find(Boolean); clearSearch();
   const st = e && resolveStore(e);
   focusId = st ? st.id : "orphans";
+  if (st && orgOn()) savePlace({ store: digits(st.num) });   // the shared place follows, so the other tabs open at this store too
   selectedId = id; selectedVirtualNode = null; render();
   setTimeout(() => { const el = document.querySelector(".leaf.sel"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60);
 };
@@ -2979,10 +3051,11 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261222a"></script>
 <script src="labor.js?v=20261222e"></script>
 <script src="uploads.js?v=20261222c"></script>
-<script src="staffing.js?v=20261222h" onerror="this.remove()"></script>
+<script src="org.js?v=20261222a"></script>
+<script src="staffing.js?v=20261222j" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261222r"></script>
-<script src="closer.js?v=20261222d"></script>
+<script src="home.js?v=20261222t"></script>
+<script src="closer.js?v=20261222e"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>

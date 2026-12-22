@@ -1,0 +1,180 @@
+/* LeadMi: one ladder for every tab.
+   Bench Plan, Certifications, Sales and Closer stores all show the same levels, with the same cards in the same order:
+     the whole company (a card per Director) > one Director (a card per District Manager) > one District Manager (a card per store) > one store, opened.
+   Where you are lives in one place (PLACE in index.html), so switching tabs keeps the level and the store; only what the cards say changes.
+   A tab hands in what its cards say and what its opened store shows; this file draws the rest. */
+(function (root) {
+  "use strict";
+  const NODO = "No Director of Operations", NODM = "No District Manager";
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const strip = n => String(n == null ? "" : n).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const G = {   // index.html's globals, read late (this file loads before some of them are set)
+    session() { try { return typeof SESSION !== "undefined" ? SESSION : null; } catch (e) { return null; } },
+    seesAll() { try { return typeof seesAll === "function" ? seesAll() : true; } catch (e) { return true; } },
+    place() { try { return typeof PLACE !== "undefined" && PLACE ? PLACE : {}; } catch (e) { return {}; } },
+    aliases() { try { return (typeof config !== "undefined" && config && config.storeAliases) || {}; } catch (e) { return {}; } },
+    tab() { try { return typeof currentTab !== "undefined" ? currentTab : ""; } catch (e) { return ""; } },
+  };
+  // a payroll / punch store number -> the FindMi number the rest of the app uses
+  function numOf(n, known) {
+    n = strip(n); if (!n || known[n]) return n;
+    const al = strip(G.aliases()[n]); return al && known[al] ? al : n;
+  }
+  function inScope(num) {
+    const S = G.session();
+    if (!S || G.seesAll() || !S.stores) return true;
+    return S.stores.has(num) || S.stores.has(String(num));
+  }
+
+  /* ---------- the stores and the tree ---------- */
+  let memo = { key: null, list: [] };
+  // Every store this person can see: FindMi's (through LM.stores) plus any store that only shows up in the punches.
+  function stores() {
+    const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session();
+    const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll()].join("|");
+    if (memo.key === key && memo.list.length) return memo.list;
+    const out = {};
+    Object.entries(known).forEach(([k, s]) => {
+      const num = strip(s.num || k); if (!num || !inScope(num)) return;
+      out[num] = { num, name: String(s.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim() || "Store " + num,
+        dm: s.dmName && s.dmName !== "Not in FindMi" ? s.dmName : NODM, do: s.doName || NODO };
+    });
+    Object.values(people).forEach(p => {
+      if (!p || p.status === "inactive") return;
+      const num = numOf(p.store, known); if (!num || out[num] || !inScope(num)) return;
+      out[num] = { num, name: "Store " + num, dm: NODM, do: NODO, punchOnly: true };
+    });
+    const last = (x, none) => x === none ? 1 : 0;
+    const list = Object.values(out).sort((a, b) => last(a.do, NODO) - last(b.do, NODO) || a.do.localeCompare(b.do)
+      || last(a.dm, NODM) - last(b.dm, NODM) || a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name) || a.num.localeCompare(b.num, undefined, { numeric: true }));
+    memo = { key, list };
+    return list;
+  }
+  function storeByNum(num) { num = strip(num); return stores().find(s => s.num === num) || null; }
+  const node = (kind, name, list, extra) => Object.assign({ kind, name, stores: list, nums: new Set(list.map(s => s.num)) }, extra || {});
+  function dosOf(list) { return [...new Set(list.map(s => s.do))]; }
+  function dmsOf(list) { return [...new Set(list.map(s => s.dm))]; }
+  function subOf(n) {
+    if (n.kind === "all") return `${plural(dosOf(n.stores).length, "Director")} of Operations · ${plural(n.stores.length, "store")}`;
+    if (n.kind === "do") return `${plural(dmsOf(n.stores).length, "District Manager")} · ${plural(n.stores.length, "store")}`;
+    if (n.kind === "dm") return plural(n.stores.length, "store");
+    return "";
+  }
+  // The highest level this person can stand on: the office sees the whole company; a Director their own; a DM their district; a one-store GM their store.
+  function floor() {
+    const L = stores();
+    if (G.seesAll() || !L.length) return "all";
+    if (L.length === 1) return "store";
+    if (dmsOf(L).length === 1) return "dm";
+    if (dosOf(L).length === 1) return "do";
+    return "all";
+  }
+  const RANK = { all: 0, do: 1, dm: 2, store: 3 };
+  // Where you are, made to fit: names this person can't see are dropped, and you never stand above your floor.
+  function place() {
+    const L = stores(), P = G.place() || {}, fl = floor();
+    let st = P.store ? L.find(s => s.num === strip(P.store)) : null;
+    let dm = st ? st.dm : P.dm && L.some(s => s.dm === P.dm) ? P.dm : "";
+    let dO = st ? st.do : dm ? (L.find(s => s.dm === dm) || {}).do : P.do && L.some(s => s.do === P.do) ? P.do : "";
+    if (dm && dO && !L.some(s => s.dm === dm && s.do === dO)) dO = (L.find(s => s.dm === dm) || {}).do || "";
+    if (RANK[fl] >= RANK.do && !dO) dO = (L[0] || {}).do || "";
+    if (RANK[fl] >= RANK.dm && !dm) dm = (L.find(s => s.do === dO) || L[0] || {}).dm || "";
+    if (fl === "store" && !st) st = L[0] || null;
+    const level = st ? "store" : dm ? "dm" : dO ? "do" : "all";
+    return { level, floor: fl, do: dO || "", dm: dm || "", store: st ? st.num : "", storeRow: st };
+  }
+  // the nodes at a place: the one in focus, the ones above it, and the cards under it
+  function at(p) {
+    p = p || place();
+    const L = stores(), all = node("all", "All Directors", L);
+    const doN = p.do ? node("do", p.do, L.filter(s => s.do === p.do)) : null;
+    const dmN = p.dm ? node("dm", p.dm, L.filter(s => s.dm === p.dm && (!p.do || s.do === p.do))) : null;
+    const kidsOf = n => n.kind === "all" ? dosOf(n.stores).map(d => node("do", d, n.stores.filter(s => s.do === d)))
+      : n.kind === "do" ? dmsOf(n.stores).map(d => node("dm", d, n.stores.filter(s => s.dm === d), { do: n.name }))
+      : n.kind === "dm" ? n.stores.map(s => node("store", s.name, [s], { num: s.num, row: s, do: s.do, dm: s.dm })) : [];
+    const focus = p.level === "store" ? dmN || doN || all : p.level === "dm" ? dmN : p.level === "do" ? doN : all;
+    const above = [];
+    if (RANK[p.floor] === 0 && p.level !== "all") above.push(all);
+    if (doN && RANK[p.floor] <= 1 && RANK[p.level] > 1) above.push(doN);
+    if (dmN && p.level === "store" && RANK[p.floor] <= 2) above.push(dmN);
+    return { place: p, all, focus, above, kids: kidsOf(focus), here: p.level === "store" ? node("store", p.storeRow.name, [p.storeRow], { num: p.storeRow.num, row: p.storeRow, do: p.do, dm: p.dm }) : focus };
+  }
+  // the stores (FindMi numbers) under where you are
+  function here() { return at().here.stores; }
+
+  /* ---------- moving ---------- */
+  const listeners = {};
+  function placeOf(n) {
+    if (!n || n.kind === "all") return { do: "", dm: "", store: "" };
+    if (n.kind === "do") return { do: n.name, dm: "", store: "" };
+    if (n.kind === "dm") return { do: n.do || (n.stores[0] || {}).do || "", dm: n.name, store: "" };
+    return { do: n.do, dm: n.dm, store: n.num };
+  }
+  function go(p) {
+    p = Object.assign({ do: "", dm: "", store: "" }, p || {});
+    try { if (typeof savePlace === "function") savePlace(p); } catch (e) { console.warn("place", e); }
+    const t = G.tab(), fn = listeners[t];
+    if (fn) fn(p);
+  }
+  function on(tab, fn) { listeners[tab] = fn; }
+
+  /* ---------- drawing ---------- */
+  const enc = p => esc(JSON.stringify(placeOf(p)));
+  function pill(n) { return `<div class="anc" tabindex="0" role="button" data-orgp="${enc(n)}"><span class="kind ${n.kind === "all" ? "vp" : n.kind}">${n.kind === "all" ? "All" : n.kind.toUpperCase()}</span>${esc(n.name)}</div>`; }
+  function leafHead(n, label) {
+    const k = n.kind === "all" ? "vp" : n.kind;
+    return `<div class="lh"><span class="kind ${k}">${label || (n.kind === "all" ? "All" : n.kind === "store" ? "Store" : n.kind.toUpperCase())}</span><div class="grow"><div class="ttl">${esc(n.name)}${n.kind === "store" ? ` <span class="org-num">#${esc(n.num)}</span>` : ""}</div></div></div>`;
+  }
+  /* opts:
+       card(n)   -> what a card under the focus says (HTML)
+       focus(n)  -> what the card in focus says (HTML)
+       chip(n)   -> a short status for a store in the row above an opened store (HTML)
+       panel(n)  -> the opened store (HTML); its action items go first
+       leafClass -> extra class on every card
+       below     -> HTML under the cards when no store is open (a table, a list)  */
+  function chart(opts) {
+    const A = at(), p = A.place, o = opts || {};
+    const cls = o.leafClass ? " " + o.leafClass : "";
+    if (!stores().length) return `<div class="empty">${esc(o.empty || "No stores yet.")}</div>`;
+    if (p.level === "store") {
+      const sibs = p.floor === "store" ? [] : A.kids;
+      return `<div class="org org-at-store">
+        ${A.above.length ? `<nav class="org-crumbs" aria-label="Where you are">${A.above.map(pill).join('<span class="org-sep">›</span>')}</nav>` : ""}
+        ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b> <span class="org-num">#${esc(n.num)}</span>${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
+        <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
+    }
+    const f = A.focus;
+    return `<div class="chart org">
+      ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
+      <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
+        ${o.focus ? o.focus(f) : ""}</div>
+      <div class="stem"></div><div class="roots-wrap"><div class="roots">${A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("") || '<div class="empty">Nothing here.</div>'}</div></div>
+      ${o.below || ""}</div>`;
+  }
+  // Clicks on any card, pill or chip move you there (and Enter / Space do too).
+  function bind(el) {
+    if (!el) return;
+    el.querySelectorAll("[data-orgp]").forEach(t => {
+      const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return; let p = {}; try { p = JSON.parse(t.dataset.orgp); } catch (x) {} go(p); if (p.store) reveal(); };
+      t.addEventListener("click", goT);
+      if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(); } });
+    });
+  }
+  // after opening a store, make sure its action items are on screen
+  function reveal() {
+    setTimeout(() => {
+      const el = document.querySelector(".org-at-store"); if (!el) return;
+      const hd = document.querySelector("body > header, header"), top = el.getBoundingClientRect().top - (hd ? hd.getBoundingClientRect().height : 0) - 8;
+      if (top < 0 || top > window.innerHeight * .35) window.scrollBy({ top, behavior: "smooth" });
+    }, 30);
+  }
+  // A store's action items: short and bold, the why on hover. items: [{ text, tone: "bad"|"warn"|"ok", tip }]
+  function actions(items, empty) {
+    const tip = t => t ? ` tabindex="0" data-tip="${esc(t)}"` : "";
+    const list = (items || []).filter(Boolean);
+    return `<div class="org-acts" role="list">${list.length ? list.map(i => `<span role="listitem" class="org-act ${i.tone || "bad"}${i.tip ? " tmtip" : ""}"${tip(i.tip)}>${i.text}</span>`).join("") : `<span class="org-act ok">${esc(empty || "✓ Nothing to do here")}</span>`}</div>`;
+  }
+
+  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, NODO, NODM };
+})(window);
