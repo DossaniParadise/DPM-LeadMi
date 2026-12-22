@@ -114,6 +114,24 @@ test("editing: ticked editors in their own stores, admins everywhere, nobody els
   await assertSucceeds(setDoc(doc(admin(), "bench", "nostore"), { fmStore: "103" }, { merge: true }));
 });
 
+test("high potential: GMs, DMs and Directors flag people below them at their own stores, and change nothing else", async () => {
+  const flag = (role, on, lvl, o) => Object.assign({ hipo: on, hipoBy: role + "@x.com", hipoName: "Someone", hipoAt: Date.now(), hipoLvl: lvl, updatedAt: Date.now() }, o);
+  const dmNE = () => as("coach", ["", "101", "102"], { lmEmail: "dm2@x.com" });   // a DM who isn't a ticked editor
+  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), flag("manager", true, "agm"), { merge: true }));
+  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), flag("manager", false, "agm"), { merge: true }));
+  await assertSucceeds(setDoc(doc(gm(), "bench", "crew1"), flag("manager", true, "tm", { fmStore: "101", name: "Crew One", role: "Crew" })));
+  await assertFails(setDoc(doc(gm(), "bench", "gm1"), flag("manager", true, "gm", { fmStore: "101", name: "The GM", role: "Mgmt Salary" })));   // not the GM
+  await assertFails(setDoc(doc(gm(), "bench", "d102"), flag("manager", true, "tm"), { merge: true }));                // not another store
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), flag("manager", true, "tm", { code: "R" }), { merge: true }));  // nothing but the flag
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), flag("manager", true, "tm", { hipoBy: "someone@else.com" }), { merge: true }));   // signed by themselves
+  await assertFails(setDoc(doc(gm(), "bench", "new101"), flag("manager", true, "tm", { fmStore: "101", slot: "gm" })));
+  await assertSucceeds(setDoc(doc(dmNE(), "bench", "gm1"), flag("coach", true, "gm", { hipoBy: "dm2@x.com", fmStore: "101", name: "The GM", role: "Mgmt Salary" })));   // a DM can flag the GM
+  await assertFails(setDoc(doc(gm(), "bench", "gm1"), flag("manager", false, "agm"), { merge: true }));               // and a GM can't undo it by calling them an AGM
+  await assertSucceeds(setDoc(doc(DO(), "bench", "d103"), flag("director", true, "gm"), { merge: true }));
+  await assertFails(setDoc(doc(as("viewer"), "bench", "d101"), flag("viewer", true, "tm"), { merge: true }));
+  await assertFails(setDoc(doc(dmNE(), "bench", "d101"), { code: "R" }, { merge: true }));                           // still not an editor
+});
+
 test("only admins import or change settings, so nobody can make themselves an editor", async () => {
   for (const db of [gm(), dm(), support()]) {
     for (const [col, id] of [["config", "app"], ["config", "auth"], ["config", "sales_index"], ["config", "labor_guide"], ["labor_days", "d101"], ["labor_people", "d101"], ["labor_payroll", "p"], ["labor_pay_store", "d101"], ["labor_hr", "roster"], ["labor_hr_store", "d101"], ["labor_cost_store", "d101"], ["labor_imports", "1"], ["sales_hourly", "101_2026-12"], ["sales_imports", "1"], ["login_codes", "x"]])

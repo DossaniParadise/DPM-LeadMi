@@ -675,6 +675,15 @@
     }
   }
   const stamp = () => ({ by: G.editor(), at: Date.now() });
+  // High potential: who set it and when, and which box the person is in (the database rules let a GM flag anyone but the GM).
+  const hipoStamp = (on, lvl) => { const S = G.session() || {}; let C = null; try { C = typeof CLAIMS !== "undefined" ? CLAIMS : null; } catch (e) {} return { hipo: on, hipoBy: (C && C.lmEmail) || S.email || G.editor(), hipoName: G.editor(), hipoAt: Date.now(), hipoLvl: lvl || "tm" }; };
+  // Who may flag someone without being an editor: GMs anyone below GM, DMs and Directors anyone on their stores' benches.
+  const lvlIn = (s, eid) => ["gm", "agm", "shift", "tm"].find(k => s[k].some(p => p.eid === eid)) || "tm";
+  function canFlag(sec) {
+    if (G.canEdit()) return true;
+    const v = viewer();
+    return v === "gm" ? sec !== "gm" : v === "dm" || v === "do";
+  }
 
   // Everyone currently at each FindMi store, from the saved roster history (or the punches as a fallback)
   function peopleByStore(LM) {
@@ -754,6 +763,8 @@
       const hord = p => typeof p.doc.hipoOrder === "number" ? p.doc.hipoOrder : Infinity;
       all.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc))).forEach(p => hipo.push(p));
       hipo.sort((a, b) => hord(a) - hord(b) || 0);
+      // A store login doesn't see whether its GM is flagged (that's for their DM and up).
+      if (viewer() === "gm" && !(typeof isAdmin === "function" && isAdmin())) { for (let i = hipo.length - 1; i >= 0; i--) if (gm.includes(hipo[i])) hipo.splice(i, 1); }
       const T = storeTargets(num, LM), target = T.shift;
       const counts = {}; CODES.forEach(c => counts[c] = 0);
       all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
@@ -963,6 +974,8 @@
         ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
           ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
+        ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
+        ${hipoSet.has(p) && d.hipoAt ? `<div class="stf-note" style="margin:-2px 0 8px">★ Flagged by ${esc(d.hipoName || d.hipoBy || "")} · ${esc(new Date(d.hipoAt).toLocaleDateString())}</div>` : ""}
         <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
           <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || (hrD && hrD.n) || "")}"${!d.hired && hrD && hrD.n ? ' class="from-hr"' : ""}>` : hireCell(p, M.trackFrom)}</div></div>
         ${edit && !d.hired ? (hrD && hrD.n ? `<div class="stf-note"><span tabindex="0" data-tip="${esc(LMHR.tip(hrD))}">From HR report</span>. Type over it to correct it here; clear it to go back to the HR date.</div>` : p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : "") : ""}
@@ -993,7 +1006,7 @@
       ${covTile(s)}
       ${pick ? drawer(pick) : ""}
       <datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors."}</div>
+      <div class="stf-sec stf-note">${edit ? "Drag a tile into the box it belongs in, or between two tiles to set the order (on a phone, press and hold first). Dragging into High Potential adds a yellow copy and keeps the person in their own box; drag the copy out to unflag them. Tap a tile to edit its code, hire date, mentor and comments. Changes save right away." : (canFlag("tm") ? "Tap a tile for details, and to mark someone as ★ high potential. Unlock editing to move people and set codes, comments and mentors." : "Tap a tile for details. Unlock editing to move people and set codes, comments and mentors.")}</div>
     </div>`;
   }
 
@@ -1111,7 +1124,7 @@
     const eid = src.dataset.eid, copy = src.hasAttribute("data-copy"), base = r => ({ fmStore: sel.num, name: r.dataset.name, role: r.dataset.role });
     // High Potential is a flag: dropping in adds a copy (the person stays in their position box), dragging the copy out removes it.
     if (drop.sec === "hipo" || copy) {
-      if (drop.sec !== "hipo") { await saveDoc(eid, { ...base(src), hipo: false, hipoOrder: null, ...stamp() }); rerenderLast(); return; }
+      if (drop.sec !== "hipo") { await saveDoc(eid, { ...base(src), hipoOrder: null, ...stamp(), ...hipoStamp(false, lvlIn(sel, eid)) }); rerenderLast(); return; }
       const list = tilesIn(board, "hipo").filter(x => x.dataset.eid !== eid);
       let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
       if (at < 0) at = list.length;
@@ -1119,7 +1132,7 @@
       const jobs = list.map((r, i) => {
         const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
         if (!isSrc && d.hipoOrder === i) return null;
-        return saveDoc(r.dataset.eid, Object.assign({ ...base(r), hipoOrder: i }, isSrc ? { hipo: true, ...stamp() } : {}));
+        return saveDoc(r.dataset.eid, Object.assign({ ...base(r), hipoOrder: i }, isSrc ? { ...stamp(), ...hipoStamp(true, lvlIn(sel, r.dataset.eid)) } : {}));
       });
       rerenderLast(); await Promise.all(jobs); rerenderLast(); return;
     }
@@ -1213,6 +1226,11 @@
       }));
       const hpc = dr.querySelector("[data-hp]");
       if (hpc) hpc.addEventListener("change", () => {
+        if (!G.canEdit()) {   // GMs, DMs and Directors who aren't editors: just the flag on this one person
+          const eid = dr.dataset.eid, had = BENCH.docs[eid];
+          saveDoc(eid, Object.assign(had ? {} : { fmStore: sel.num, name: dr.dataset.name, role: dr.dataset.role }, hipoStamp(hpc.checked, lvlIn(sel, eid)))).then(() => renderNow());
+          return;
+        }
         const t = el.querySelector(`.stf-tile[data-copy][data-eid="${global.CSS.escape(dr.dataset.eid)}"]`) || el.querySelector(`.stf-tile:not([data-copy])[data-eid="${global.CSS.escape(dr.dataset.eid)}"]`);
         if (t) placeTile(el.querySelector(".stf-board"), sel, t, hpc.checked ? { sec: "hipo", before: null } : { sec: "tm", before: null }).then(() => renderNow());
       });
