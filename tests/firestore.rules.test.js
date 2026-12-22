@@ -13,7 +13,7 @@ const as = (role, stores, over) => env.authenticatedContext("u_" + role, Object.
 const gm = o => as("manager", ["101"], o), dm = o => as("coach", ["", "101", "102"], o), DO = () => as("director", ["", "101", "102", "103"]);
 const admin = () => as("admin"), support = () => as("support"), nobody = () => env.unauthenticatedContext().firestore();
 const EDITORS = { "coach@x.com": true, "support@x.com": true };
-const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store", labor_cost_store: "store", talent_manager: "storeNum" };
+const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store", labor_cost_store: "store", labor_roster_store: "store", talent_manager: "storeNum" };
 const SALES = ["sales_hourly", "sales_daily", "labor_variance"];
 
 test.before(async () => {
@@ -280,4 +280,11 @@ test("Company crew average: everyone reads it, only an all-stores admin writes i
   await assertFails(setDoc(ca(admin()), { n: 5 }));
   for (const db of [gm(), DO(), bkAdmin]) await assertSucceeds(getDoc(ca(db)));
   await assertFails(getDoc(ca(nobody())));
+});
+
+test("Roster averages: only an all-stores admin writes them", async () => {
+  const r = db => doc(db, "labor_roster_store", "101"), v = { v: 2, store: "101", w: 12.5, h: 26, M: 2000 };
+  for (const db of [as("admin", ["", "101"], { lmEmail: "bk@x.com" }), DO(), dm(), gm(), support()]) await assertFails(setDoc(r(db), v));
+  await assertSucceeds(setDoc(r(admin()), v));
+  await assertSucceeds(getDoc(r(gm()))); await assertFails(getDoc(doc(as("manager", ["102"]), "labor_roster_store", "101")));
 });

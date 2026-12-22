@@ -97,6 +97,7 @@ service cloud.firestore {
     match /labor_people/{id}     { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && !('rate' in request.resource.data); }
     match /labor_pay_store/{id}  { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
     match /labor_hr_store/{id}   { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
+    match /labor_roster_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if allTune() && request.resource.data.v == 2; }   // store averages only, from an all-stores admin's browser
     match /labor_cost_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
     // Labor, every store in one document, with pay: admins only
     match /labor_payroll/{id}    { allow read, write: if admin(); }      // hourly rates
