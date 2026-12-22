@@ -290,6 +290,43 @@
     tag(eid, name, store) { const r = this.find(eid, name, store); return r && r.n ? `<span class="pill na" tabindex="0" data-tip="${esc(this.tip(r))}">${esc(this.label(r.n))}</span>` : ""; }
   };
 
+  /* ---------- team member roster inputs (home.js tuner: BK's budget-based team member count) ----------
+     Per store, over the last full weeks of punches loaded here (up to 12):
+       w  average team member wage (hours-weighted)        h  average weekly hours of a team member who worked that week
+       M  weekly cost of hourly shift managers (with OT)   tm / sm  how many team members / shift managers worked
+     So that nobody can work out one person's pay from a store's numbers, a store with fewer than 5 team members uses the
+     company's average team member wage, and one with fewer than 3 shift managers prices their hours at the company's
+     average shift manager wage. Needs pay rates, so only an admin's browser works these out; everyone else reads the
+     per-store copy (labor_roster_store) it saves. */
+  const ROSTER_WEEKS = 12, MIN_TM = 5, MIN_SM = 3;
+  function rosterInputs() {
+    if (LM.costs || !(LM.punches || []).length || !LM.available) return null;   // no pay rates in this browser
+    const days = [...new Set(LM.punches.map(p => p.date))].sort(); if (!days.length) return null;
+    let to = days[days.length - 1]; const ws = weekStart(to); if (addDays(ws, 6) > to) to = addDays(ws, -1); else to = addDays(ws, 6);
+    let from = addDays(to, -7 * ROSTER_WEEKS + 1); while (from < days[0]) from = addDays(from, 7);
+    const weeks = Math.round((new Date(to) - new Date(from)) / 864e5 + 1) / 7; if (weeks < 4) return null;
+    const out = {}, co = { tm: { c: 0, h: 0 }, sm: { c: 0, h: 0 } };
+    compute(from, to).list.forEach(s => {
+      const r = { tm: 0, sm: 0, tmH: 0, tmW: 0, tmCost: 0, smH: 0, smCost: 0 };
+      Object.values(s.emps).forEach(e => {
+        if (e.salaried || !(e.hours > 0)) return;
+        if (e.role === "Mgmt Hrly") { r.sm++; r.smH += e.hours; r.smCost += e.cost || 0; if (e.rate > 0) { co.sm.c += e.cost; co.sm.h += e.hours; } }
+        else { r.tm++; r.tmH += e.hours; r.tmW += Object.keys(e.weeks).length; r.tmCost += e.cost || 0; if (e.rate > 0) { co.tm.c += e.cost; co.tm.h += e.hours; } }
+      });
+      out[s.num] = r;
+    });
+    const cw = g => g.h ? g.c / g.h : 0, r2 = x => Math.round(x * 100) / 100, res = {};
+    Object.entries(out).forEach(([n, r]) => {
+      if (!r.tm || !r.tmW) return;
+      const ownW = r.tm >= MIN_TM, ownM = r.sm >= MIN_SM;
+      const w = ownW ? r.tmCost / r.tmH : cw(co.tm), M = (ownM ? r.smCost : r.smH * cw(co.sm)) / weeks;
+      if (!(w > 0)) return;
+      res[n] = { w: r2(w), h: Math.round(r.tmH / r.tmW * 10) / 10, M: Math.round(M), n: Math.round(r.tmW / weeks * 10) / 10, tm: r.tm, sm: r.sm, coW: !ownW, coM: !ownM, from, to, weeks };
+    });
+    return res;
+  }
+  window.LMRoster = () => rosterInputs();
+
   /* ---------- derived ---------- */
   let payIdx = {}, groupIdx = {}, rateMed = {};
   const scoped = () => !!(window.SESSION_SCOPED && window.SESSION_SCOPED());
@@ -525,7 +562,7 @@
     loadScope = sc;
     // a person limited to some stores keeps no copies of other stores' data from an earlier, wider sign-in on this browser
     if (sc) {
-      await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store", "labor_cost_store"].map(c => FSync.keepOnly(c, sc))
+      await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store", "labor_cost_store", "labor_roster_store"].map(c => FSync.keepOnly(c, sc))
         .concat(FSync.keepOnly("bench", { field: "fmStore", values: sc.values })));
     }
     const admin = typeof isAdmin === "function" && isAdmin();
@@ -569,6 +606,7 @@
        labor_pay_store/{from}_{to}_{store}   payroll hours, no rates
        labor_hr_store/{store}                start dates, no salaries or home ZIPs
        labor_cost_store/{store}              rates: {"{from}_{to}": cost per hour worked, hourly and salaried together}
+       labor_roster_store/{store}            team member roster inputs: store averages only (rosterInputs)
      Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice.
      The rules refuse copies without v: COPY_V, so a tab still running an older version can't put pay back. */
   const COPY_V = 2;
@@ -590,7 +628,7 @@
     if (!(typeof isAdmin === "function" && isAdmin()) || LM.costs) return;
     const ref = FS.doc(FS.db, "labor_hr", "store_copies"), snap = await FS.getDoc(ref);
     let was = snap.exists() ? snap.data() : {}; const again = was.v !== COPY_V;   // copies from before pay was taken out: write them all again
-    const next = { v: COPY_V, pay: Object.assign({}, was.pay), hr: was.hr || {}, cost: Object.assign({}, was.cost) }, ops = [], now = Date.now();
+    const next = { v: COPY_V, pay: Object.assign({}, was.pay), hr: was.hr || {}, cost: Object.assign({}, was.cost), roster: was.roster || "" }, ops = [], now = Date.now();
     const byStore = (rows, key) => { const o = {}; rows.forEach(r => { const s = String(key(r) || ""); if (s && !s.includes("/")) (o[s] = o[s] || []).push(r); }); return o; };
     const copy = (old, groups, sig, col, id, extra) => {
       if (old && old.sig === sig && !again) return old;
@@ -608,6 +646,8 @@
       const groups = byStore(rows, r => (LM.people[r.e] || {}).store);
       next.hr = copy(next.hr, groups, hash(JSON.stringify(groups)), "labor_hr_store", s => s, {});
     }
+    const ros = rosterInputs();
+    if (ros && Object.keys(ros).length) { const sig = hash(JSON.stringify(ros)); if (next.roster !== sig || again) { next.roster = sig; Object.entries(ros).forEach(([s, r]) => ops.push(["labor_roster_store", s, Object.assign({ v: COPY_V, store: s, updatedAt: now }, r)])); } }
     const cost = {};
     Object.entries(blendedRates()).forEach(([k, o]) => { const sig = hash(JSON.stringify(o)); if (next.cost[k] === sig) return; next.cost[k] = sig; Object.entries(o).forEach(([s, v]) => (cost[s] = cost[s] || {})[k] = v); });
     Object.entries(cost).forEach(([s, rates]) => ops.push(["labor_cost_store", s, { v: COPY_V, store: s, rates, updatedAt: now }]));

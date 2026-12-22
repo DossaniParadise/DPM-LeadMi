@@ -1747,9 +1747,13 @@ function renderSimBanner() {
   b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : "every store"} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
 }
 // The Sales tab (forecasts, suggested labor and the SPMH tuning) is for admins only.
+// Sales: GMs and up see it for their own stores (the database only hands them those stores' sales).
+// Tuning stays inside it for admins and ticked Directors (home.js tunePurview).
+const SALES_ROLES = ["admin", "support", "viewer", "director", "coach", "manager"];
+function seesSales() { return !!SESSION && SALES_ROLES.includes(SESSION.role); }
 function syncAdminTabs() {
-  const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (b) b.style.display = isAdmin() ? "" : "none";
-  if (!isAdmin() && currentTab === "home") setTab("staffing");
+  const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (b) b.style.display = seesSales() ? "" : "none";
+  if (!seesSales() && currentTab === "home") setTab("staffing");
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2879,15 +2883,15 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261222a"></script>
-<script src="labor.js?v=20261222c"></script>
+<script src="labor.js?v=20261222d"></script>
 <script src="uploads.js?v=20261222a"></script>
 <script src="staffing.js?v=20261222f" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221g"></script>
-<script src="home.js?v=20261222f"></script>
+<script src="home.js?v=20261222l"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "90";
+window.LEADMI_VERSION = "92";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
