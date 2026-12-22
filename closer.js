@@ -24,7 +24,6 @@
    ============================================================ */
 (function (root) {
   "use strict";
-  const PAGE = 100;
   const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
   const MIN = HOME_MIN_MILES;   // 15 miles (index.html): the owner found 10 too sensitive
   // Miles closer to home, per kind: same job ("side") and a step up ("grow"). Separate so each can be tuned.
@@ -223,38 +222,27 @@
   root.LMHome = { MIN, MILES, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
 
   /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
-  const css = `
-  .cls h2 { font-size: 1.05rem; color: var(--navy); } .cls .lead { color: var(--muted); font-size: .82rem; margin: 2px 0 12px; max-width: 860px; }
-  .cls button.stat { font: inherit; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; cursor: pointer; color: inherit; }
-  .cls button.stat:hover { background: var(--tint); } .cls button.stat[aria-pressed="true"] { background: var(--tint-2); box-shadow: inset 0 0 0 2px var(--navy); }
-  .cls .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
-  .cls .bar label { display: block; font-size: .68rem; font-weight: 700; color: var(--muted); margin-bottom: 2px; } .cls .bar .n { margin-left: auto; font-size: .8rem; color: var(--muted); }
-  .cls .box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; }
-  .cls table { width: 100%; border-collapse: collapse; font-size: .84rem; } .cls th { text-align: left; font-size: .68rem; color: var(--muted); padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
-  .cls td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; } .cls tr:last-child td { border-bottom: 0; }
-  .cls td .sub { display: block; font-size: .74rem; color: var(--muted); } .cls td.save b { font-size: 1rem; color: var(--navy); white-space: nowrap; }
-  .cls .who { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--navy); text-align: left; } .cls .who:hover { text-decoration: underline; }
-  .cls .more { padding: 10px; text-align: center; }
-  @media (max-width: 760px) { .cls .bar > div { flex: 1 1 45%; } .cls .bar select { width: 100%; } .cls .bar .n { flex: 1 1 100%; margin: 0; } .cls .who { min-height: 32px; font-size: .95rem; } .cls .stat .s { display: block; } .cls .strip { grid-template-columns: 1fr 1fr; } }`;
-
-  const person = e => `<button class="who" data-person="${esc(e.id)}" title="Open in Certifications">${esc(e.name)}</button><span class="sub">${esc(posLabel(e.pos))}</span>`;
-  const store = (n, sub) => `${esc(storeLabel(n))} #${esc(n.num)}<span class="sub">${sub}</span>`;
-  const ui = { all: false };
+  const job = e => `<span class="sub">${esc(posLabel(e.pos))}</span>`;
+  // Why someone has no usable home ZIP, in words a District Manager or HR can act on
+  function zipWhy(e, fix) {
+    const r = LMHR.find(e.eid, e.name, e.storeNum);
+    if (!r) { const m = fix[e.eid]; return m && m.hr ? `In Paycom as ${m.hr}?` : "Not found in Paycom"; }
+    if (!r.z) return "Add their ZIP in Paycom";
+    return zipLL(r.z) ? "Store has no address in FindMi" : `Fix ZIP ${r.z} in Paycom`;
+  }
   function renderHomePane() {
     const el = $("setPaneHomes"); if (!el) return;
     if (!isAdmin()) { el.innerHTML = ""; return; }
-    if (!$("closerCss")) { const st = document.createElement("style"); st.id = "closerCss"; st.textContent = css; document.head.appendChild(st); }
     if (!root.LMHR || !LMHR.loaded() || !Object.keys(LM.people || {}).length) { el.innerHTML = `<div class="empty">Loading people and home ZIP codes. If this stays, import the HR report in Uploads.</div>`; return; }
     if (!zipsReady()) { el.innerHTML = `<div class="empty">Loading ZIP code locations…</div>`; return; }
-    const D = build(), far = D.rows.filter(r => r.own >= FAR), noZip = D.noZip;
-    const L = (list, cols, row) => list.length ? `<div class="box"><table><thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${(ui.all ? list : list.slice(0, PAGE)).map(row).join("")}</tbody></table>${!ui.all && list.length > PAGE ? `<div class="more"><button class="btn" data-all>Show all ${list.length}</button></div>` : ""}</div>` : `<div class="empty">Nobody.</div>`;
-    el.innerHTML = `<div class="cls"><p class="lead">Home ZIPs come from the HR report. A badge on a person's tile shows when they live at least ${MIN} miles closer to another store that's short in their position. These two lists are for fixing the data behind it.</p>
-      <div class="sect">Address to check (${far.length}) ${root.tipHtml ? tipHtml(`Their home ZIP is ${FAR}+ miles from their store.\nIt may be an old address. Check it in HR.`) : ""}</div>
-      ${L(far, ["Person", "Works at", "Home ZIP"], r => `<tr><td>${person(r.e)}</td><td>${store(r.node, `${miles(r.own)} from home · ${esc(r.dm)}`)}</td><td>${esc(r.zip)}</td></tr>`)}
-      <div class="sect" style="margin-top:14px">No home ZIP (${noZip.length}) ${root.tipHtml ? tipHtml("No home ZIP found for them, so they can't be checked.\nImport the HR report in Uploads.") : ""}</div>
-      ${L(noZip, ["Person", "Works at"], r => `<tr><td>${person(r.e)}</td><td>${store(r.node, esc(r.dm))}</td></tr>`)}</div>`;
+    const D = build(), far = D.rows.filter(r => r.own >= FAR), noZip = D.noZip, fix = {};
+    (LMFix.rows() || []).forEach(m => { fix[m.eid] = m; });
+    const items = (list, todo) => list.map(r => ({ num: r.node.num, name: r.e.name, e: r.e, todo: todo(r) }));
+    const card = xs => `<div class="fixr zip h"><span>Person</span><span>Store</span><span>What to fix</span></div>${xs.map(x => `<div class="fixr zip"><span><button class="who" data-person="${esc(x.e.id)}" title="Open in Certifications">${esc(x.name)}</button> ${job(x.e)}</span><span>${esc(x.store)}</span><span>${esc(x.todo)}</span></div>`).join("")}`;
+    const part = (title, tip, list, top) => `<div class="sect"${top ? ` style="margin-top:0"` : ""}>${title} (${list.length}) ${root.tipHtml ? tipHtml(tip) : ""}</div>${list.length ? LMFix.board(list, card) : `<div class="empty">Nobody.</div>`}`;
+    el.innerHTML = part("Address to check", `Their home ZIP is ${FAR}+ miles from their store.\nIt may be an old address.`, items(far, r => `Still at ZIP ${r.zip}? ${Math.round(r.own)} mi away`), true)
+      + part("No home ZIP", "Without one, we can't tell if another store is closer to home.", items(noZip, r => zipWhy(r.e, fix)));
     el.querySelectorAll("[data-person]").forEach(b => b.addEventListener("click", () => { closeModal("setModal"); setTab("people"); jumpToEmp(b.dataset.person); }));
-    el.querySelectorAll("[data-all]").forEach(b => b.addEventListener("click", () => { ui.all = true; renderHomePane(); }));
   }
   root.renderHomePane = renderHomePane;
 
