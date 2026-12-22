@@ -1,7 +1,7 @@
 /* LeadMi: floaters, people who clock in at more than one store.
    LeadMi keeps each person at one store (the one with the most hours lately), and only that store counts them. This finds
-   their other stores from the last 4 weeks of punches, for the "Floats" badge, the "Also work here" row on the other
-   store's sheet, the Floaters tile and list, and the warning when their hours at all stores together pass 40 in a week.
+   their other stores from the last 4 weeks of punches, for the "Floats" badge, their tile among the people at every other
+   store they work at (in the box for the job they do there), the Floaters tile and list, and the warning when their hours at all stores together pass 40 in a week.
    It never changes anyone's headcount.
 
    People are matched by employee number (hashed), never by name: two people can share a name.
@@ -24,8 +24,8 @@
   const r1 = h => Math.round(h * 10) / 10;
 
   /* o: { punches, people, numOf(store), nameOf(num) }
-     Returns { from, to, rows: [{ e, n, sal, home, kind, stores: [{ num, name, h, shifts, first, last }], weeks: [{ from, h, stores }] }] }.
-     stores: most hours first. weeks: only the weeks they worked at more than one store. */
+     Returns { from, to, rows: [{ e, n, sal, home, kind, stores: [{ num, name, h, shifts, first, last, box }], weeks: [{ from, h, stores }] }] }.
+     stores: most hours first. box: the job they clock in as at that store, "shift" (any manager) or "tm". weeks: only the weeks they worked at more than one store. */
   function find(o) {
     const all = o.punches || [], people = o.people || {};
     let to = ""; all.forEach(p => { if (p.date > to) to = p.date; });
@@ -36,8 +36,8 @@
       if (p.date < from) from = p.date;
       const h = +p.hours || 0; if (!p.empId || h <= 0) return;
       const w = who[p.empId] || (who[p.empId] = { stores: {}, weeks: {}, sal: 0, h: 0, name: "", at: "", times: [] }), num = o.numOf(p.store);
-      const s = w.stores[num] || (w.stores[num] = { num, h: 0, days: new Set(), first: p.date, last: p.date });
-      s.h += h; s.days.add(p.date); if (p.date < s.first) s.first = p.date; if (p.date > s.last) s.last = p.date;
+      const s = w.stores[num] || (w.stores[num] = { num, h: 0, days: new Set(), first: p.date, last: p.date, mgr: 0 });
+      s.h += h; if (/m(gm|ana)/i.test(p.role || "")) s.mgr += h; s.days.add(p.date); if (p.date < s.first) s.first = p.date; if (p.date > s.last) s.last = p.date;
       const m = monday(p.date), k = w.weeks[m] || (w.weeks[m] = {}); k[num] = (k[num] || 0) + h;
       w.h += h; if (/salar/i.test(p.role || "")) w.sal += h;
       if (p.date >= w.at) { w.at = p.date; w.name = ((p.first || "") + " " + (p.last || "")).trim(); }
@@ -47,7 +47,7 @@
     Object.entries(who).forEach(([e, w]) => {
       const st = Object.values(w.stores); if (st.length < 2) return;
       const P = people[e] || {}; if (P.status === "inactive") return;
-      const stores = st.sort((a, b) => b.h - a.h).map(s => ({ num: s.num, name: o.nameOf(s.num), h: r1(s.h), shifts: s.days.size, first: s.first, last: s.last }));
+      const stores = st.sort((a, b) => b.h - a.h).map(s => ({ num: s.num, name: o.nameOf(s.num), h: r1(s.h), shifts: s.days.size, first: s.first, last: s.last, box: s.mgr > s.h / 2 ? "shift" : "tm" }));
       const weeks = Object.entries(w.weeks).filter(([, k]) => Object.keys(k).length > 1)
         .map(([f, k]) => ({ from: f, h: r1(Object.values(k).reduce((a, b) => a + b, 0)), stores: Object.keys(k).length })).sort((a, b) => a.from < b.from ? -1 : 1);
       // on the clock at two stores at once: a real minute of overlap, not one punch ending as the next begins
@@ -141,18 +141,26 @@
   }
   const floatPill = r => counted(r) ? P("lmfloat", "⇄ Floats", tip(r)) : "";
   // on a person's tile in the store that counts them
-  function badge(eid) { const r = one(eid); return r ? floatPill(r) + overPill(r) + checkPill(r) : ""; }
+  function badge(eid, p, num) {
+    // a manager FindMi lists at a store that counts them elsewhere has a tile here with no employee number: go by name at this store
+    const r = one(eid) || (p && p.ghost ? at([num]).find(x => root.LeadMiStaffing.samePerson(x.n, p.fmName || p.name)) : null); return r ? floatPill(r) + overPill(r) + checkPill(r) : "";
+  }
 
-  /* ---------- "Also work here": the other store's sheet, under the boxes and outside the board, so nobody can be dragged into it ---------- */
-  // s: a benchModel store. canOpen(num): the person's own store is one this viewer can open.
-  function alsoHere(s, canOpen) {
-    const mine = new Set(s.people.map(p => p.eid));
-    const L = at([s.num]).filter(r => !mine.has(r.e) && (r.kind !== "once" || over(r))); if (!L.length) return "";
-    return `<div class="fl-wrap"><section class="stf-bk fl-here"><header><span class="n">⇄ Also work here</span><span class="c">${L.length}</span><span class="stf-note">Counted at their own store, not here</span></header>
-      <div class="stf-tiles">${L.map(r => {
-        const h = r.stores.find(x => x.num === s.num), own = r.stores.find(x => x.num === r.home) || r.stores.find(x => x.num !== s.num);
-        return `<div class="fl-tile"><div class="nm">${who(r, canOpen)}</div><div class="sub"><span>${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</span><span>Own store: ${esc(label(own))}</span></div>
-          <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("")}</div></section></div>`;
+  /* ---------- the other stores they work at ----------
+     A person belongs to one store, so every other store's boxes have to be told about them: these tiles sit right after the
+     store's own people, in the box for the job they do there. They aren't in the store's numbers and can't be dragged. */
+  // Who floats into a store (s: a benchModel store). Leaves out anyone already on its sheet, including a manager FindMi lists here.
+  function into(s) {
+    const mine = new Set(s.people.map(p => p.eid)), SF = root.LeadMiStaffing;
+    return at([s.num]).filter(r => !mine.has(r.e) && (r.kind !== "once" || over(r)) && !s.people.some(p => p.ghost && SF.samePerson(r.n, p.fmName || p.name)));
+  }
+  // box: "shift" or "tm". Returns { n, html }. canOpen(num): the person's main store is one this viewer can open.
+  function tiles(s, box, canOpen) {
+    const L = into(s).filter(r => (r.stores.find(x => x.num === s.num).box || (r.sal ? "shift" : "tm")) === box);
+    return { n: L.length, html: L.map(r => {
+      const h = r.stores.find(x => x.num === s.num), own = r.stores.find(x => x.num === r.home) || r.stores.find(x => x.num !== s.num);
+      return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div>
+        <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : r.kind === "once" ? P("lmfloat", "⇄ Covered a shift", tip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("") };
   }
   const who = (r, canOpen) => canOpen(r.home) ? `<button type="button" class="who" data-goto="${esc(r.home + "|" + r.e)}">${esc(nice(r.n))}</button>` : `<b>${esc(nice(r.n))}</b>`;
   const movedTo = r => { const s = r.stores.slice().sort((a, b) => a.first < b.first ? 1 : -1)[0]; return `At ${s.name} since ${day(s.first)}`; };
@@ -176,15 +184,15 @@
   }
 
   const css = `.stf .pill.lmfloat{background:#e6f0ff;color:#1d4f91}
-    .stf .fl-wrap{padding:0 14px 12px;background:var(--bg,#eaecf2)} .stf .fl-here .stf-note{margin-left:auto}
-    .stf .fl-tile{border:1px dashed var(--line-2,#c5cbd8);border-radius:8px;padding:8px 10px;background:var(--surface-2,#f7f8fb);display:grid;gap:4px;align-content:start;min-width:0}
+    .stf .fl-tile{width:200px;border:1px dashed var(--navy,#251d7f);border-radius:9px;padding:8px 10px;background:var(--surface-2,#f7f8fb);display:grid;gap:4px;align-content:start;min-width:0}
     .stf .fl-tile .nm{font-weight:700} .stf .fl-tile .sub{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:.76rem;color:var(--muted,#64748b)}
     .stf .fl-tile .who{font:inherit;font-weight:700;color:var(--navy,#251d7f);background:none;border:0;padding:0;cursor:pointer;text-align:left} .stf .fl-tile .who:hover{text-decoration:underline}
+    @media (max-width:700px){.stf .fl-tile{width:calc(50% - 5px)}}
     .stf .fl-list summary{cursor:pointer;font-weight:700;font-size:.8rem;padding:8px 12px;color:var(--muted,#64748b)}`;
   if (root.document) {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     let t; const later = () => { memo = null; clearTimeout(t); t = setTimeout(publish, 3000); };
     ["leadmi-data", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, later));
   }
-  root.LMFloat = { find, over, result, at, one, counted, badge, alsoHere, summary, listHtml, publish };
+  root.LMFloat = { find, over, result, at, one, counted, badge, into, tiles, summary, listHtml, publish };
 })(typeof window !== "undefined" ? window : globalThis);

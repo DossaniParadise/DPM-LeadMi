@@ -35,3 +35,7 @@ test("same name with different numbers, a store alias, people who left and old p
   assert.deepEqual(run([P("1", "a", D(1), 8), P("2", "a", D(2), 8)], { a: { status: "inactive", store: "1" } }), []);
   assert.deepEqual(run([P("2", "a", "2026-11-01", 8), P("1", "a", D(18), 8)]), []);
 });
+test("each store keeps the job they do there", () => {
+  const [r] = run([P("1", "a", D(1), 8, { role: "Mgmt Hrly" }), P("1", "a", D(3), 8, { role: "Mgmt Hrly" }), P("2", "a", D(2), 5), P("2", "a", D(4), 5)]);
+  assert.deepEqual(r.stores.map(s => [s.num, s.box]), [["1", "shift"], ["2", "tm"]]);
+});
