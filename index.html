@@ -583,7 +583,8 @@
 
 <header>
   <div class="brand"><h1><leadmi-logo on="dark"></leadmi-logo><span id="verHead" class="verhead"></span></h1></div>
-  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i><span class="tl">Bench &amp; Staffing</span><span class="ts">Bench</span></button><button class="tab" data-tab="labor" onclick="setTab('labor')"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">👥</i><span class="tl">People &amp; Certs</span><span class="ts">People</span></button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store"><i aria-hidden="true">📈</i>Sales</button></nav>
+  <nav class="tabs" id="tabs"><button class="tab on" data-tab="staffing" onclick="setTab('staffing')"><i aria-hidden="true">📋</i>Bench Plan</button><button class="tab" data-tab="people" onclick="setTab('people')"><i aria-hidden="true">🎓</i>Certifications</button><!-- Labor and Sales are hidden for now (their data still loads for Bench Plan); remove style="display:none" to bring them back -->
+    <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
     <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
@@ -1990,7 +1991,7 @@ function startCodeAuth() {
 const TALENT = { high: { label: "★ High potential", cls: "hipo" }, promo: { label: "Promotable", cls: "promo" }, watch: { label: "Develop / watch", cls: "watch" } };
 const READY = { now: "Ready now", m6: "Ready in ≤ 6 months", m12: "Ready in 6–12 months", later: "1 year +" };
 /* High potential has one home: the Bench plan's flag on bench/{eid} (hipo true/false, or the HP section).
-   People & Certs reads and writes that same flag, so marking someone in either tab shows in both.
+   Certifications reads and writes that same flag, so marking someone in either tab shows in both.
    "Promotable" and "Develop / watch" have no bench equivalent and stay on the person's talent record. */
 function hipoFlag(e) {
   const d = e && e.eid ? benchDocs()[e.eid] : null;
@@ -2014,7 +2015,7 @@ function talentFocus(f) {
 function laborFocus(f) {
   if (!window.laborLine) return "";
   const l = laborLine(f); if (!l) return "";
-  return l.replace("</div>", f.kind === "store" ? ` <a href="#" onclick="openLaborStore(${jsq(f.num)});return false;" style="margin-left:auto">Labor detail →</a></div>` : ` <a href="#" onclick="setTab('labor');return false;" style="margin-left:auto">Labor tab →</a></div>`);
+  return l;   // the Labor tab is hidden for now, so no "Labor detail" link
 }
 function hrOf(e) { return window.LMHR && LMHR.loaded() ? LMHR.find(e.eid, e.name, e.storeNum) : null; }
 function yearsTag(e) { return window.LMHR && LMHR.loaded() ? LMHR.tag(e.eid, e.name, e.storeNum) + homeTag(e) : ""; }
@@ -2173,7 +2174,30 @@ function phoneCards() {
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
   window.addEventListener("resize", kick);
 })();
+// Bench Plan and Certifications open to the same Director, District Manager or store when you switch between them.
+function nodeByName(kind, name) {
+  let hit = null; if (!tree || !name) return null;
+  const walk = n => { if (hit) return; if (n.kind === kind && n.name === name) { hit = n; return; }
+    (n.children || []).forEach(walk); (n.stores || []).forEach(walk); (n.directStores || []).forEach(walk); };
+  walk(tree.vp); walk(tree.unassigned); return hit;
+}
+function carryPlace(from, to) {
+  const B = window.LMBenchPlace; if (!B || !tree) return;
+  if (from === "staffing" && to === "people") {
+    const p = B.get();
+    const n = (p.store && (storeIndex[p.store] || storeIndex[digits(p.store)])) || nodeByName("dm", p.dm) || nodeByName("do", p.do);
+    if (n) { focusId = n.id; selectedId = null; }
+    else if (!p.store && !p.dm && !p.do && seesAll()) { focusId = null; selectedId = null; }
+    if (SESSION) render();
+  } else if (from === "people" && to === "staffing") {
+    const path = pathTo(focusNode().id), at = k => (path.find(n => n.kind === k) || {}).name || "";
+    const st = path.find(n => n.kind === "store");
+    const lmS = st && ((window.LM && LM.stores) || {})[st.num];
+    B.set({ do: at("do"), dm: (lmS && lmS.dmName) || at("dm"), store: st ? st.num : "" });
+  }
+}
 window.setTab = function (t) {
+  if (currentTab && currentTab !== t) { try { carryPlace(currentTab, t); } catch (e) { console.warn("carry place", e); } }
   currentTab = t;
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.body.classList.toggle("tab-people", t === "people");
@@ -2815,8 +2839,8 @@ function syncEmployeeWatch() {
 </script>
 <script src="fsync.js?v=20261221d"></script>
 <script src="labor.js?v=20261222a"></script>
-<script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261222a" onerror="this.remove()"></script>
+<script src="uploads.js?v=20261222a"></script>
+<script src="staffing.js?v=20261222b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221g"></script>
 <script src="home.js?v=20261221r"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
