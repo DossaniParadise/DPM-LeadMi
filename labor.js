@@ -782,17 +782,18 @@
     items.forEach(x => { const d = storeInfo(storeOf(x)).dmName || "No District Manager"; if (!g.has(d)) g.set(d, []); g.get(d).push(x); });
     return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, xs]) => [d, xs.sort((a, b) => String(storeInfo(storeOf(a)).name).localeCompare(storeInfo(storeOf(b)).name) || (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name))]);
   }
-  function hrWide() { const m = document.querySelector("#labImpModal .modal"); if (m) m.classList.toggle("full", !!document.querySelector("#labImpList .hr-link")); }
+  function hrWide() { const m = document.querySelector("#labImpModal .modal"); if (m) m.classList.toggle("full", !!document.querySelector("#labImpList details[open] .hr-link")); }
   function hrPreview(HR) {
     const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
     const sg = sugg.sort((a, b) => (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name));
     const hrName = r => cleanName(r.f + " " + r.l);
     return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes (admins only). Hourly pay rates are not saved; those come from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
       <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
-      ${sg.length ? `<details open style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches: names that are spelled differently in RTI and the HR report. Tick the ones that are the same person. Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath.</summary>
-        <div class="hrdm" style="margin-top:6px;">${groupByDm(sg, x => x.p.store).map(([d, xs]) => `<section><h4>${esc(d)} <span>${xs.length} ${xs.length === 1 ? "person" : "people"} · ${new Set(xs.map(x => x.p.store)).size} ${new Set(xs.map(x => x.p.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid one">${xs.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" ${x.strong ? "checked" : ""}>
+      ${sg.length ? `<details style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches, not applied: names spelled differently in RTI and the HR report. Only exact matches are saved unless you open this and tick the ones that are the same person.</summary>
+        <div style="margin-top:6px;font-size:.76rem;">Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath. ${sg.some(x => x.strong) ? `<button type="button" class="btn xs" data-hrtick="strong">Tick the ${sg.filter(x => x.strong).length} close spellings</button> ` : ""}<button type="button" class="btn xs" data-hrtick="none">Untick all</button></div>
+        <div class="hrdm" style="margin-top:6px;">${groupByDm(sg, x => x.p.store).map(([d, xs]) => `<section><h4>${esc(d)} <span>${xs.length} ${xs.length === 1 ? "person" : "people"} · ${new Set(xs.map(x => x.p.store)).size} ${new Set(xs.map(x => x.p.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid one">${xs.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" data-strong="${x.strong ? 1 : 0}">
           <b>${esc(x.p.name)}</b><span class="muted">↔</span><b>${esc(hrName(x.row))}</b><span>${esc(storeInfo(x.p.store).name)}</span><span class="why">${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></label>`).join("")}</div></section>`).join("")}</div>
-        <div class="muted" style="font-size:.72rem;margin-top:4px;">Close spellings are ticked for you; guesses based on one shared name are not. Ticked pairs are remembered. Unticked ones are remembered as different people and won't be suggested again. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
+        <div class="muted" style="font-size:.72rem;margin-top:4px;">Nothing here is ticked for you. Ticked pairs are saved as the same person. Unticked ones are left alone: they get no start date and will be suggested again next time. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
       ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
   /* ---------- Name mismatches for HR: RTI vs HR report names, to fix at the source ---------- */
@@ -883,10 +884,11 @@
       if (boxes.length) {
         const L = { links: Object.assign({}, (LM.hrLinks || {}).links), rejects: Object.assign({}, (LM.hrLinks || {}).rejects) };
         boxes.forEach(b => { const e = b.dataset.eid, k = b.dataset.key;
-          if (b.checked) { L.links[e] = k; if (L.rejects[e]) L.rejects[e] = L.rejects[e].filter(x => x !== k); }
-          else L.rejects[e] = [...new Set((L.rejects[e] || []).concat(k))]; });
-        ops.push(["labor_hr", "links", { links: L.links, rejects: L.rejects, by: who, updatedAt: now }]);
-        log("info", `HR name matches: ${boxes.filter(b => b.checked).length} confirmed, ${boxes.filter(b => !b.checked).length} marked as different people`);
+          // Unticked pairs are left alone (not saved as "different people"), so only exact matches apply by default.
+          if (b.checked) { L.links[e] = k; if (L.rejects[e]) L.rejects[e] = L.rejects[e].filter(x => x !== k); } });
+        const nOk = boxes.filter(b => b.checked).length;
+        if (nOk) ops.push(["labor_hr", "links", { links: L.links, rejects: L.rejects, by: who, updatedAt: now }]);
+        log("info", `HR name matches: ${nOk} confirmed, ${boxes.length - nOk} left alone (not matched)`);
       }
       // dedupe ops (last write wins) and commit in batches
       const final = new Map(); ops.forEach(([c, id, d]) => final.set(c + "/" + id, [c, id, d]));
@@ -1158,6 +1160,8 @@
       const tr = e.target.closest("tr.st");
       if (tr) { ui.sel = ui.sel === tr.dataset.store ? null : tr.dataset.store; renderLabor(); }
     });
+    $("labImpList").addEventListener("toggle", hrWide, true);
+    $("labImpList").addEventListener("click", e => { const t = e.target.closest("[data-hrtick]"); if (!t) return; e.preventDefault(); const strong = t.dataset.hrtick === "strong"; document.querySelectorAll("#labImpList .hr-link").forEach(b => b.checked = strong && b.dataset.strong === "1"); });
     $("labBody").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-dmk]")) { e.preventDefault(); e.target.click(); } });
     loadData();
   }
