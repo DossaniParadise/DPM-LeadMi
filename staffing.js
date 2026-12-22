@@ -1132,7 +1132,7 @@
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
@@ -1144,7 +1144,7 @@
       const v = target == null ? null : have - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
-      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Drag someone here") : "Nobody here yet"}</div>` : "";
+      const empty = !list.length && !seats ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
         <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
         <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${seats}${empty}</div></section>`;
@@ -1157,7 +1157,7 @@
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
         <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
-        ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}
+        ${edit ? `<span class="lbl">Job</span><div class="stf-moveto"><span class="stf-note" style="flex:1 1 100%">${esc(SLOT_NAME[sec] || box[sec] || "")}. To change it, update the HR system.</span>
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
           ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
@@ -1224,7 +1224,8 @@
     return { codes, targets, promos, unmatched, noStore: [...new Set(noStore)] };
   }
 
-  /* Bench sheet boxes: drag a tile into another box (GM, AGM, Shift Managers, HiPo, Team Members) or between two tiles.
+  /* Bench sheet boxes: drag a tile between two tiles in its box to change the order, or into High Potential to flag them.
+     A drop in another job box snaps back (placeTile): jobs come from the HR system, not from here.
      Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
   /* A subtle arrow from someone to consider promoting to the open seat above them: the first person for each kind of
      open seat, or just whoever the pointer is on. Drawn over the board, so it follows wrapping on phones; redrawn when the board resizes. */
@@ -1346,9 +1347,10 @@
     else drop = i < mine.length - 1 ? { sec: t.dataset.sec, before: mine[i + 2] ? mine[i + 2].dataset.eid : null } : bi < order.length - 1 ? { sec: order[bi + 1], before: (tilesIn(board, order[bi + 1])[0] || {}).dataset?.eid || null } : null;
     if (!drop) return;
     const eid = t.dataset.eid;
-    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${global.eid.replace(/["\\]/g, "\\$&")}"]`); if (g) g.focus(); });
+    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${eid.replace(/["\\]/g, "\\$&")}"]`); if (g) g.focus(); });
   }
-  // Save where a tile was dropped: its box ("slot") and the order of everyone in that box ("slotOrder").
+  const jobNote = () => { const m = "This doesn't change their job. Update it in the HR system."; if (typeof global.toast === "function") global.toast(m); else console.info(m); };
+  // Save where a tile was dropped: the order of everyone in its box ("slotOrder"). Only High Potential, a flag, takes people from another box.
   async function placeTile(board, sel, src, drop) {
     const eid = src.dataset.eid, copy = src.hasAttribute("data-copy"), base = r => ({ fmStore: sel.num, name: r.dataset.name, role: r.dataset.role });
     // High Potential is a flag: dropping in adds a copy (the person stays in their position box), dragging the copy out removes it.
@@ -1365,6 +1367,8 @@
       });
       rerenderLast(); await Promise.all(jobs); rerenderLast(); return;
     }
+    // A drag into another box doesn't change anyone's job (the owner's call): it snaps back and says where to change it.
+    if (drop.sec !== src.dataset.sec) { jobNote(); rerenderLast(); return; }
     const list = tilesIn(board, drop.sec).filter(x => x !== src);
     let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
     if (at < 0) at = list.length;
