@@ -554,6 +554,7 @@
   // Plain-words gap: "Hire 2" / "Full" / "1 extra", with an icon so it doesn't rely on color
   // A store's badge shows the shortage first: extra team members don't cover missing shift managers.
   function storeGap(s) {
+    if (s.noPunch) return `<span class="stf-gap over" tabindex="0" data-tip="No punches from this store in LeadMi yet, so it can't say who's needed.\nImport its time punches on the Labor tab.">No punch data</span>`;
     const short = Math.max(0, -s.varShift) + Math.max(0, -s.varTeam), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
     const up = upCount(s);
@@ -857,7 +858,9 @@
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
       const doName = (lmS && lmS.doName) || "";
-      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: tm.length - T.team, variance: shift.length + tm.length - target - T.team, counts, candidates, people: all });
+      // No punches at all (only FindMi names, or nobody): there's nothing to measure, so the store isn't "short" anything.
+      const noPunch = !all.some(p => !p.ghost);
+      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, noPunch, varShift: noPunch ? 0 : shift.length - target, varTeam: noPunch ? 0 : tm.length - T.team, variance: noPunch ? 0 : shift.length + tm.length - target - T.team, counts, candidates, people: all });
     });
     // Within each District Manager, the stores that need the most help come first.
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || need(b) - need(a) || a.name.localeCompare(b.name));
@@ -906,7 +909,7 @@
         : "Every store has the people it needs.",
       ready: a.ready ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.R + s.counts.R1); return r ? { v: r, t: `${r} ready` } : null; }, "Ready to move up now or within a month:", "") : "",
       promo: a.promo ? LMOrg.tipLines(n, g => { const r = sum(g, upCount); return r ? { v: r, t: `${r} to consider promoting` } : null; }, `With us longer than ${PROMO_PCT}% of their peers, with an open seat above them at their own store:`, "Open Bench Plan and click \"Consider promoting\" for the names.") : "",
-      near: a.near ? LMOrg.tipLines(n, g => { const r = nearOf(L(g)).length; return r ? { v: r, t: `${r} could work closer to home` } : null; }, "Live 10+ miles closer to a store that's short in their job:", "Open Bench Plan and click \"Could work closer to home\" for the names.") : "",
+      near: a.near ? LMOrg.tipLines(n, g => { const r = nearOf(L(g)).length; return r ? { v: r, t: `${r} could work closer to home` } : null; }, `Live ${LMHome.MIN}+ miles closer to a store that's short in their job:`, "Open Bench Plan and click \"Could work closer to home\" for the names.") : "",
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
@@ -1040,9 +1043,9 @@
     else if (k === "promo") body = L.map(({ p, s, box }) => `<div class="r">${go(s.num, p.eid, p.name)}<span class="sub">${BOXW[box]} at ${where(s)}${(m => m == null ? "" : ` · with us ${m >= 12 ? (m / 12).toFixed(1) + " years" : Math.round(m) + " months"}`)(tenureMo(p))}</span><span class="pill ok">⬆ to ${box === "tm" ? "shift manager" : "AGM"}</span></div>`).join("");
     else {
       const row = r => { const s = { name: LMHome.fromName(r).replace(/^\S+ #\d+ /, ""), num: r.from };
-        return `<div class="r">${go(r.from, r.e, r.n)}<span class="sub">${BOXW[r.p]} at ${where(s)}</span><span class="pill lmhome stf-tp" tabindex="0" data-tip="${esc(LMHome.personTip(r))}">📍 ${esc(LMHome.toName(r))} might want them</span>${r.k === "grow" ? `<span class="pill ok">⬆ Could move up there</span>` : r.gap ? `<span class="pill bad" title="Their own store would then be short">Leaves a gap at their store</span>` : ""}</div>`; };
-      const g = L.filter(r => r.k === "grow"), free = L.filter(r => r.k !== "grow" && !r.gap), gap = L.filter(r => r.k !== "grow" && r.gap);
-      body = [[g, "Could move up at the closer store"], [free, "Their store can spare them"], [gap, "Moving would leave a gap at their store"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
+        return `<div class="r">${go(r.from, r.e, r.n)}<span class="sub">${BOXW[r.p]} at ${where(s)}</span><span class="pill ${r.k === "grow" ? "ok" : "lmhome"} stf-tp" tabindex="0" data-tip="${esc(LMHome.personTip(r))}">${r.k === "grow" ? "⬆" : "📍"} ${esc(LMHome.badgeText(r))}</span>${r.spare && r.of > r.spare ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(`Their store can spare ${r.spare}, and ${r.of} there could move. Pick who.`)}">store can spare ${r.spare} of ${r.of}</span>` : ""}</div>`; };
+      const g = L.filter(r => r.k === "grow"), side = L.filter(r => r.k !== "grow");
+      body = [[g, "A step up, closer to home"], [side, "Same job, closer to home"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
     }
     return `<div class="stf-panel stf-plist" role="region" aria-label="${k === "promo" ? "Consider promoting" : "Could work closer to home"}">${body}</div>`;
   }
@@ -1420,7 +1423,7 @@
         ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
-        ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? (n => n ? `${n} without leaving a gap` : nearL.length === 1 ? "would leave a gap" : "all would leave a gap")(nearL.filter(r => r.k === "grow" || !r.gap).length) : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${10}+ miles closer to a store of the same brand that's short in their job.\nClick for the names.`) : ""}
+        ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
         ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach person is counted only at their own store.\nClick for the names.`) : ""}
       </div>`}
       ${!solo && state.blist === "clock" ? LMClock.listHtml(scoped) : ""}
