@@ -11,15 +11,27 @@ const MASTER = {
   admins: { a: { email: "itsupport@dossaniparadise.com", tier: "overwatch", name: "itsupport" }, cfg: { updatedAt: 1 } },
   vps: { v1: { email: "Pat@dossaniparadise.com", name: "Pat Lee" } },
   directors: { d1: { email: "bert@dossaniparadise.com", name: "Bert Guerra" } },
-  areaCoaches: { c1: { email: "cee@dossaniparadise.com", name: "Cee" } },
-  restaurants: { r1: { email: "bk1@dossaniparadise.com", division: "bk", storeName: "BK 1" }, r2: { email: "cw@dossaniparadise.com", division: "carwash" } },
+  areaCoaches: { c1: { email: "cee@dossaniparadise.com", name: "Cee", assignedDirectorId: "d1" }, c2: { email: "dee@dossaniparadise.com", name: "Dee" } },
+  restaurants: { r1: { email: "bk1@dossaniparadise.com", division: "bk", storeName: "Burger King Plano", storeNumber: "00101", assignedAreaCoachIds: ["c1"] },
+    r3: { email: "bk2@dossaniparadise.com", division: "bk", storeName: "Burger King #102 Sunnyvale", assignedAreaCoachId: "c1" },
+    r4: { email: "bk3@dossaniparadise.com", division: "bk", storeName: "Burger King Nash", storeNumber: "103", assignedAreaCoachIds: { a: "c2" } },
+    r5: { email: "bk4@dossaniparadise.com", division: "bk", storeName: "Burger King Hope", storeNumber: "104", assignedDirectorId: "d1" }, r2: { email: "cw@dossaniparadise.com", division: "carwash" } },
 };
 
+const S = v => ({ stringValue: v }), db = {   // the rest of the fake database, as Firestore's REST API returns it
+  "config/app": { fields: { storeAliases: { mapValue: { fields: { "900": S("102") } } }, editPassword: S("secret"), warnDays: { integerValue: "30" }, certs: { mapValue: { fields: {} } } } },
+  "employees/ee_A8G3": { fields: { name: S("O'Brien Ruiz, Ana"), storeNum: S("900"), pos: S("TM"), phone: S("555"), notes: { arrayValue: { values: [S("private")] } }, talent: { mapValue: { fields: { level: S("high") } } }, certs: { mapValue: { fields: { food_handler: { mapValue: { fields: { expiresAt: S("2027-01-01") } } } } } } } },
+  "employees/ee_GONE": { fields: { name: S("Ana Ruiz"), storeNum: S("101"), status: S("T") } },
+};
+const idKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const docs = {}, mails = [];
 global.fetch = async (url, opt = {}) => {
   const j = (status, body) => ({ ok: status < 300, status, json: async () => body });
   if (url.includes("dpm-alignment")) return j(200, MASTER);
   if (url.includes("oauth2.googleapis.com")) return j(200, { access_token: "at", expires_in: 3600 });
+  if (url.includes("securetoken@system")) return j(200, { k1: idKey.publicKey.export({ type: "spki", format: "pem" }) });
+  if (url.endsWith(":runQuery")) return j(200, [{ readTime: "x" }]);
+  if (url.includes("firestore.googleapis.com") && !url.includes("/login_codes/")) { const d = db[url.split("/documents/")[1]]; return d ? j(200, d) : j(404, {}); }
   if (url.includes("firestore.googleapis.com")) {
     const id = url.split("/").pop();
     if (opt.method === "PATCH") { docs[id] = JSON.parse(opt.body); return j(200, docs[id]); }
@@ -64,6 +76,9 @@ test("status, send, wrong code, right code, one use", async () => {
   assert.ok(crypto.verify("RSA-SHA256", Buffer.from(h + "." + p), publicKey, Buffer.from(sig, "base64url")));
   const payload = JSON.parse(Buffer.from(p, "base64url"));
   assert.equal(payload.claims.lmEmail, "bert@dossaniparadise.com");
+  assert.equal(payload.claims.lmRole, "director");
+  assert.deepEqual(payload.claims.lmStores, ["101", "102", "104", "900", ""]);
+  assert.ok(Math.abs(payload.claims.lmExp - Date.now() / 1000 - 24 * 3600) < 60);
   assert.equal(payload.aud, "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit");
   assert.equal((await call({ action: "verify", email: "bert@dossaniparadise.com", code })).code, 400, "code is one use");
 });
@@ -103,4 +118,49 @@ test("service-account key survives pasting", () => {
   assert.equal(h._t.serviceAccount(), null);
   assert.match(h._t.problem(), /missing/);
   process.env.LEADMI_SERVICE_ACCOUNT = JSON.stringify(SA);
+});
+
+test("stores follow FindMi and the Settings aliases", () => {
+  const st = (e, r, a) => handler._t.storesFor(MASTER, e, r, a);
+  assert.deepEqual(st("bk1@dossaniparadise.com", "manager"), ["101"]);
+  assert.deepEqual(st("bk2@dossaniparadise.com", "manager", { "0900": "102" }), ["0900", "102", "900"]);
+  assert.deepEqual(st("cee@dossaniparadise.com", "coach"), ["101", "102", ""]);
+  assert.deepEqual(st("dee@dossaniparadise.com", "coach"), ["103", ""]);
+  for (const r of ["admin", "support", "viewer"]) assert.equal(st("itsupport@dossaniparadise.com", r), null);
+});
+
+const idToken = (claims, { key = idKey.privateKey, kid = "k1", alg = "RS256" } = {}) => {
+  const now = Math.floor(Date.now() / 1000), b = o => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const h = b({ alg, kid }) + "." + b(Object.assign({ aud: "dpm-trainmi", iss: "https://securetoken.google.com/dpm-trainmi", iat: now, exp: now + 3600 }, claims));
+  return h + "." + crypto.createSign("RSA-SHA256").update(h).sign(key).toString("base64url");
+};
+const claimsOf = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url")).claims;
+
+test("refresh re-checks FindMi and only trusts Google-signed tokens", async () => {
+  const ok = await call({ action: "refresh", idToken: idToken({ lmEmail: "cee@dossaniparadise.com", lmRole: "admin", lmStores: ["999"] }) });
+  assert.equal(ok.code, 200);
+  assert.equal(claimsOf(ok.body.token).lmRole, "coach");   // from FindMi, not from the old token
+  assert.deepEqual(claimsOf(ok.body.token).lmStores, ["101", "102", "900", ""]);
+  const who = { lmEmail: "itsupport@dossaniparadise.com" };
+  for (const t of ["", "a.b.c", idToken(who, { key: privateKey }), idToken(who, { kid: "k9" }), idToken(who, { kid: "constructor" }), idToken(who, { alg: "none" }), idToken(Object.assign({ aud: "other" }, who)), idToken(Object.assign({ exp: 1 }, who)), idToken({ email: "itsupport@dossaniparadise.com" }), idToken({ lmEmail: "left@dossaniparadise.com" })])
+    assert.equal((await call({ action: "refresh", idToken: t })).code, 401, t.slice(0, 40));
+});
+
+test("crew lookup returns one person's certificates and nothing private", async () => {
+  for (const k in docs) delete docs[k];
+  const self = (last, code, store) => call({ action: "self", last, code, store });
+  for (const last of ["Ruiz", "o'brien", "O'Brien Ruiz"]) {
+    const r = await self(last, "a8g3", "102");
+    assert.equal(r.code, 200, last);
+    assert.deepEqual(Object.keys(r.body.employee).sort(), ["certs", "id", "name", "pos", "storeNum"]);
+    assert.equal(r.body.employee.certs.food_handler.expiresAt, "2027-01-01");
+    assert.ok(!/private|555|secret|high/.test(JSON.stringify(r.body)));
+  }
+  const wrongName = await self("Smith", "A8G3", "102"), wrongCode = await self("Ruiz", "ZZZZ", "102");
+  assert.equal(wrongName.code, 404); assert.deepEqual(wrongName.body, wrongCode.body, "a wrong name and a wrong code look the same");
+  assert.equal((await self("Ruiz", "GONE", "101")).code, 404);
+  assert.equal((await self("Ruiz", "A8G3", "101")).body.error, "store");
+  assert.equal((await self("Ruiz", "../config/app", "101")).code, 400);
+  for (let i = 0; i < 20; i++) await self("Smith", "A8G3", "102");
+  assert.equal((await self("Ruiz", "A8G3", "102")).code, 429);
 });

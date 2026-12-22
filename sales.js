@@ -220,7 +220,7 @@
   let INDEX = null, pending = null, written = 0;
   async function loadIndex() {
     if (!fsReady()) return null;
-    try { const s = await FS.getDocs(FS.query(FS.collection(FS.db, "config"), FS.where("kind", "==", "sales_index"))); s.forEach(d => INDEX = d.data()); root.LeadMiSalesIndex = INDEX; }
+    try { const s = await FS.getDoc(FS.doc(FS.db, "config", "sales_index")); if (s.exists()) INDEX = s.data(); root.LeadMiSalesIndex = INDEX; }
     catch (e) { console.warn("sales index", e); }
     return INDEX;
   }
