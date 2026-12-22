@@ -90,12 +90,13 @@
        k "grow": past the 90% cutoff (Consider Promoting?, not No Promotion now), no open seat above them at their own
                  store, and an open seat above them at a store of the same brand at least MIN miles closer to home
      { k, e: punch id, n: name, p: their box now (gm, agm, shift, tm), from, to, d1: miles from home to their store,
-       d2: to the other store, z: home ZIP, need: open seats there, short: their own store is short in their box too,
-       gap: moving would leave their own store short }
-     The nearest store that fits wins. Someone with both kinds gets the growth one. */
+       d2: to the other store, z: home ZIP, need: open seats there, spare: how many their store can spare in their box,
+       of: how many at their store and box have a suggestion }
+     Never when moving would leave their own store short (the owner's rule): only stores over their goal in that box,
+     so a GM or AGM never shows. The nearest store that fits wins. Someone with both kinds gets the growth one. */
   const BOX = ["gm", "agm", "shift", "tm"];
   const OPEN = { gm: s => s.gm.length ? 0 : 1, agm: s => s.agm.length ? 0 : 1, shift: s => Math.max(0, -s.varShift), tm: s => Math.max(0, -s.varTeam) };
-  const GAP = { gm: () => true, agm: () => true, shift: s => s.varShift <= 0, tm: s => s.varTeam <= 0 };
+  const SPARE = { gm: () => 0, agm: () => 0, shift: s => Math.max(0, s.varShift), tm: s => Math.max(0, s.varTeam) };
   const ABOVE = { tm: { seat: "shift", one: "shift manager" }, shift: { seat: "agm", one: "AGM" } };
   function liveRows() {
     if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return [];
@@ -118,15 +119,17 @@
         if (OPEN[seat](s)) return;   // a seat above them at their own store: Consider Promoting covers that
         LeadMiStaffing.promoOf(s, false, role).forEach(p => grow.add(p));
       });
-      BOX.forEach(box => s[box].forEach(p => {
+      BOX.forEach(box => SPARE[box](s) > 0 && s[box].forEach(p => {
         const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
         const d1 = milesLL(home, ownLL); if (d1 >= FAR) return;   // likely an old address
         const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z };
         const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat]);
         if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
         const side = nearest(home, d1, node, OPEN[box]);
-        if (side) rows.push(Object.assign(base, { k: "side", to: side.to, tn: sfull(side.to), d2: Math.round(side.d2), need: side.need, short: OPEN[box](s) > 0, gap: GAP[box](s) }));
+        if (side) rows.push(Object.assign(base, { k: "side", to: side.to, tn: sfull(side.to), d2: Math.round(side.d2), need: side.need }));
       }));
+      // the store can spare only so many: say so when more people there have a suggestion
+      BOX.forEach(box => { const L = rows.filter(r => r.from === s.num && r.p === box); L.forEach(r => { r.spare = SPARE[box](s); r.of = L.length; }); });
     });
     return rows;
   }
@@ -149,7 +152,7 @@
     const spec = { field: "store", values: sc };
     FSync.keepOnly("labor_home_store", spec).catch(() => {}).then(() => FSync.load("labor_home_store", spec)).then(docs => {
       const rows = [], seen = new Set();
-      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));
+      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < MIN) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap rules
       H.rows = rows; H.src = "saved:" + key; H.loading = "";
       root.dispatchEvent(new Event("leadmi-home"));
     }).catch(e => { console.warn("home copies", e); H.loading = ""; });
@@ -179,17 +182,18 @@
     refresh();
     return H.rows.find(r => r.from === String(num) && ((eid && r.e === eid) || nameKey(r.from, r.n) === nameKey(num, name))) || null;
   }
+  const spareLine = (r, f) => r.spare && r.of > r.spare ? `${f} can spare ${r.spare} ${WORD[r.p][r.spare === 1 ? 0 : 1]}, and ${r.of} there could move. Pick who.` : `${f} has enough ${WORD[r.p][1]} without them.`;
   function personTip(r) {
     const f = fromShort(r), dist = `(About ${mi(r.d2)} mi from their home ZIP${r.z ? " " + r.z : ""}, vs ${mi(r.d1)} mi to ${f})`;
     if (r.k === "grow") {
       const A = ABOVE[r.p];
       return [`With us longer than 90% of ${WORD[r.p][1]}, but ${f} has no open ${A.one} seat.`,
         `${toName(r)} has ${r.need === 1 ? "an" : r.need} open ${A.one} seat${r.need === 1 ? "" : "s"}, and it's closer to home. ${dist}`,
-        `Ask if they'd like to move up there.`].join("\n");
+        spareLine(r, f), `Ask if they'd like to move up there.`].join("\n");
     }
     const w = WORD[r.p][0], seat = r.p === "gm" || r.p === "agm";
     return [`${toName(r)} ${seat ? `has no ${w}` : `is short ${r.need} ${WORD[r.p][r.need === 1 ? 0 : 1]}`}, and it's closer to home. ${dist}`,
-      r.gap ? `Moving would leave ${f} ${seat ? `without a ${w}` : `short a ${w}`}.` : `${f} has enough ${WORD[r.p][1]} without them.`,
+      spareLine(r, f),
       `Ask if they'd like to work closer to home.`].join("\n");
   }
   function personBadge(eid, name, num) {
@@ -206,10 +210,10 @@
       .concat(L.length > 6 ? [`• and ${L.length - 6} more`] : [], ["Ask their District Manager."]).join("\n");
     return `<span class="stf-badge lmhome lm-home" tabindex="0" data-tip="${esc(tip)}">📍 ${L.length} live${L.length === 1 ? "s" : ""} closer</span>`;
   }
-  // Everyone with a suggestion, among these stores (where they work now): growth first, then moves that leave no gap
+  // Everyone with a suggestion, among these stores (where they work now): growth first, then the biggest trips saved
   function listFrom(nums) {
     refresh(); const S = nums instanceof Set ? nums : new Set([].concat(nums).map(String));
-    const rank = r => r.k === "grow" ? 0 : r.short ? 2 : 1;
+    const rank = r => r.k === "grow" ? 0 : 1;
     return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
   }
   root.LMHome = { MIN, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
