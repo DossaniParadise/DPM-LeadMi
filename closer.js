@@ -76,8 +76,7 @@
   function shell(el) {
     if (el.querySelector(".cls")) return;
     if (!$("closerCss")) { const st = document.createElement("style"); st.id = "closerCss"; st.textContent = css; document.head.appendChild(st); }
-    el.innerHTML = `<div class="cls"><h2>Employees who live closer to another store</h2>
-      <p class="lead">Only stores of the same brand are compared. Distances are estimates: a straight line from the middle of the person's home ZIP code to each store. Differences under ${HOME_MIN_MILES} miles are left out because a ZIP code can't show them reliably.</p>
+    el.innerHTML = `<div class="cls"><h2>Employees who live closer to another store ${root.tipHtml ? tipHtml(`Only stores of the same brand are compared. Distances are estimates: a straight line from the middle of the person's home ZIP code to each store. Differences under ${HOME_MIN_MILES} miles are left out because a ZIP code can't show them reliably.`) : ""}</h2>
       <div class="strip" id="clsTiles"></div>
       <div class="bar" id="clsBar"><div><label for="clsDm">District Manager (current store)</label><select id="clsDm"></select></div>
         <div><label for="clsMin">Closer by at least</label><select id="clsMin">${[HOME_MIN_MILES, 10, 20, 30].map(m => `<option value="${m}">${m} miles</option>`).join("")}</select></div><span class="n" id="clsN" aria-live="polite"></span></div>
@@ -117,8 +116,8 @@
     const tile = (k, cls, label, n, sub) => `<button type="button" class="stat ${cls}" data-tile="${k}" aria-pressed="${ui.tile === k}"><div class="l">${label}</div><div class="v">${n}</div><div class="s">${sub}</div></button>`;
     $("clsTiles").innerHTML = tile("all", "", "Closer to another store", rows.length, ui.dm ? "in this district" : `of ${D.known} people with a home ZIP`)
       + tile("fill", "warn", "Closer store is short", D.bench ? fill.length : "…", "on people in their role")
-      + tile("far", "", "Address to check", far.length, `home ZIP is ${FAR}+ miles from their store, so it may be old`)
-      + tile("nozip", "", "Can't be checked", noZip.length, "no home ZIP found for them");
+      + tile("far", "", "Address to check", far.length, `<b class="tmtip" tabindex="0" data-tip="Home ZIP is ${FAR}+ miles from their store, so it may be old">Check address</b>`)
+      + tile("nozip", "", "Can't be checked", noZip.length, `<span class="tmtip" tabindex="0" data-tip="No home ZIP found for them. Import the HR report in Settings → Uploads.">No home ZIP</span>`);
     if (ui.tile === "fill" && !D.bench) ui.tile = "all";
     const list = { fill, far, nozip: noZip }[ui.tile] || rows, shown = ui.all ? list : list.slice(0, PAGE);
     $("clsN").textContent = plural(list.length, "person", "people");
@@ -127,7 +126,7 @@
     else if (ui.tile === "nozip") $("clsList").innerHTML = `<table><thead><tr><th>Person</th><th>Works at</th></tr></thead><tbody>${shown.map(r => `<tr><td>${person(r.e)}</td><td>${store(r.node, esc(r.dm))}</td></tr>`).join("")}</tbody></table>${more}`;
     else $("clsList").innerHTML = `<table><thead><tr><th>Person</th><th>Works at</th><th>Closer store</th><th>Closer by</th><th>Closer store's staffing</th></tr></thead><tbody>${shown.map(r => `<tr>
         <td>${person(r.e)}<span class="sub">Home ZIP ${esc(r.zip)}</span></td><td>${store(r.node, `${miles(r.own)} from home<br>${esc(r.dm)}`)}</td><td>${store(r.to, `${miles(r.toD)} from home<br>${esc(dmName(r.to.num))}`)}</td>
-        <td class="save"><b>${Math.round(r.save)} mi</b><span class="sub">each way</span></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
+        <td class="save"><b class="tmtip" tabindex="0" data-tip="Miles closer each way, roughly">${Math.round(r.save)} mi</b></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
   }
   root.renderCloser = renderCloser;
   // Where you are, shared with the other tabs (index.html setTab): this list goes down to a District Manager.

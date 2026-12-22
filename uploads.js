@@ -101,8 +101,7 @@
     const box = $("setPaneUploads"); if (!box) return;
     if (!isAdminNow()) { box.innerHTML = `<p class="muted" style="font-size:.8rem;">Only admins upload files.</p>`; return; }
     const list = await items();
-    box.innerHTML = `<div class="sect" style="margin-top:0;">Upload schedule</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 10px;">What to upload and when. Weekly files cover the week that just ended (Monday to Sunday); the monthly file covers last month. Admins see a reminder under the header until everything due is in.</p>
+    box.innerHTML = `<div class="sect" style="margin-top:0;">Upload schedule ${root.tipHtml ? tipHtml("What to upload and when. Weekly files cover the week that just ended (Monday to Sunday); the monthly file covers last month. Admins see a reminder under the header until everything due is in.") : ""}</div>
       <div class="tbl-wrap"><table class="t upl"><thead><tr><th class="l">File</th><th class="l">When</th><th class="l">Covers</th><th class="l">Loaded through</th><th class="l">Status</th><th class="l"></th></tr></thead><tbody>
       ${list.map(x => `<tr><td class="l"><b>${esc(x.label)}</b><div class="sub">${esc(x.file)}</div></td><td class="l">${esc(x.every)}</td><td class="l">${esc(x.window)}</td>
         <td class="l">${x.loaded ? esc(fmt(x.loaded)) : '<span class="muted">nothing yet</span>'}</td>
