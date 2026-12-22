@@ -138,7 +138,7 @@
   }
   // forecast sales per clock hour (index 0 = midnight) from a day forecast
   function hourly(f) { const h = new Float64Array(24); if (!f || !f.shape) return h; for (let i = 0; i < QH; i++) h[i >> 2] += f.shape[i] * f.total; return h; }
-  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, perTM: 0, crewHrs: 0, mgrRatio: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
+  const DEFAULT_GUIDE = { min: 2, base: 2.2, per: 200, open: 15, spmh: 55, adj: {}, mix: 0, salesPct: 0, fixed: 0, rush: 0, expPct: 0, newPct: 0, perTM: 0, crewHrs: 0, mgrRatio: 0, expW: { gm: 25, agm: 15, shift: 20, team: 40 } };
   // open: true/false from the store's FindMi hours; undefined = unknown, so go by sales
   function staffFor(sales, G, open) { G = G || DEFAULT_GUIDE; if (open === false || (open === undefined && sales < G.open)) return 0; return Math.max(G.min, Math.round(G.base + sales / G.per)); }
   // SPMH: the store's target sales per man hour (company target + the store's own +/− $)
@@ -575,6 +575,13 @@
   .home .htbl { overflow-x: auto; }
   .tmback { position: fixed; inset: 0; background: rgba(15,18,40,.45); z-index: 9000; display: flex; align-items: flex-start; justify-content: center; padding: 3vh 2vw; overflow: auto; }
   .tmbox { background: var(--surface, #fff); border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.3); width: min(1280px, 100%); padding: 14px 18px 18px; }
+  .tm2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px) minmax(0, 1.25fr); gap: 14px; margin: 10px 0 6px; align-items: start; }
+  @media (max-width: 900px) { .tm2 { grid-template-columns: minmax(0, 1fr); } }
+  .tmway { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; } .tmwh { font-weight: 800; color: var(--navy); font-size: .9rem; } .tmwh .hmuted { font-weight: 500; font-size: .76rem; }
+  .tmbox .tm2 .htsl { display: flex; align-items: center; gap: 8px; font-size: .8rem; } .tmbox .tm2 .htsl input[type=range] { flex: 1; width: auto; min-width: 80px; } .tmbox .tm2 .htsl b { font-size: 1.1rem; min-width: 2.6em; } .tm2 .tmctl { margin: 2px 0; }
+  .tmwt { font-size: .8rem; border-top: 1px solid var(--line); padding-top: 6px; margin-top: auto; }
+  .tmmid { background: var(--navy-soft, #eef1fb); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; text-align: center; } .tmmid input[type=range] { width: 100%; accent-color: var(--navy); }
+  .tmmixl { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); } .tmmixv { font-weight: 800; color: var(--navy); } .tmtot { font-size: .84rem; } .tmtot b { font-size: 1.3rem; color: var(--navy); } .tmshared { border-top: 1px solid var(--line); padding-top: 6px; }
   .tmtop { display: flex; align-items: center; justify-content: space-between; } .tmtop h3 { font-size: .8rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--navy); }
   .tmctl { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; font-size: .82rem; } .tmctl .grow { flex: 1; }
   .tmctl label, .tmcol label { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; }
@@ -603,7 +610,7 @@
   .tmverdict { margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: .82rem; border-left: 4px solid var(--line); background: var(--surface-2, #f6f6fa); }
   .tmneed { background: #eef2ff; border-radius: 10px; padding: 8px 10px; }
   .tmbox .tmbig { display: flex; align-items: baseline; gap: 10px; } .tmbox .tmbig b { font-size: 2.4rem; line-height: 1.05; color: var(--navy); min-width: 0; } .tmbox .tmbig span { font-weight: 600; }
-  .tmcmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 4px; } .tmc .hk { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tmcmp { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 4px; } .tmc .hk { font-size: .6rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .tmc.alt > b { font-size: 1.35rem; color: var(--muted); } .tmc.alt .hk { opacity: .8; } .wayt { display: inline-flex; gap: 4px; align-items: center; font-size: .8rem; } .wayt .btn { padding: 3px 10px; }
   .tmc > b { display: inline-block; font-size: 2rem; line-height: 1.1; color: var(--navy); } .tmc:last-child > b { color: var(--ink); } .tmcs { font-size: .74rem; color: var(--ink-2); }
   .tmgaps { margin-top: 4px; font-size: .86rem; } .tmmatch { font-size: .78rem; margin-top: 2px; width: fit-content; } .tmact { margin-top: 4px; font-size: .95rem; }
@@ -718,23 +725,25 @@
     const G = withExp(p.G || guideFor(p.num)), div = perTM(A, G), base = sales / div, d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
     const R = rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], hf = R ? null : haveFrom(p.num);
-    return { sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    return { mix: Math.max(0, Math.min(100, +G.mix || 0)), sp: hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
      other settings, Team Exp included) turned into people. Managers on the clock per open hour, and hours a week per
      shift manager and per crew member, come from the store's punches when the roster is built, else 1.5, 35 and 25.
      The GM and AGM cover about 45 hours each, so shift managers fill the rest of the manager hours. */
-  // Which count leads (the big number and the short/covered message): "sales" (BK's weekly sales rule) or "hours"
-  // (the suggested hours turned into people). Each person's own choice, kept in this browser; the other count stays beside it.
-  const WAY_KEY = "leadmi-people-way";
-  const getWay = () => { try { return localStorage.getItem(WAY_KEY) === "hours" ? "hours" : "sales"; } catch (e) { return "sales"; } };
-  function setWay(w) { try { localStorage.setItem(WAY_KEY, w === "hours" ? "hours" : "sales"); } catch (e) {} }
-  function peopleBy(N, way) {   // {crew, shift, why, label} for the chosen way (falls back to sales when there are no hours)
-    if (!N) return null; const Q = N.sp;
-    return (way || getWay()) === "hours" && Q ? { crew: Q.crew, shift: Q.shift, why: spmhWhy(Q), label: "by hours", way: "hours" } : { crew: N.crew, shift: N.shift, why: needWhy(N), label: "by weekly sales", way: "sales" };
+  // The one count the app uses, everywhere and for everyone: the two counts blended by the store's saved mix
+  // (0 = all weekly sales, what the app always used; 100 = all hours). way "sales" or "hours" asks for one count on its own.
+  function peopleBy(N, way) {
+    if (!N) return null; const Q = N.sp, m = way === "sales" ? 0 : way === "hours" ? 100 : Math.max(0, Math.min(100, +N.mix || 0));
+    if (!Q || m === 0) return { crew: N.crew, shift: N.shift, why: needWhy(N), label: "by weekly sales", way: "sales", mix: 0 };
+    if (m === 100) return { crew: Q.crew, shift: Q.shift, why: spmhWhy(Q), label: "by hours", way: "hours", mix: 100 };
+    const f = m / 100, crew = Math.round(N.crew * (1 - f) + Q.crew * f), shift = Math.round(N.shift * (1 - f) + Q.shift * f);
+    return { crew, shift, label: mixLabel(m), way: "mix", mix: m,
+      why: [`Goal: ${crew} team members and ${shift} shift managers. (GM and AGM not counted)`, `LeadMi blends its two counts: ${mixLabel(m)}.`,
+        `Team members: ${N.crew} by weekly sales, ${Q.crew} by hours, so ${crew}.`, `Shift managers: ${N.shift} by weekly sales, ${Q.shift} by hours, so ${shift}.`].join("\n") };
   }
-  const wayToggle = () => { const w = getWay(); return `<span class="wayt"><span class="hmuted tmtip" tabindex="0" data-tip="Pick which count leads.\nWeekly sales: BK's roster rule.\nHours: this week's suggested hours turned into people.\nOnly changes your screen.">Count people by</span> <button class="btn ${w === "sales" ? "primary" : ""}" data-way="sales">Weekly sales</button><button class="btn ${w === "hours" ? "primary" : ""}" data-way="hours">Hours</button></span>`; };
+  const mixLabel = m => m <= 0 ? "all weekly sales" : m >= 100 ? "all hours" : `${100 - m}% weekly sales, ${m}% hours`;
   /* Hours a week per person, from punches: the last 6 full weeks (Mon–Sun) of punches loaded, per role (Crew, Mgmt Hrly).
      A person's first week (when they started inside the punch history) and last week (when they stopped) are left out,
      since a part week would pull the average down. Kept per store and for every store of the same brand. */
@@ -865,11 +874,11 @@
       <tr><th>Peak people</th>${W.map(x => cell(x, x.peak)).join("")}<td>${Math.max(0, ...W.map(x => x.peak))}</td></tr>
       ${W.some(x => x.ideal) ? `<tr><th class="tmtip" tabindex="0" data-tip="BK's Ideal labor hours for that day's sales.\nLeadMi counts only people on the floor during open hours, so it runs lower.">BK Ideal hrs</th>${W.map(x => cell(x, x.ideal ? nf0.format(x.ideal) : "–")).join("")}<td><b>${nf0.format(W.reduce((a, x) => a + (x.ideal || 0), 0))}</b></td></tr>` : ""}</table></div>`;
     if (N) {
-      const V = verdict(N), hv = N.have, Q = N.sp, ws = attr(tipFor(N, peopleBy(N, "sales"))), wq = Q ? attr(tipFor(N, peopleBy(N, "hours"))) : "";
-      const row = (lab, need, q, have) => `<tr><td>${lab}</td><td><span class="tmtip" tabindex="0" data-tip="${ws}">${need}</span></td><td>${q == null ? "–" : `<span class="tmtip" tabindex="0" data-tip="${wq}">${q}</span>`}</td><td>${have == null ? "–" : have}</td><td>${(() => { const w = getWay() === "hours" && q != null ? q : need; return have == null || w == null ? "" : have >= w ? '<span class="pill ok">OK</span>' : `<span class="pill warn">short ${w - have}</span>`; })()}</td></tr>`;
+      const V = verdict(N), hv = N.have, Q = N.sp, M = peopleBy(N), ws = attr(tipFor(N, peopleBy(N, "sales"))), wq = Q ? attr(tipFor(N, peopleBy(N, "hours"))) : "", wm = attr(tipFor(N, M));
+      const row = (lab, need, q, use, have) => `<tr><td>${lab}</td><td><span class="tmtip" tabindex="0" data-tip="${ws}">${need}</span></td><td>${q == null ? "–" : `<span class="tmtip" tabindex="0" data-tip="${wq}">${q}</span>`}</td><td><b class="tmtip" tabindex="0" data-tip="${wm}">${use}</b></td><td>${have == null ? "–" : have}</td><td>${have == null ? "" : have >= use ? '<span class="pill ok">OK</span>' : `<span class="pill warn">short ${use - have}</span>`}</td></tr>`;
       h += `<div class="hverdict ${V.cls}"><div class="hvh"${V.sub ? ` data-tip="${attr(V.sub)}"` : ""}>${esc(V.head)}</div></div>
-        <div class="hwayrow">${wayToggle()}</div><table class="hhtab hwk hneed"><tr><th>People</th><th${getWay() === "sales" || !Q ? ' class="hlead"' : ""}>By weekly sales</th><th${getWay() === "hours" && Q ? ' class="hlead"' : ""}>By hours</th><th>On roster</th><th></th></tr>
-        ${row("Shift managers", N.shift, Q && Q.shift, hv && hv.shift)}${row("Crew", N.crew, Q && Q.crew, hv && hv.crew)}${row("<b>Total</b>", N.crew + N.shift, Q && Q.crew + Q.shift, hv && hv.crew + hv.shift)}</table>`;
+        <table class="hhtab hwk hneed"><tr><th>People</th><th>By weekly sales</th><th>By hours</th><th class="hlead tmtip" tabindex="0" data-tip="${attr(`The number LeadMi uses: ${mixLabel(M.mix)}.\nAdmins set the blend in Tune.`)}">LeadMi asks for</th><th>On roster</th><th></th></tr>
+        ${row("Shift managers", N.shift, Q && Q.shift, M.shift, hv && hv.shift)}${row("Crew", N.crew, Q && Q.crew, M.crew, hv && hv.crew)}${row("<b>Total</b>", N.crew + N.shift, Q && Q.crew + Q.shift, M.crew + M.shift, hv && hv.crew + hv.shift)}</table>`;
     }
     h += `<div class="hnote" style="margin-top:4px;">Last week (${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}): ${usdT(p.lw.sales)}${lwChg == null ? "" : `, ${pctS(lwChg)} vs last year`}.</div></div>`;
     return h;
@@ -911,7 +920,7 @@
      columns share rows (CSS subgrid), so the same section lines up across all three. */
   const TM = { open: false, view: "avg", stores: [], adj: {}, k: {}, pics: {}, g: null };
   // perTM, crewHrs and mgrRatio turn sales and hours into people; 0 = not set (BK's $1,200–$1,500, and each store's own punch numbers)
-  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct", "perTM", "crewHrs", "mgrRatio"];
+  const FACTORS = ["spmh", "min", "salesPct", "fixed", "rush", "expPct", "newPct", "perTM", "crewHrs", "mgrRatio", "mix"];
   const expLabel = y => y >= 1 ? nf1(y) + " yrs" : Math.round(y * 12) + " mo";
   // crew factors as 5 named steps; the % behind each step shows in small text
   const STEPS = [0, 5, 10, 15, 20], STEP_NAMES = ["None", "Low", "Medium", "High", "Very high"];
@@ -924,32 +933,20 @@
   const tmDirty = (G, saved) => FACTORS.some(k => +G[k] !== +saved[k]) || EXP_GROUPS.some(k => expWeights(G.expW)[k] !== expWeights(saved.expW)[k]);
   /* Who may tune which stores. null = every store, [] = none, else store numbers.
      Admins: every store, unless Settings → Admins gives them a set of stores (LeadMiAdminStores, from the admins page).
-     Directors: their own stores, once an all-stores admin ticks them under "Who else can tune" (config/tuners).
+     Only admins tune (ITSupport's call): Directors no longer do, and config/tuners isn't read any more.
      firestore.rules checks the same on every save. Nobody tunes while viewing as someone else. */
-  let TUNERS = null;   // config/tuners: { on: { email: true | false } }
-  function loadTuners() { return FS.getDoc(FS.doc(FS.db, "config", "tuners")).then(d => (TUNERS = d.exists() ? d.data() : { on: {}, missing: true })).catch(() => (TUNERS = { on: {} })); }
   function tunePurview() {
     const S = typeof SESSION !== "undefined" ? SESSION : null; if (!S || S._sim) return [];
     if (S.role === "admin") { const a = typeof adminStores === "function" ? adminStores() : null; return a ? visibleStores().filter(n => a.has(n)) : null; }   // adminStores(): index.html, null = every store
-    if (S.role === "director" && TUNERS && (TUNERS.on || {})[String(S.email || "").toLowerCase()] === true) return visibleStores();
     return [];
   }
-  // Directors who may tune their own stores: Paul (the Director who asked for it) is ticked the first time an
-  // all-stores admin opens the tuner and nobody has set the list yet. Any all-stores admin changes it below the sliders.
   function directorsList() { const M = typeof findmi !== "undefined" && findmi ? findmi : {}; return Object.values(M.directors || {}).filter(d => d && d.email).map(d => ({ name: String(d.name || d.email), email: String(d.email).toLowerCase() })).sort((a, b) => a.name.localeCompare(b.name)); }
-  function seedTuners() {
-    if (!TUNERS || !TUNERS.missing || !tuneAll()) return;
-    const paul = directorsList().find(d => /^paul\b/i.test(d.name)); if (!paul) return;
-    TUNERS = { on: { [paul.email]: true } };
-    FS.setDoc(FS.doc(FS.db, "config", "tuners"), { on: { [paul.email]: true }, updatedAt: Date.now() }, { merge: true }).then(() => toast(`${paul.name} can now tune his own stores. Change it under "Who else can tune".`)).catch(() => {});
-  }
-  function tunersPanel() {
-    if (!tuneAll()) return "";
-    const D = directorsList(); if (!D.length) return "";
-    const on = (TUNERS && TUNERS.on) || {};
-    return `<details class="tmchk" id="tmTuners"${TM.tOpen ? " open" : ""}><summary>Who else can tune: ${D.filter(d => on[d.email] === true).map(d => esc(d.name)).join(", ") || "only admins"}</summary>
-      <div class="hnote">Ticked Directors can tune their own stores, and nothing else. Admins tune the stores their admin access covers. The latest save wins for each store.</div>
-      <div class="tmctl">${D.map(d => `<button class="btn ${on[d.email] === true ? "primary" : ""}" data-tmtuner="${esc(d.email)}">${on[d.email] === true ? "✓ " : ""}${esc(d.name)}</button>`).join("")}</div></details>`;
+  // Stores whose latest saved tune came from a Director (before only admins could tune): shown in Tune so an admin
+  // decides whether to keep it. Saving for all stores replaces it.
+  function directorTunes() {
+    const D = {}, out = {}; directorsList().forEach(d => D[d.email] = d.name);
+    Object.entries(GUIDE.stores || {}).forEach(([n, e]) => { const em = String((e && e.by) || "").toLowerCase(); if (D[em] && canTune(n)) (out[em] = out[em] || { name: D[em], stores: [], at: 0 }).stores.push(n), out[em].at = Math.max(out[em].at, +e.at || 0); });
+    return Object.values(out);
   }
   const canTune = num => { const P = tunePurview(); return P === null || P.includes(num); };
   const tuneAll = () => tunePurview() === null;
@@ -1048,7 +1045,7 @@
     // people: the number they judge by. An average week's need (12-week average) next to who the store has now
     const N = weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
     if (N) {
-      const H = N.have, need = N.crew + N.shift, Q = N.sp, needH = Q ? Q.crew + Q.shift : null, way = Q ? getWay() : "sales", M = peopleBy(N, way), hv = H ? H.crew + H.shift : s0 ? s0.n + s0.missing : null;
+      const H = N.have, need = N.crew + N.shift, Q = N.sp, needH = Q ? Q.crew + Q.shift : null, M = peopleBy(N), use = M.crew + M.shift, hv = H ? H.crew + H.shift : s0 ? s0.n + s0.missing : null;
       const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, gapT = (want, w) => { if (hv == null || want == null) return ""; const g = want - hv;
         return Math.abs(g) <= 1 ? `<span class="tmgap ok">about right by ${w}</span>` : g > 0 ? `<b class="tmgap short">${g} short by ${w}</b>` : `<span class="tmgap over">${-g} over by ${w}</span>`; };
       const cell = (k, n, sub, tip, main) => `<div class="tmc${main ? " main" : main === false ? " alt" : ""}"><div class="hk">${k}</div><b${tip ? ` class="tmtip" tabindex="0" data-tip="${attr(tip)}"` : ""}>${n == null ? "–" : n}</b><div class="tmcs">${sub}</div></div>`;
@@ -1057,8 +1054,8 @@
         if (ds < 0) A.push(`<span class="tmgap over">${pl(-ds, "shift manager", "shift managers")} over</span>`); if (dc < -1) A.push(`<span class="tmgap over">${-dc} crew over</span>`);
         return A.length ? `<div class="tmact tmtip" tabindex="0" data-tip="${attr(gapLines(M, H).join("\n"))}">${A.join(" · ")}</div>` : `<div class="tmact"><span class="tmgap ok">Staffed right</span></div>`; })() : "";
       out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average of ${R.avg.n === 1 ? "1 week" : R.avg.n + " weeks"}, ${dlab(R.avg.per.from, { month: "short", day: "numeric" })} – ${dlab(R.avg.per.to, { month: "short", day: "numeric" })}` : "this week"}</div>
-        <div class="tmcmp">${cell("By weekly sales", need, `${N.crew} crew · ${N.shift} shift`, tipFor(N, peopleBy(N, "sales")), Q ? way === "sales" : undefined)}${cell(`By hours · ${usd(sp)}/hr`, needH, Q ? `${Q.crew} crew · ${Q.shift} shift` : "no hours", Q && tipFor(N, peopleBy(N, "hours")), Q ? way === "hours" : undefined)}${cell("Has now", hv, H ? `${H.crew} crew · ${H.shift} shift` : hv == null ? "roster not loaded" : "people on file", "")}</div>
-        <div class="tmgaps">${(way === "hours" ? [gapT(needH, "hours"), gapT(need, "sales")] : [gapT(need, "sales"), gapT(needH, "hours")]).filter(Boolean).join(" · ")}${needH != null ? ` <span class="hmuted tmtip" tabindex="0" data-tip="${attr("Weekly sales: BK's roster rule, 1 team member for every $1,200 to $1,500 of weekly sales.\nHours: this week's suggested hours turned into people.\nTeam Exp moves both.\nUse the toggle to pick which one leads.")}">· differ by ${Math.abs(need - needH)}</span>` : ""}</div>
+        <div class="tmcmp">${cell("By weekly sales", need, `${N.crew} crew · ${N.shift} shift`, tipFor(N, peopleBy(N, "sales")), false)}${cell(`By hours · ${usd(sp)}/hr`, needH, Q ? `${Q.crew} crew · ${Q.shift} shift` : "no hours", Q && tipFor(N, peopleBy(N, "hours")), false)}${cell("LeadMi asks for", use, `${M.crew} crew · ${M.shift} shift`, tipFor(N, M), true)}${cell("Has now", hv, H ? `${H.crew} crew · ${H.shift} shift` : hv == null ? "roster not loaded" : "people on file", "")}</div>
+        <div class="tmgaps">${gapT(use, M.way === "sales" ? "weekly sales" : M.way === "hours" ? "hours" : "the blend")}${needH != null ? ` <span class="hmuted tmtip" tabindex="0" data-tip="${attr("Weekly sales: BK's roster rule, 1 team member for every $1,200 to $1,500 of weekly sales.\nHours: the week's suggested hours turned into people.\nTeam Exp moves both.\nThe blend slider at the top picks how much of each LeadMi uses.")}">· the two counts differ by ${Math.abs(need - needH)}</span>` : ""}</div>
         ${act}${(() => { if (!Q || !N.crew || !Q.crew) return "";   // what would make the two counts agree
           const hrs = Q.crewH / N.crew, dv = N.sales * (1 + N.te) / Q.crew, rt = Q.open ? (Q.sal + N.shift * Q.avgShift) / Q.open : 0;
           const L = [`Team members match at about ${nf1(hrs)} hours a week each (now ${nf1(Q.avgCrew)}), or ${usd(Math.round(dv / 10) * 10)} of weekly sales per team member (now ${usd(Math.round(N.div / 10) * 10)}).`];
@@ -1123,6 +1120,32 @@
     w.push("Store hours come from FindMi.", "Nothing changes until you press Save.");
     return w.join("\n");
   }
+  /* Every store this person tunes, counted three ways with the saved tune ("now") and with the sliders ("after Save"),
+     so a save holds no surprises. Each store's picture loads once (a few at a time) and is kept for the session. */
+  const ALLP = {}; let allBusy = false;
+  function tmLoadAll() {
+    if (allBusy) return; const todo = tuneTargets().filter(n => !(n in ALLP)); if (!todo.length) return; allBusy = true;
+    let i = 0; const next = () => { if (i >= todo.length) return Promise.resolve(); const n = todo[i++];
+      return (TM.pics[n] ? Promise.resolve(TM.pics[n]) : storePicture(n)).then(p => { ALLP[n] = p; }, () => { ALLP[n] = { none: true }; }).then(() => { if (TM.open && i % 6 === 0) tmTotals(); return next(); }); };
+    Promise.all([next(), next(), next(), next()]).then(() => { allBusy = false; if (TM.open) tmTotals(); });
+  }
+  function needOf(n, G) {
+    const p = ALLP[n] || TM.pics[n]; if (!p || p.none) return null;
+    const A = avgWeek(p, G, periodsFor(p.today).week.from); if (!A) return null;
+    const N = weekNeed({ num: n, week: A.D, S: p.S, asOf: p.asOf, G }); if (!N) return null;
+    const M = peopleBy(N), Q = N.sp;
+    return { s: N.crew + N.shift, sc: N.crew, ss: N.shift, h: Q ? Q.crew + Q.shift : N.crew + N.shift, hc: Q ? Q.crew : N.crew, hs: Q ? Q.shift : N.shift, m: M.crew + M.shift };
+  }
+  function tmTotals() {
+    const el = $("tmTot"); if (!el) return; tmLoadAll();
+    const T = tuneTargets(), done = T.filter(n => n in ALLP || TM.pics[n]), z = () => ({ s: 0, sc: 0, ss: 0, h: 0, hc: 0, hs: 0, m: 0, n: 0 }), now = z(), aft = z();
+    done.forEach(n => { const a = needOf(n, guideFor(n)), b = needOf(n, tmGuideFor(n)); if (!a || !b) return; [[now, a], [aft, b]].forEach(([t, x]) => { Object.keys(x).forEach(k => t[k] += x[k]); t.n++; }); });
+    const fmt = v => nf0.format(v), chg = (a, b) => a === b ? "" : ` <span class="hmuted">(now ${fmt(a)})</span>`;
+    const left = done.length < T.length ? ` <span class="hmuted">· counting ${done.length} of ${T.length}…</span>` : "";
+    el.innerHTML = aft.n ? `Across ${aft.n === T.length ? "your " : ""}${aft.n} ${aft.n === 1 ? "store" : "stores"}, LeadMi asks for <b>${fmt(aft.m)}</b> people${chg(now.m, aft.m)}${left}` : `Counting your stores…${left}`;
+    const sh = (id, c, s, c0, s0) => { const e = $(id); if (e) e.innerHTML = aft.n ? `<b>${fmt(c + s)}</b> people across ${aft.n} stores: ${fmt(c)} team members, ${fmt(s)} shift managers${c + s !== c0 + s0 ? ` <span class="hmuted">(now ${fmt(c0 + s0)})</span>` : ""}` : ""; };
+    sh("tmTotS", aft.sc, aft.ss, now.sc, now.ss); sh("tmTotH", aft.hc, aft.hs, now.hc, now.hs);
+  }
   function tmRender() {
     let m = $("tmModal");
     if (!m) { m = document.createElement("div"); m.id = "tmModal"; m.className = "tmback"; document.body.appendChild(m); m.addEventListener("click", tmClick); m.addEventListener("input", tmInput); m.addEventListener("change", tmChange);
@@ -1132,31 +1155,41 @@
     const S = TM.stores.map(n => tmSections(n));
     m.innerHTML = `<div class="tmbox" role="dialog" aria-label="Tune suggestions">
       <div class="tmtop"><h3>Tune suggestions</h3> <span class="hnote" id="tmSaved">${esc(storeName(TM.stores[0]))} is saved at: ${usd(saved.spmh)} sales per hour, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}${saved.newPct ? `, new hires ${saved.newPct}%` : ""}</span><button class="btn" data-tmclose>Close</button></div>
-      <div class="tmctl">
-        <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Sales per hour worked.\nEach day's hours = sales ÷ this number.\nStores with their own target keep it.">Sales per hour</span> <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
-        <label class="htsl tmsm">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
-        <label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
-        <label>Fixed hrs a day (open, close, prep) <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
-        ${stepCtl("tmExp", "Team Exp", G.expPct, "More hours for a newer crew.\nFewer for a more experienced one.")}
-        ${stepCtl("tmNew", "New hires", G.newPct, "More hours for a store with more of its crew hired in the last 90 days.\nFewer with less.")}
-        ${(() => { const P = hoursPer(TM.stores[0]), coC = P && P.co.crew ? Math.round(P.co.crew.v) : 25, R0 = rosterRow(TM.stores[0]), r0 = (R0 && R0.targets && R0.targets.hist && R0.targets.hist.ratio) || 1.5;
-          return `<label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Weekly sales per team member, for the weekly sales count.\nBK's rule: $1,500 at $1.5M a year or more, $1,200 under $1.2M.\nHigher = fewer people by weekly sales.">Sales per team member</span> <input id="tmPer" type="range" min="900" max="2100" step="50" value="${+G.perTM || 1500}"><b id="tmPerV">${usd(+G.perTM || 1500)}</b><span class="hmuted" id="tmPerS">${+G.perTM ? `small stores ${usd(Math.round(G.perTM * 0.8))}` : "BK's rule"}</span></label>
-          <label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Hours a week per team member, for the hours count.\nStarts at what team members at every store worked in the last 6 weeks of punches.\nLower = more people by hours.">Hours per team member</span> <input id="tmCrewH" type="range" min="12" max="40" step="1" value="${+G.crewHrs || coC}"><b id="tmCrewHV">${+G.crewHrs || coC}</b><span class="hmuted" id="tmCrewHS">${+G.crewHrs ? `<a href="#" data-tmreset="crewHrs">use punches</a>` : P ? "from punches" : "no punches: 25"}</span></label>
-          <label class="htsl tmsm"><span class="tmtip" tabindex="0" data-tip="Managers on the clock each open hour, for the hours count's shift managers.\nStarts at the company average from punches.\nLower = fewer shift managers by hours.">Managers per open hour</span> <input id="tmRatio" type="range" min="1" max="2.5" step="0.1" value="${+G.mgrRatio || r0}"><b id="tmRatioV">${+G.mgrRatio || r0}</b><span class="hmuted" id="tmRatioS">${+G.mgrRatio ? `<a href="#" data-tmreset="mgrRatio">use punches</a>` : R0 && R0.targets && R0.targets.hist ? "from punches" : "guess"}</span></label>`; })()}
-        <label>Rush help, extra people <input id="tmRush" type="number" min="0" max="4" step="1" value="${G.rush}" style="width:52px"></label>
-        <span class="grow"></span>
-        <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button>
+      <div class="tm2">
+        <div class="tmway"><div class="tmwh">By weekly sales <span class="hmuted">BK's roster rule</span></div>
+          <div class="hnote">Weekly sales ÷ $1,200 to $1,500 = team members. 2 shift managers, 3 from $1.5M a year, +1 open 24 hours.</div>
+          <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Weekly sales per team member.\nBK's rule: $1,500 at $1.5M a year or more, $1,200 under $1.2M, sliding in between.\nHigher = fewer people by weekly sales.">Sales per team member</span> <input id="tmPer" type="range" min="900" max="2100" step="50" value="${+G.perTM || 1500}"><b id="tmPerV">${usd(+G.perTM || 1500)}</b></label>
+          <div class="hmuted" id="tmPerS">${+G.perTM ? `small stores ${usd(Math.round(G.perTM * 0.8))}` : "BK's rule"}</div>
+          <div class="tmwt" id="tmTotS"></div></div>
+        <div class="tmmid"><div class="tmwh">LeadMi uses</div>
+          <input id="tmMix" type="range" min="0" max="100" step="10" value="${+G.mix || 0}" aria-label="Blend of the two counts">
+          <div class="tmmixl"><span>Weekly sales</span><span>Hours</span></div>
+          <div class="tmmixv" id="tmMixV">${mixLabel(+G.mix || 0)}</div>
+          <div class="tmtot" id="tmTot">Counting your stores…</div>
+          <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button></div>
+        <div class="tmway"><div class="tmwh">By hours <span class="hmuted">sales ÷ sales per hour, split by role</span></div>
+          <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Sales per hour worked.\nEach day's hours = sales ÷ this number.\nStores with their own target keep it.">Sales per hour</span> <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
+          ${(() => { const P = hoursPer(TM.stores[0]), coC = P && P.co.crew ? Math.round(P.co.crew.v) : 25, R0 = rosterRow(TM.stores[0]), r0 = (R0 && R0.targets && R0.targets.hist && R0.targets.hist.ratio) || 1.5;
+            return `<label class="htsl"><span class="tmtip" tabindex="0" data-tip="Hours a week per team member.\nStarts at what team members at every store worked in the last 6 weeks of punches.\nLower = more people by hours.">Hours per team member</span> <input id="tmCrewH" type="range" min="12" max="40" step="1" value="${+G.crewHrs || coC}"><b id="tmCrewHV">${+G.crewHrs || coC}</b><span class="hmuted" id="tmCrewHS">${+G.crewHrs ? `<a href="#" data-tmreset="crewHrs">use punches</a>` : P ? "from punches" : "no punches: 25"}</span></label>
+            <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Managers on the clock each open hour, GM included.\nStarts at the company average from punches.\nLower = fewer shift managers and more team members by hours.">Managers per open hour</span> <input id="tmRatio" type="range" min="1" max="2.5" step="0.1" value="${+G.mgrRatio || r0}"><b id="tmRatioV">${+G.mgrRatio || r0}</b><span class="hmuted" id="tmRatioS">${+G.mgrRatio ? `<a href="#" data-tmreset="mgrRatio">use punches</a>` : R0 && R0.targets && R0.targets.hist ? "from punches" : "guess"}</span></label>`; })()}
+          <label class="htsl">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
+          ${stepCtl("tmNew", "New hires", G.newPct, "More hours for a store with more of its crew hired in the last 90 days.\nFewer with less.")}
+          <div class="tmctl"><label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
+          <label>Fixed hrs a day <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
+          <label>Rush help, people <input id="tmRush" type="number" min="0" max="4" step="1" value="${G.rush}" style="width:52px"></label></div>
+          <div class="tmwt" id="tmTotH"></div></div>
       </div>
+      ${directorTunes().map(d => `<div class="hnote tmwarn">${esc(d.name)}'s saved tune still sets ${d.stores.length} ${d.stores.length === 1 ? "store" : "stores"} (saved ${esc(new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}). Only admins tune now. Saving here replaces it.</div>`).join("")}
+      <div class="tmctl tmshared"><span class="hmuted">Moves both counts:</span> ${stepCtl("tmExp", "Team Exp", G.expPct, "More people for a crew newer than the company average.\nFewer for a more experienced one.")}</div>
       <details class="tmchk" id="tmW"${TM.wOpen ? " open" : ""}><summary title="How much each group counts toward a store's Team Exp.&#10;A long-serving GM counts for more than any one team member.&#10;An empty seat's share goes to the others.">Team Exp weighting: ${EXP_GROUPS.map(k => `${EXP_LAB[k]} ${Math.round(expShare(G.expW, k))}%`).join(" · ")}</summary>
         <div class="tmctl">${EXP_GROUPS.map(k => `<label>${EXP_LAB[k] === "Shift" ? "Shift managers" : EXP_LAB[k] === "Team" ? "Team members" : EXP_LAB[k]} <input type="number" min="0" max="100" step="5" data-tmw="${k}" value="${expWeights(G.expW)[k]}" style="width:60px"> %</label>`).join("")}</div>
 </details>
       <div class="tmhelp"><span id="tmChain"></span> <span class="hmuted">· <span class="tmtip tmmath" tabindex="0" data-tip="${attr(tmWords(G))}">How hours are figured</span> · <span class="tmtip" tabindex="0" data-tip="${attr(TM_HELP)}">How Team Exp and New hires work</span></span></div>
       <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
-      <div class="tmviews">${wayToggle()} <span class="hmuted">·</span> Show: ${[["avg", "Average week by day"], ["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
+      <div class="tmviews">Show: ${[["avg", "Average week by day"], ["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
       <div class="tmcols">${TM.stores.map((n, i) => `<div class="tmcol"><div class="tmhead">${tmColHead(n, i)}</div>${SECS.map(k => `<div class="tms" data-tms="${k}" data-num="${esc(n)}">${S[i][k]}</div>`).join("")}<div class="tms">${tmAdj(n)}</div></div>`).join("")}</div></div>`;
-    tmChainLine();
+    tmChainLine(); tmTotals();
     const wd = $("tmW"); wd.addEventListener("toggle", () => TM.wOpen = wd.open);
-    const td = $("tmTuners"); if (td) td.addEventListener("toggle", () => TM.tOpen = td.open);
     const ck = $("tmChk"), fill = () => { TM.chk = ck.open; if (ck.open) metricCheck().then(h => { const b = $("tmChkBody"); if (b) b.innerHTML = h; }); };
     ck.addEventListener("toggle", fill); if (ck.open) fill();
     TM.stores.forEach(n => { if (!TM.pics[n]) storePicture(n).then(p => { TM.pics[n] = p; if (TM.open) tmRender(); }).catch(() => { TM.pics[n] = { none: true }; if (TM.open) tmRender(); }); });
@@ -1231,12 +1264,12 @@
         const nn = el.querySelector(".tmnote"), tn = tmp.querySelector(".tmnote"); if (nn && tn) nn.innerHTML = tn.innerHTML; else if (tn) el.appendChild(tn); else if (nn) nn.remove();
       } else el.innerHTML = S[el.dataset.tms];
     });
-    tmChainLine();
+    tmChainLine(); tmTotals();
     if (TM.chk) metricCheck().then(h => { const b = $("tmChkBody"); if (b) b.innerHTML = h; });
   }
   function tmInput(e) {
     const t = e.target, g = TM.g;
-    if (/^tm(Sp|Pct|Min|Fix|Rush|Exp|New|Per|CrewH|Ratio)$/.test(t.id) || t.dataset.tmw) TM.touched = true;
+    if (/^tm(Sp|Pct|Min|Fix|Rush|Exp|New|Per|CrewH|Ratio|Mix)$/.test(t.id) || t.dataset.tmw) TM.touched = true;
     if (t.id === "tmSp") g.spmh = +t.value || g.spmh;
     else if (t.id === "tmPct") g.salesPct = +t.value || 0;
     else if (t.id === "tmMin") g.min = Math.max(1, +t.value || 1);
@@ -1245,6 +1278,7 @@
     else if (t.id === "tmPer") { g.perTM = +t.value || 0; const b = $("tmPerV"); if (b) b.textContent = usd(g.perTM); const n = $("tmPerS"); if (n) n.textContent = `small stores ${usd(Math.round(g.perTM * 0.8))}`; }
     else if (t.id === "tmCrewH") { g.crewHrs = +t.value || 0; const b = $("tmCrewHV"); if (b) b.textContent = g.crewHrs; const n = $("tmCrewHS"); if (n) n.innerHTML = `<a href="#" data-tmreset="crewHrs">use punches</a>`; }
     else if (t.id === "tmRatio") { g.mgrRatio = +t.value || 0; const b = $("tmRatioV"); if (b) b.textContent = g.mgrRatio; const n = $("tmRatioS"); if (n) n.innerHTML = `<a href="#" data-tmreset="mgrRatio">use punches</a>`; }
+    else if (t.id === "tmMix") { g.mix = Math.max(0, Math.min(100, Math.round(+t.value || 0))); const b = $("tmMixV"); if (b) b.textContent = mixLabel(g.mix); }
     else if (t.id === "tmExp") g.expPct = STEPS[+t.value] || 0;
     else if (t.dataset.tmw) { g.expW = Object.assign({}, expWeights(g.expW), { [t.dataset.tmw]: Math.max(0, +t.value || 0) }); const sm = document.querySelector("#tmW summary"); if (sm) sm.textContent = "Team Exp weighting: " + EXP_GROUPS.map(k => `${EXP_LAB[k]} ${Math.round(expShare(g.expW, k))}%`).join(" · "); }
     else if (t.id === "tmNew") g.newPct = STEPS[+t.value] || 0;
@@ -1287,24 +1321,17 @@
       const e = {}; FACTORS.forEach(k => e[k] = +cur[k]); e.expW = expWeights(cur.expW); e.own = v; e.adj = 0;
       return tmSave({ [n]: e }, null, v ? `${storeName(n)} saved at ${usd(v)} sales per hour` : `${storeName(n)} follows the company target`); }
     const uc = t.closest("[data-tmusecompany]"); if (uc) { TM.adj[uc.dataset.tmusecompany] = null; tmRefresh(); const d = document.querySelector(`[data-tmadj="${uc.dataset.tmusecompany}"]`); if (d) d.closest(".tms").innerHTML = tmAdj(uc.dataset.tmusecompany); return; }
-    const wy = t.closest("[data-way]"); if (wy) { setWay(wy.dataset.way); tmRender(); if (homeVisible()) renderHome(); return; }
-    const tk = t.closest("[data-tmtuner]");
-    if (tk && tuneAll()) { const em = tk.dataset.tmtuner, on = !(TUNERS && (TUNERS.on || {})[em] === true);
-      FS.setDoc(FS.doc(FS.db, "config", "tuners"), { on: { [em]: on }, updatedAt: Date.now() }, { merge: true }).then(() => { TUNERS = { on: Object.assign({}, (TUNERS || {}).on, { [em]: on }) }; tmRender(); })
-        .catch(err => toast("Couldn't save: " + (root.fsErrorText ? fsErrorText(err) : err.message))); return; }
     const fc = t.closest("[data-tmfc]"); if (fc) { e.preventDefault(); delete TM.k[fc.dataset.tmfc]; tmRender(); return; }
     const v = t.closest("[data-tmview]"); if (v) { TM.view = v.dataset.tmview; tmRender(); }
   }
   async function openTuner(first) {
-    if (!TUNERS) await loadTuners();
     await loadCrewCo();
-    if (!tunePurview() || tunePurview().length) {} else return toast("Tuning is for admins and the Directors they choose.");
+    if (!tunePurview() || tunePurview().length) {} else return toast("Only admins tune.");
     const all = visibleStores().map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1])).map(x => x[0]);
     const mine = tuneTargets();
     const pick = [first].concat(TM.stores, all.filter(n => mine.includes(n)), all).filter((n, i, a) => n && all.includes(n) && a.indexOf(n) === i).slice(0, 3);
     const saved = guideFor(pick[0]), g = {}; FACTORS.forEach(k => g[k] = +saved[k] || 0); g.spmh = +saved.spmh || DEFAULT_GUIDE.spmh; g.min = saved.min; g.expW = expWeights(saved.expW);
     Object.assign(TM, { open: true, g, adj: {}, k: {}, stores: pick, touched: false });
-    seedTuners();
     tmRender();
   }
   function storeView(p) {
@@ -1319,8 +1346,8 @@
       <button class="hvt" data-go="day0"><div class="hk">Today · ${DOWS[dowOf(t.iso)]}</div><div class="hv">${t.closed ? "Closed" : usd(t.total)}</div><div class="hs">${t.closed ? esc(t.method) : `forecast sales${t.typical && t.A ? ` · ${pctS(t.total / t.typical - 1)} vs a normal ${DOWS[dowOf(t.iso)]}` : ""}`}</div></button>
       <button class="hvt" data-go="day0"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(todayHours)} hrs</div><div class="hs">peak ${peak} people · ${t.total && todayHours ? usd(t.total / todayHours) + " sales per labor hour" : ""}</div></button>
       <button class="hvt ${wkCls}" data-go="week"><div class="hk">This week</div><div class="hv">${usdT(p.weekVal)}</div><div class="hs">${wkChg != null ? `${pctS(wkChg)} vs same week last year` : "no last-year sales to compare"}${p.week.some(x => x.actual) ? " · includes actual days" : " · forecast"}</div></button>
-      ${(() => { const V = verdict(N), M = peopleBy(N), Q = N && N.sp, O = M && Q ? (M.way === "hours" ? { n: N.crew + N.shift, l: "by sales", w: tipFor(N, peopleBy(N, "sales")) } : { n: Q.crew + Q.shift, l: "by hours", w: tipFor(N, peopleBy(N, "hours")) }) : null;
-        return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk">People needed this week · ${M ? M.label : ""}</div><div class="hv"><span${M ? ` class="tmtip" tabindex="0" data-tip="${attr(tipFor(N, M))}"` : ""}>${M ? M.crew + M.shift : "–"}</span>${O ? ` <span class="hvq tmtip" tabindex="0" data-tip="${attr(O.w)}">${O.n} ${O.l}</span>` : ""}</div><div class="hs">${!V ? "no forecast yet" : N.have ? `<b>${esc(V.head)}</b>` : "roster not loaded"}</div></button>`; })()}
+      ${(() => { const V = verdict(N), M = peopleBy(N), Q = N && N.sp, O = M && Q ? [M.way !== "sales" && { n: N.crew + N.shift, l: "by sales", w: tipFor(N, peopleBy(N, "sales")) }, M.way !== "hours" && { n: Q.crew + Q.shift, l: "by hours", w: tipFor(N, peopleBy(N, "hours")) }].filter(Boolean) : [];
+        return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk">People needed this week${M && M.way !== "mix" ? " · " + M.label : ""}</div><div class="hv"><span${M ? ` class="tmtip" tabindex="0" data-tip="${attr(tipFor(N, M))}"` : ""}>${M ? M.crew + M.shift : "–"}</span>${O.map(o => ` <span class="hvq tmtip" tabindex="0" data-tip="${attr(o.w)}">${o.n} ${o.l}</span>`).join("")}</div><div class="hs">${!V ? "no forecast yet" : N.have ? `<b>${esc(V.head)}</b>` : "roster not loaded"}</div></button>`; })()}
       ${p.lv && p.lv.last ? (() => { const w = p.lv.last, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last week vs BK Ideal</div><div class="hv">${pctS(w.pct)}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))}</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>`}
     </div>`;
     h += `<div class="hgrid2"><div>
@@ -1404,7 +1431,6 @@
     const seq = ++renderSeq;
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();
-    if (typeof SESSION !== "undefined" && SESSION && SESSION.role === "director" && !TUNERS) await loadTuners();   // may this Director tune?
     await loadCrewCo();   // the company crew average, for anyone who sees only some stores
     if (seq !== renderSeq) return;
     const nums = visibleStores();
@@ -1426,7 +1452,7 @@
   async function orgHome(el, nums, seq) {
     LMOrg.on("home", () => renderHome());
     const P = LMOrg.place(), A = LMOrg.at(P), have = new Set(nums);
-    const tuneBtn = (() => { const T = tunePurview(); return T === null || T.length ? `<button class="btn primary" data-tuner>Tune</button>` : ""; })();
+    const tuneBtn = (() => { const T = tunePurview(); return T && T.length ? `<button class="btn primary" data-tuner>Tune</button>` : ""; })();   // all-stores admins tune from Settings
     el.innerHTML = `<div class="home"><div class="hhead"><h2>${esc(A.here.kind === "all" ? "Today" : A.here.name)}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${tuneBtn}</div>
       <div id="homeOrg"><div class="hcard"><div class="hnote hupd">Building forecasts…</div></div></div>${P.level === "store" ? "" : `<details class="hcard hmore" style="margin-top:14px"${ui.more ? " open" : ""}><summary><b>Store table and where to look</b></summary><div id="homeBody" style="margin-top:8px"></div></details>`}</div>`;
     const more = el.querySelector(".hmore"); if (more) more.addEventListener("toggle", () => { ui.more = more.open; });
@@ -1491,7 +1517,6 @@
     const r = e.target.closest(".row[data-store]"); if (r) { if (root.LMOrg && LMOrg.stores().length) { LMOrg.go({ store: r.dataset.store }); LMOrg.reveal(); return; } ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
     const d = e.target.closest("[data-day]"); if (d && ui.lastPic) { ui.day = +d.dataset.day; $("homeBody").innerHTML = storeView(ui.lastPic); return; }
     if (e.target.closest("[data-tuner]")) { openTuner(ui.store); return; }
-    const wy = e.target.closest("[data-way]"); if (wy) { setWay(wy.dataset.way); if (ui.lastPic) $("homeBody").innerHTML = storeView(ui.lastPic); return; }
     const g = e.target.closest("[data-go]"); if (!g) return;
     const go = g.dataset.go, num = ui.lastPic && ui.lastPic.num;
     if (go === "day0" && ui.lastPic) { ui.day = 0; $("homeBody").innerHTML = storeView(ui.lastPic); }
@@ -1526,6 +1551,7 @@
     let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); }, 400); });   // punches loaded or changed
   }
   root.renderHome = renderHome;
+  root.LMOpenTuner = () => openTuner(ui.store);   // Settings → Tune people formula
   // Where you are, shared with the other tabs (index.html setTab): a store opens that store, a District Manager unfolds their stores.
   root.LMSalesPlace = {
     get org() { return !!(root.LMOrg && LMOrg.stores().length); },   // on the shared ladder, PLACE is already where you are
