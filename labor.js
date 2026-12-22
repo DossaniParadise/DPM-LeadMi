@@ -116,6 +116,11 @@
   .fixr.sp { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) minmax(0, .95fr); } .fixr.no { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .fixr.zip { grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1.2fr); } .fixr .sub { white-space: nowrap; }
   .fixr.h { font-size: .68rem; font-weight: 800; color: var(--muted); padding: 2px 0; } .fixr .why { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); } .fixr .why:empty { display: none; }
   .fixr .who { display: inline; background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; } .fixr .who:hover { text-decoration: underline; }
+  /* the buttons sit outside the card's border, so a screenshot of the card leaves them out */
+  .fixok .hrdm { grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); } .fixok section { margin-right: 124px; } .fixok .fixr { position: relative; } .fixok .fixr.zip { grid-template-columns: minmax(0, 1.12fr) minmax(0, .8fr) minmax(0, 1.28fr); }
+  .fixok .okb { position: absolute; left: calc(100% + 22px); top: 50%; transform: translateY(-50%); white-space: nowrap; }
+  .fixsaid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; font-size: .85rem; color: var(--ok, #047857); }
+  @media (max-width: 700px) { .fixok section { margin-right: 0; } .fixok .okb { position: static; transform: none; grid-column: 1 / -1; justify-self: start; margin: 4px 0 2px; min-height: 36px; } }
   .fixmore summary { cursor: pointer; font-weight: 700; color: var(--navy); font-size: .85rem; }
   @media (max-width: 700px) { .fixr { font-size: .78rem; gap: 1px 6px; } }
   @media (max-width: 700px) { .hrgrid { grid-template-columns: 1fr; } }
@@ -212,6 +217,24 @@
     if (c.length > 1 && c.every(r => r.n === c[0].n)) c = [c[0]];
     return c.length === 1 ? c[0] : null;
   }
+  /* ---------- far-away home ZIPs someone confirmed (Settings → Home ZIPs) ----------
+     labor_hr/addr_ok: { ok: { punch person: { z: home ZIP, s: store, by, email, at } } }. It counts only while both the ZIP and
+     the store are still the ones confirmed. Admins for some stores get it as "ZIP|store" on their stores' HR copies. */
+  window.LMAddr = {
+    ok(eid, z, num) {
+      const a = (LM.addrOk || {})[eid], r = !a && (LM.hrByEid || {})[eid];
+      return a ? a.z === z && a.s === String(num) : !!(r && r.ok && r.ok === z + "|" + num);
+    },
+    info: eid => (LM.addrOk || {})[eid] || null,
+    // yes: { z, s } to confirm, null to undo
+    async set(eid, yes) {
+      if (!isAllAdmin() || SESSION._sim || !fsReady()) throw new Error("not allowed");
+      const rec = yes ? { z: yes.z, s: String(yes.s), by: SESSION.name || "", email: SESSION.email || "", at: Date.now() } : null;
+      await FS.setDoc(FS.doc(FS.db, "labor_hr", "addr_ok"), { ok: { [eid]: rec || FS.deleteField() }, updatedAt: Date.now() }, { merge: true });
+      LM.addrOk = Object.assign({}, LM.addrOk); if (rec) LM.addrOk[eid] = rec; else delete LM.addrOk[eid];
+      queueCopies();
+    }
+  };
   /* ---------- fuzzy HR matching: suggestions an admin confirms (typos, nicknames, married names, two-part names) ---------- */
   const NICK = [["chris", "christopher", "christian", "christina", "christine"], ["mike", "michael"], ["josh", "joshua"], ["alex", "alexis", "alexander", "alexandra", "alejandro"],
     ["matt", "matthew"], ["nick", "nicholas"], ["tony", "anthony", "antonio"], ["dan", "danny", "daniel"], ["dave", "david"], ["jim", "jimmy", "james"], ["bill", "billy", "will", "william"],
@@ -554,11 +577,12 @@
       const hrDoc = id => admin ? FS.getDoc(FS.doc(FS.db, "labor_hr", id)).catch(() => null) : null;
       const mine = some ? Object.values(await FSync.load("labor_admin_store", sc).catch(e => { console.warn("admin copies", e); return {}; })) : [];
       const own = mine.length > 0;
-      const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : own ? joinPay([].concat(...mine.map(d => Object.values(d.pay || {})))) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
+      const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates, addrOk] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : own ? joinPay([].concat(...mine.map(d => Object.values(d.pay || {})))) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
         admin ? {} : own ? mine.map(d => ({ rows: d.hr })) : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
-        admin || own ? null : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates")]);
+        admin || own ? null : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates"), hrDoc("addr_ok")]);
       LM.costs = costs;   // null for an admin, who works costs out from the pay rates
       LM.oldRates = oldRates && oldRates.exists() ? oldRates.data().rates || {} : Object.fromEntries([].concat(...mine.map(d => d.old || [])).map(o => [o.e, { rate: o.rate, role: o.role }]));
+      LM.addrOk = addrOk && addrOk.exists() ? addrOk.data().ok || {} : {};
       LM.hrByEid = {}; Object.values(hrCopies).forEach(d => (d.rows || []).forEach(r => LM.hrByEid[r.e] = r));
       LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
@@ -640,7 +664,7 @@
       next.adm[key] = { sig, stores };
     };
     (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; forAdmins(k, byStore(p.rows.map(packR), r => r.store), (d, rows) => { (d.pay = d.pay || {})[k] = { from: p.from, to: p.to, rows }; }, []); });
-    if ((LM.hrRows || []).length) forAdmins("hr", byStore(eids.filter(e => hrIdx[e]).map(e => { const r = hrIdx[e]; return { e, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "", y: r.y || 0, z: r.z || "" }; }), r => storeOf(r.e)), (d, rows) => { d.hr = rows; }, []);
+    if ((LM.hrRows || []).length) forAdmins("hr", byStore(eids.filter(e => hrIdx[e]).map(e => { const r = hrIdx[e]; return { e, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "", y: r.y || 0, z: r.z || "", ...(LM.addrOk[e] ? { ok: LM.addrOk[e].z + "|" + LM.addrOk[e].s } : {}) }; }), r => storeOf(r.e)), (d, rows) => { d.hr = rows; }, []);
     forAdmins("old", byStore(eids.filter(e => LM.oldRates[e]).map(e => ({ e, rate: LM.oldRates[e].rate || 0, role: LM.oldRates[e].role || "" })), r => storeOf(r.e)), (d, list) => { d.old = list; }, []);
     Object.entries(adm).forEach(([s, d]) => ops.push(["labor_admin_store", s, Object.assign(d, { store: s, updatedAt: now })]));
     if (!ops.length) return;
