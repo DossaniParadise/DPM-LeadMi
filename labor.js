@@ -347,17 +347,22 @@
     walk(tree.vp); walk(tree.unassigned);
     return hit;
   }
-  function doOf(dm) { if (!dm || !tree) return null; return tree.vp.children.find(d => d.children.includes(dm)) || null; }
+  // A store's Director: through its District Manager, or straight from FindMi when the store has no District Manager.
+  function doOf(dm, node) {
+    if (!tree) return null;
+    if (dm) return tree.vp.children.find(d => d.children.includes(dm)) || null;
+    return node ? tree.vp.children.find(d => (d.directStores || []).includes(node)) || null : null;
+  }
   function storeInfo(num) {
     const node = nodeFor(num);
-    if (node) { const dm = dmOf(node), dn = doOf(dm); return { num, node, name: node.name, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "" }; }
+    if (node) { const dm = dmOf(node), dn = doOf(dm, node); return { num, node, name: node.name, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "" }; }
     const a = String(groupIdx[num] || "").replace(/^BK/i, "").replace(/\d+$/, "");
     return { num, node: null, name: (a ? a.charAt(0).toUpperCase() + a.slice(1).toLowerCase() + " · " : "") + "#" + num, dmId: "", dmName: window.LM_TREE_READY ? "Not in FindMi" : "District Manager unknown", doName: "" };
   }
   function buildStores() {   // LM.stores for other views, keyed by FindMi store number
     LM.stores = {};
     if (!window.LM_TREE_READY) return;
-    Object.values(storeIndex).forEach(n => { const dm = dmOf(n), dn = doOf(dm); LM.stores[n.num] = { num: n.num, name: n.name, fullName: n.fullName, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "", managers: n.managers || [] }; });
+    Object.values(storeIndex).forEach(n => { const dm = dmOf(n), dn = doOf(dm, n); LM.stores[n.num] = { num: n.num, name: n.name, fullName: n.fullName, dmId: dm ? dm.id : "", dmName: dm ? dm.name : "No District Manager", doName: dn ? dn.name : "", managers: n.managers || [] }; });
     LM.findmi = window.findmi || LM.findmi;
   }
   // Pay periods: 2 weeks, Monday to Sunday, on the grid that starts Mon Dec 28 2026 (… Dec 14–27, Dec 28–Jan 10 …)
