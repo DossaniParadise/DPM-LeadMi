@@ -27,6 +27,8 @@
   const PAGE = 100;
   const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
   const MIN = HOME_MIN_MILES;   // 15 miles (index.html): the owner found 10 too sensitive
+  // Miles closer to home, per kind: same job ("side") and a step up ("grow"). Separate so each can be tuned.
+  const MILES = { side: MIN, grow: MIN };
   const miles = d => d < 1 ? "under 1 mi" : "about " + Math.round(d) + " mi";
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
   const dmName = num => ((LM.stores || {})[num] || {}).dmName || "No District Manager";
@@ -102,17 +104,17 @@
     if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return [];
     const M = LeadMiStaffing.benchModel(LM), bench = {}; M.stores.forEach(s => bench[s.num] = s);
     const rows = [];
-    const nearest = (home, d1, node, open) => {
+    const nearest = (home, d1, node, open, min) => {
       let best = null;
       Object.values(storeIndex).forEach(n => {
-        if (n === node || n.brand !== node.brand || !bench[n.num]) return;
+        if (n === node || n.brand !== node.brand || !bench[n.num] || bench[n.num].noPunch) return;   // no punches: can't tell it's short
         const need = open(bench[n.num]), ll = need && storeLL(n); if (!ll) return;
-        const d2 = milesLL(home, ll); if (d1 - d2 >= MIN && (!best || d2 < best.d2)) best = { to: n.num, d2, need };
+        const d2 = milesLL(home, ll); if (d1 - d2 >= min && (!best || d2 < best.d2)) best = { to: n.num, d2, need };
       });
       return best;
     };
     M.stores.forEach(s => {
-      const node = storeIndex[s.num], ownLL = node && storeLL(node); if (!ownLL) return;
+      const node = storeIndex[s.num], ownLL = node && storeLL(node); if (!ownLL || s.noPunch) return;
       const grow = new Set();
       Object.keys(ABOVE).forEach(role => {
         const seat = ABOVE[role].seat;
@@ -123,9 +125,9 @@
         const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
         const d1 = milesLL(home, ownLL); if (d1 >= FAR) return;   // likely an old address
         const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z };
-        const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat]);
+        const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat], MILES.grow);
         if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
-        const side = nearest(home, d1, node, OPEN[box]);
+        const side = nearest(home, d1, node, OPEN[box], MILES.side);
         if (side) rows.push(Object.assign(base, { k: "side", to: side.to, tn: sfull(side.to), d2: Math.round(side.d2), need: side.need }));
       }));
       // the store can spare only so many: say so when more people there have a suggestion
@@ -152,7 +154,7 @@
     const spec = { field: "store", values: sc };
     FSync.keepOnly("labor_home_store", spec).catch(() => {}).then(() => FSync.load("labor_home_store", spec)).then(docs => {
       const rows = [], seen = new Set();
-      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < MIN) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap rules
+      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < (MILES[r.k] || MIN)) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap rules
       H.rows = rows; H.src = "saved:" + key; H.loading = "";
       root.dispatchEvent(new Event("leadmi-home"));
     }).catch(e => { console.warn("home copies", e); H.loading = ""; });
@@ -177,28 +179,30 @@
   const WORD = { gm: ["GM", "GMs"], agm: ["AGM", "AGMs"], shift: ["shift manager", "shift managers"], tm: ["team member", "team members"] };
   const mi = d => d < 1 ? "under 1" : d;
   // Store names travel with the row: a District Manager's browser doesn't know stores outside their district
-  const toName = r => r.tn || sfull(r.to), fromName = r => r.fn || sfull(r.from), fromShort = r => fromName(r).replace(/^\S+ #\d+ /, "");
+  const toName = r => r.tn || sfull(r.to), toShort = r => toName(r).replace(/^\S+ #\d+ /, ""), fromName = r => r.fn || sfull(r.from), fromShort = r => fromName(r).replace(/^\S+ #\d+ /, "");
   function personRow(eid, name, num) {
     refresh();
     return H.rows.find(r => r.from === String(num) && ((eid && r.e === eid) || nameKey(r.from, r.n) === nameKey(num, name))) || null;
   }
-  const spareLine = (r, f) => r.spare && r.of > r.spare ? `${f} can spare ${r.spare} ${WORD[r.p][r.spare === 1 ? 0 : 1]}, and ${r.of} there could move. Pick who.` : `${f} has enough ${WORD[r.p][1]} without them.`;
+    // Two kinds, two badges and two hovers: the same job closer to home, or a step up closer to home
+  const badgeText = r => `${toName(r)} ${r.k === "grow" ? "could promote them" : "might want them"}`;
   function personTip(r) {
-    const f = fromShort(r), dist = `(About ${mi(r.d2)} mi from their home ZIP${r.z ? " " + r.z : ""}, vs ${mi(r.d1)} mi to ${f})`;
+    const t = toShort(r), miles = `${r.d2 < 1 ? "under a mile" : r.d2 + (r.d2 === 1 ? " mile" : " miles")} from home instead of ${r.d1}`;
+    const spare = r.spare && r.of > r.spare ? [`${fromShort(r)} can spare ${r.spare}, and ${r.of} there could move. Pick who.`] : [];
     if (r.k === "grow") {
       const A = ABOVE[r.p];
-      return [`With us longer than 90% of ${WORD[r.p][1]}, but ${f} has no open ${A.one} seat.`,
-        `${toName(r)} has ${r.need === 1 ? "an" : r.need} open ${A.one} seat${r.need === 1 ? "" : "s"}, and it's closer to home. ${dist}`,
-        spareLine(r, f), `Ask if they'd like to move up there.`].join("\n");
+      return [`They've been here longer than 90% of ${WORD[r.p][1]}.`,
+        `Their store has no open ${A.one} seat. ${t} has ${r.need}, and it's ${miles}.`]
+        .concat(spare, [`Ask if they'd like to step up there.`]).join("\n");
     }
-    const w = WORD[r.p][0], seat = r.p === "gm" || r.p === "agm";
-    return [`${toName(r)} ${seat ? `has no ${w}` : `is short ${r.need} ${WORD[r.p][r.need === 1 ? 0 : 1]}`}, and it's closer to home. ${dist}`,
-      spareLine(r, f),
-      `Ask if they'd like to work closer to home.`].join("\n");
+    const seat = r.p === "gm" || r.p === "agm";
+    return [`Same job, closer to home: ${miles}.`,
+      seat ? `${t} has no ${WORD[r.p][0]}.` : `${t} is short ${r.need} ${WORD[r.p][r.need === 1 ? 0 : 1]}.`]
+      .concat(spare, [`Ask if they'd like to work closer to home.`]).join("\n");
   }
   function personBadge(eid, name, num) {
     const r = personRow(eid, name, num); if (!r) return "";
-    return `<span class="pill warn lm-home" tabindex="0" data-tip="${esc(personTip(r))}">📍 ${esc(toName(r))} might want them</span>`;
+    return `<span class="pill ${r.k === "grow" ? "ok" : "warn"} lm-home" tabindex="0" data-tip="${esc(personTip(r))}">${r.k === "grow" ? "⬆" : "📍"} ${esc(badgeText(r))}</span>`;
   }
   // The other side: on a store's open seats, who works elsewhere and lives closer to this store
   const intoBox = r => r.k === "grow" ? ABOVE[r.p].seat : r.p;
@@ -216,7 +220,7 @@
     const rank = r => r.k === "grow" ? 0 : 1;
     return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
   }
-  root.LMHome = { MIN, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
+  root.LMHome = { MIN, MILES, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
 
   /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
   const css = `

@@ -554,6 +554,7 @@
   // Plain-words gap: "Hire 2" / "Full" / "1 extra", with an icon so it doesn't rely on color
   // A store's badge shows the shortage first: extra team members don't cover missing shift managers.
   function storeGap(s) {
+    if (s.noPunch) return `<span class="stf-gap over" tabindex="0" data-tip="No punches from this store in LeadMi yet, so it can't say who's needed.\nImport its time punches on the Labor tab.">No punch data</span>`;
     const short = Math.max(0, -s.varShift) + Math.max(0, -s.varTeam), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
     const up = upCount(s);
@@ -857,7 +858,9 @@
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
       const doName = (lmS && lmS.doName) || "";
-      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, varShift: shift.length - target, varTeam: tm.length - T.team, variance: shift.length + tm.length - target - T.team, counts, candidates, people: all });
+      // No punches at all (only FindMi names, or nobody): there's nothing to measure, so the store isn't "short" anything.
+      const noPunch = !all.some(p => !p.ghost);
+      stores.push({ num, name, dm, doName, gm, agm, shift, hipo, tm, T, target, noPunch, varShift: noPunch ? 0 : shift.length - target, varTeam: noPunch ? 0 : tm.length - T.team, variance: noPunch ? 0 : shift.length + tm.length - target - T.team, counts, candidates, people: all });
     });
     // Within each District Manager, the stores that need the most help come first.
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || need(b) - need(a) || a.name.localeCompare(b.name));
@@ -1040,9 +1043,9 @@
     else if (k === "promo") body = L.map(({ p, s, box }) => `<div class="r">${go(s.num, p.eid, p.name)}<span class="sub">${BOXW[box]} at ${where(s)}${(m => m == null ? "" : ` · with us ${m >= 12 ? (m / 12).toFixed(1) + " years" : Math.round(m) + " months"}`)(tenureMo(p))}</span><span class="pill ok">⬆ to ${box === "tm" ? "shift manager" : "AGM"}</span></div>`).join("");
     else {
       const row = r => { const s = { name: LMHome.fromName(r).replace(/^\S+ #\d+ /, ""), num: r.from };
-        return `<div class="r">${go(r.from, r.e, r.n)}<span class="sub">${BOXW[r.p]} at ${where(s)}</span><span class="pill lmhome stf-tp" tabindex="0" data-tip="${esc(LMHome.personTip(r))}">📍 ${esc(LMHome.toName(r))} might want them</span>${r.k === "grow" ? `<span class="pill ok">⬆ Could move up there</span>` : ""}${r.spare && r.of > r.spare ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(`Their store can spare ${r.spare}, and ${r.of} there could move. Pick who.`)}">store can spare ${r.spare} of ${r.of}</span>` : ""}</div>`; };
+        return `<div class="r">${go(r.from, r.e, r.n)}<span class="sub">${BOXW[r.p]} at ${where(s)}</span><span class="pill ${r.k === "grow" ? "ok" : "lmhome"} stf-tp" tabindex="0" data-tip="${esc(LMHome.personTip(r))}">${r.k === "grow" ? "⬆" : "📍"} ${esc(LMHome.badgeText(r))}</span>${r.spare && r.of > r.spare ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(`Their store can spare ${r.spare}, and ${r.of} there could move. Pick who.`)}">store can spare ${r.spare} of ${r.of}</span>` : ""}</div>`; };
       const g = L.filter(r => r.k === "grow"), side = L.filter(r => r.k !== "grow");
-      body = [[g, "Could move up at the closer store"], [side, "Same job, closer to home"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
+      body = [[g, "A step up, closer to home"], [side, "Same job, closer to home"]].filter(x => x[0].length).map(([x, h]) => `<h3>${h} (${x.length})</h3>${x.map(row).join("")}`).join("");
     }
     return `<div class="stf-panel stf-plist" role="region" aria-label="${k === "promo" ? "Consider promoting" : "Could work closer to home"}">${body}</div>`;
   }
