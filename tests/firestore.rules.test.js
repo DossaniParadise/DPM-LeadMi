@@ -362,7 +362,7 @@ test("changing an admin's stores ends the old access at once; a token from befor
 test("Tuning: only admins. All-stores admins tune everything, scoped admins only their own stores; Directors never", async () => {
   const guide = db => doc(db, "config", "labor_guide"), tuners = db => doc(db, "config", "tuners");
   const one = (n, v) => ({ stores: { [n]: { spmh: v, by: "x" } } });
-  await env.withSecurityRulesDisabled(async x => { await setDoc(guide(x.firestore()), { spmh: 55, stores: { "101": { spmh: 50 }, "103": { spmh: 52 } } }); await setDoc(tuners(x.firestore()), { on: { "paul@x.com": true } }); });
+  await env.withSecurityRulesDisabled(async x => { const d = x.firestore(); await setDoc(guide(d), { spmh: 55, stores: { "101": { spmh: 50 }, "103": { spmh: 52 } } }); await setDoc(tuners(d), { on: { "paul@x.com": true } }); });
   const DOt = as("director", ["", "101", "102"], { lmEmail: "paul@x.com" }), otherDO = as("director", ["", "103"], { lmEmail: "other@x.com" });
   const bkAdmin = as("admin", ["", "101", "102"], { lmEmail: "bk@x.com", lmScope: "bk" });
   // a Director can't tune, even one still ticked in the old config/tuners, and nobody can change that list any more
