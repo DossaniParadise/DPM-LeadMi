@@ -1790,7 +1790,7 @@ function applySession(sess) {
   setLock(!canEditSession(sess));
   $("gate").classList.add("hidden");
   if (window.LM_TREE_READY && window.renderLabor) renderLabor();
-  setTab("staffing");
+  setTab(lastTab());
   render();
   if (window.labWeeklyPrompt) labWeeklyPrompt();
   syncEmployeeWatch();
@@ -2271,31 +2271,89 @@ function phoneCards() {
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
   window.addEventListener("resize", kick);
 })();
-// Bench Plan and Certifications open to the same Director, District Manager or store when you switch between them.
+// One place for the whole app: the Director, District Manager or store you've zoomed in on. Every tab opens there
+// (or at the nearest level it has), and it's kept for this browser tab across a refresh, along with the tab you were on.
 function nodeByName(kind, name) {
   let hit = null; if (!tree || !name) return null;
   const walk = n => { if (hit) return; if (n.kind === kind && n.name === name) { hit = n; return; }
     (n.children || []).forEach(walk); (n.stores || []).forEach(walk); (n.directStores || []).forEach(walk); };
   walk(tree.vp); walk(tree.unassigned); return hit;
 }
-function carryPlace(from, to) {
-  const B = window.LMBenchPlace; if (!B || !tree) return;
-  if (from === "staffing" && to === "people") {
-    const p = B.get();
+const PLACE_KEY = "leadmi-place";
+let PLACE = (() => { try { const p = JSON.parse(sessionStorage.getItem(PLACE_KEY)) || {}; return { do: p.do || "", dm: p.dm || "", store: p.store || "" }; } catch (e) { return {}; } })();
+const lmStoreOf = num => ((window.LM && LM.stores) || {})[num] || ((window.LM && LM.stores) || {})[digits(num)] || null;
+function doOfDm(dm) {
+  const st = Object.values((window.LM && LM.stores) || {}).find(x => x.dmName === dm && x.doName);
+  if (st) return st.doName;
+  const n = nodeByName("dm", dm), path = n ? pathTo(n.id) : [];
+  return (path.find(x => x.kind === "do") || {}).name || "";
+}
+// fill in the levels above whatever is set, so every tab can find it
+function fullPlace(p) {
+  p = p || {};
+  if (p.store) {
+    const lm = lmStoreOf(p.store), node = storeIndex[p.store] || storeIndex[digits(p.store)], path = node ? pathTo(node.id) : [];
+    const dm = (lm && lm.dmName) || (path.find(x => x.kind === "dm") || {}).name || p.dm || "";
+    return { do: (lm && lm.doName) || (path.find(x => x.kind === "do") || {}).name || (dm && doOfDm(dm)) || p.do || "", dm, store: String(p.store) };
+  }
+  if (p.dm) return { do: doOfDm(p.dm) || p.do || "", dm: p.dm, store: "" };
+  return { do: p.do || "", dm: "", store: "" };
+}
+function savePlace(p) {
+  PLACE = fullPlace(p);
+  try { sessionStorage.setItem(PLACE_KEY, JSON.stringify(Object.assign({}, PLACE, { tab: currentTab }))); } catch (e) {}
+}
+// what the tab you're leaving is zoomed in on
+function readPlace(tab) {
+  if (tab === "staffing" && window.LMBenchPlace) return LMBenchPlace.get();
+  if (tab === "people" && tree) {
+    const path = pathTo(focusNode().id), at = k => (path.find(n => n.kind === k) || {}).name || "";
+    const st = path.find(n => n.kind === "store");
+    return st ? { store: st.num } : { do: at("do"), dm: at("dm") };
+  }
+  if (tab === "home" && window.LMSalesPlace) { const s = LMSalesPlace.get(); return s.store ? { store: s.store } : { do: PLACE.do, dm: PLACE.dm }; }   // back to "All my stores" leaves the store
+  if (tab === "closer" && window.LMCloserPlace) { const d = LMCloserPlace.get(); return !d.dm ? { do: PLACE.do } : d.dm === PLACE.dm ? PLACE : { dm: d.dm }; }
+  return PLACE;
+}
+// only the parts of a place this person can see (after "View as", or someone else signing in on this browser tab)
+function placeInScope(p) {
+  if (!SESSION || seesAll() || !SESSION.stores) return p;
+  const mine = new Set([...SESSION.stores].map(String)), stores = (window.LM && LM.stores) || {};
+  const has = (kind, name) => { if (!name) return false;
+    if (Object.entries(stores).some(([n, x]) => mine.has(n) && (kind === "dm" ? x.dmName : x.doName) === name)) return true;
+    const node = nodeByName(kind, name); if (!node) return false;
+    let hit = false; const walk = n => { if (hit) return; if (n.kind === "store" && mine.has(String(n.num))) { hit = true; return; } (n.children || []).forEach(walk); (n.stores || []).forEach(walk); (n.directStores || []).forEach(walk); };
+    walk(node); return hit; };
+  const store = p.store && mine.has(String(p.store)) ? p.store : "";
+  const dm = has("dm", p.dm) ? p.dm : "", dO = has("do", p.do) ? p.do : "";
+  // a GM's single store, or a DM's own district, is where they start anyway: no need to hold them anywhere
+  return store ? { do: dO, dm, store } : dm && SESSION.role === "director" ? { do: dO, dm, store: "" } : {};
+}
+// open the tab you're going to at that place
+function applyPlace(tab) {
+  const p = placeInScope(PLACE);
+  if (tab === "staffing" && window.LMBenchPlace) { if (p.do || p.dm || p.store) LMBenchPlace.set(p); }   // nothing yet: a GM still lands on their own store
+  else if (tab === "people" && tree) {
     const n = (p.store && (storeIndex[p.store] || storeIndex[digits(p.store)])) || nodeByName("dm", p.dm) || nodeByName("do", p.do);
     if (n) { focusId = n.id; selectedId = null; }
     else if (!p.store && !p.dm && !p.do && seesAll()) { focusId = null; selectedId = null; }
-    if (SESSION) render();
-  } else if (from === "people" && to === "staffing") {
-    const path = pathTo(focusNode().id), at = k => (path.find(n => n.kind === k) || {}).name || "";
-    const st = path.find(n => n.kind === "store");
-    const lmS = st && ((window.LM && LM.stores) || {})[st.num];
-    B.set({ do: at("do"), dm: (lmS && lmS.dmName) || at("dm"), store: st ? st.num : "" });
   }
+  else if (tab === "home" && window.LMSalesPlace) LMSalesPlace.set(p);
+  else if (tab === "closer" && window.LMCloserPlace) LMCloserPlace.set(p);
 }
+window.LMPlace = { get: () => PLACE, read: readPlace, apply: applyPlace };
+let placeReady = false;   // a tab has been shown to this person, so its place is theirs to keep (not an empty view after a refresh)
+function lastTab() {
+  let t = ""; try { t = (JSON.parse(sessionStorage.getItem(PLACE_KEY)) || {}).tab || ""; } catch (e) {}
+  return t === "people" || t === "staffing" || (TAB_ALLOWED[t] && TAB_ALLOWED[t]()) ? t : "staffing";
+}
+function forgetPlace() { PLACE = {}; placeReady = false; try { sessionStorage.removeItem(PLACE_KEY); } catch (e) {} }
 window.setTab = function (t) {
-  if (currentTab && currentTab !== t) { try { carryPlace(currentTab, t); } catch (e) { console.warn("carry place", e); } }
+  if (SESSION && placeReady && currentTab) { try { savePlace(readPlace(currentTab)); } catch (e) { console.warn("keep place", e); } }
+  if (SESSION) { try { applyPlace(t); placeReady = true; } catch (e) { console.warn("keep place", e); } }
   currentTab = t;
+  if (SESSION) try { sessionStorage.setItem(PLACE_KEY, JSON.stringify(Object.assign({}, PLACE, { tab: t }))); } catch (e) {}
+  if (t === "people" && SESSION) render();
   document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.body.classList.toggle("tab-people", t === "people");
   $("peopleView").style.display = t === "people" ? "" : "none";
@@ -2667,6 +2725,7 @@ function setLock(locked) {
   render();
 }
 window.signOut = function () {
+  forgetPlace();
   try { localStorage.removeItem("leadmi_session"); } catch (e) {}
   CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } ADMIN_TICKS = {}; ADMIN_SCOPE_SAVED = {};
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
@@ -2921,14 +2980,14 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261222a"></script>
 <script src="labor.js?v=20261222e"></script>
 <script src="uploads.js?v=20261222b"></script>
-<script src="staffing.js?v=20261222f" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261222g" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261222m"></script>
-<script src="closer.js?v=20261222a"></script>
+<script src="home.js?v=20261222n"></script>
+<script src="closer.js?v=20261222c"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "94";
+window.LEADMI_VERSION = "95";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

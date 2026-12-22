@@ -1399,6 +1399,11 @@
     let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); }, 400); });   // punches loaded or changed
   }
   root.renderHome = renderHome;
+  // Where you are, shared with the other tabs (index.html setTab): a store opens that store, a District Manager unfolds their stores.
+  root.LMSalesPlace = {
+    get: () => ({ store: ui.store || "" }),
+    set(p) { ui.store = p.store || null; ui.day = 0; if (p.dm) ui.open = new Set([p.dm]); }
+  };
   // Last full week vs BK Ideal for each store, for the bench page. Reads only the month or two that week falls in.
   const icache = {};
   root.LMIdealWeek = async function (nums) {

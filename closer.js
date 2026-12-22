@@ -130,6 +130,8 @@
         <td class="save"><b>${Math.round(r.save)} mi</b><span class="sub">each way</span></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
   }
   root.renderCloser = renderCloser;
+  // Where you are, shared with the other tabs (index.html setTab): this list goes down to a District Manager.
+  root.LMCloserPlace = { get: () => ({ dm: ui.dm }), set(p) { ui.dm = p.dm || ""; ui.all = false; } };
 
   let t = 0;
   const later = () => { clearTimeout(t); t = setTimeout(() => { if ($("closerView").style.display !== "none") renderCloser(); }, 300); };

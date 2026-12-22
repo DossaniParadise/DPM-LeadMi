@@ -1519,11 +1519,14 @@
   }
 
   // Which Director, District Manager and store Bench Plan has open, so Certifications can open the same one (and back).
+  // Where you are (Director, District Manager, store), shared with the other tabs through index.html (setTab).
+  // Bench and Coverage keep their own spots; this hands out the one you're looking at and sets both.
   global.LMBenchPlace = {
-    get: () => ({ do: state.bdo, dm: state.bdm, store: state.bsel }),
+    get: () => state.view === "coverage" ? { do: state.cdo, dm: state.cdm, store: state.sel } : { do: state.bdo, dm: state.bdm, store: state.bsel },
     set(p) {
       const S = G.session(); state.landed = S ? (S.refId || S.email || S.role || "") : "";   // don't let the first-visit landing undo this
       state.bdo = p.do || ""; state.bdm = p.dm || ""; state.bsel = p.store || ""; state.bpick = ""; state.bf = ""; state.bq = "";
+      state.cdo = p.do || ""; state.cdm = p.dm || ""; state.sel = p.store || ""; state.q = ""; state.onlyProblems = false;
     }
   };
   global.renderStaffing = render;
