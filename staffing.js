@@ -339,7 +339,7 @@
   .stf .stf-pip.over{background:#7c74d6}
   .stf .stf-detail{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:12px;align-items:start}
   @media (max-width:900px){.stf .stf-detail{grid-template-columns:1fr}}
-  .stf .stf-board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 14px;align-items:start;background:var(--bg,#eaecf2)}
+  .stf .stf-board{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 14px;align-items:start;background:var(--bg,#eaecf2)}
   .stf .stf-bk{grid-column:span 12;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm);transition:box-shadow .12s,border-color .12s}
   .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 6}.stf .stf-bk.hipo{grid-column:span 5}.stf .stf-bk.tm{grid-column:span 7}
   .stf .stf-bk>header{position:static;z-index:auto;box-shadow:none;flex-wrap:nowrap;display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line,#dee1e8);background:var(--tint,#eef0fb);border-radius:12px 12px 0 0}
@@ -430,6 +430,7 @@
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
   .stf .stf-gap{font-weight:800;white-space:nowrap}
+  .stf .stf-arrows{position:absolute;left:0;top:0;pointer-events:none;color:var(--ok,#15803d);opacity:.55;z-index:2;overflow:visible} body.stf-drag-on .stf-arrows{display:none}
   .stf .stf-tp{cursor:help} .stf .stf-gap.up{color:var(--ok,#15803d)} .stf .stf-mu[data-mu]{cursor:pointer} .stf .foot span.stf-tp,.stf .sub span.stf-tp{text-decoration:underline dotted;text-underline-offset:3px}
   .stf .stf-gap.need{color:var(--bad,#b91c1c)}
   .stf .stf-gap.ok{color:var(--ok,#15803d)}
@@ -548,9 +549,9 @@
   function storeGap(s) {
     const short = Math.max(0, -s.varShift) + Math.max(0, -s.varTeam), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
-    const up = s.varShift < 0 ? promoOf(s).length : 0;
+    const up = upCount(s);
     return (short ? `<span class="stf-gap need"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over"${t}>${extra} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`)
-      + (up ? ` <span class="stf-gap up"${t}>⬆ ${up} could move up</span>` : "");
+      + (up ? ` <span class="stf-gap up"${t}>⬆ ${up} to consider promoting</span>` : "");
   }
   function gapCell(n, tipText) {
     const t = tipText ? ` tabindex="0" data-tip="${esc(tipText)}"` : "";
@@ -563,10 +564,11 @@
       const n = Math.abs(v), w = n === 1 ? one : many;
       return (v < 0 ? `You should have ${n} more ${w}.` : v > 0 ? `You have ${n} extra ${w}.` : `You have the right number of ${many}.`) + ` (Have ${have}, goal ${goal})`;
     };
-    const U = s.varShift < 0 ? promoOf(s) : [];
+    const U = s.varShift < 0 ? promoOf(s) : [], A = !s.agm.length ? promoOf(s, false, "shift") : [];
     return [
       !s.gm.length ? "You need a GM. (Have 0, goal 1)" : "",
       !s.agm.length ? "You need an AGM. (Have 0, goal 1)" : "",
+      A.length ? moveUpWords(A) : "",
       line(s.varShift, "shift manager", "shift managers", s.shift.length, s.target),
       U.length ? moveUpWords(U) : "",
       line(s.varTeam, "team member", "team members", s.tm.length, s.T.team),
@@ -578,44 +580,52 @@
     const list = more ? L.join(", ") + ` and ${more} more` : L.length > 1 ? L.slice(0, -1).join(", ") + " and " + L[L.length - 1] : L[0];
     return `${list} ${U.length === 1 ? "has" : "have"} been here long enough to be considered.`;
   }
-  /* ---------- who could move up ----------
+  /* ---------- who to consider promoting ----------
      A team member is flagged when their time with the company is past the 90th percentile for team members in the
      same business (Burger King, c-stores, ...), counted from the HR report's seniority date (or a hire date typed on
      the bench). LeadMi has no "started this position" date, so time with the company stands in for time in the job.
      An all-stores admin works the cutoff out from every store and saves it (config/promo_cutoff, numbers only), so
      GMs, DMs and Directors, who only see their own stores, use the same cutoff. */
-  const PROMO = { live: null, saved: null, asked: false, wrote: "" }, PROMO_PCT = 90;   // a saved cutoff from another percentile is ignored until an all-stores admin replaces it
+  const PROMO = { live: null, saved: null, asked: false, wrote: "" }, PROMO_PCT = 90;
+  // People to consider promoting into a store's open seats: team members into shift manager seats, shift managers into the AGM seat.
+  const upCount = s => (s.varShift < 0 ? promoOf(s).length : 0) + (!s.agm.length ? promoOf(s, false, "shift").length : 0);
+  const ROLE_WORD = { tm: "team members", shift: "shift managers" };   // a saved cutoff from another percentile is ignored until an all-stores admin replaces it
   const fmtMo = m => m >= 12 ? (m / 12).toFixed(1).replace(/\.0$/, "") + " years" : Math.round(m) + " months";
   const brandOf = num => { const n = (G.storeIndex() || {})[num]; const b = String((n && n.brand) || "bk").toLowerCase(); return /^(bk|burger)/.test(b) ? "bk" : /c-?store|car ?wash|^c$/.test(b) ? "cstore" : b; };
   function tenureMo(p) {
     const hr = !p.doc.hired && hrRec(p), h = p.doc.hired || (hr && hr.n) || "";
     return h ? monthsSince(h) : null;   // first punch alone is too short a history to count
   }
+  // One cutoff per business and per role: team members against team members, shift managers against shift managers.
   function promoLive(M) {
-    const by = {};
-    M.stores.forEach(st => st.tm.forEach(p => { const m = tenureMo(p); if (m != null) (by[brandOf(st.num)] = by[brandOf(st.num)] || []).push(m); }));
-    const out = {};
-    Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = PROMO_PCT / 100 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
-    return out;
+    const cut = role => {
+      const by = {};
+      M.stores.forEach(st => st[role].forEach(p => { const m = tenureMo(p); if (m != null) (by[brandOf(st.num)] = by[brandOf(st.num)] || []).push(m); }));
+      const out = {};
+      Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = PROMO_PCT / 100 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
+      return out;
+    };
+    return { brands: cut("tm"), shift: cut("shift") };
   }
   function promoPrep(M) {
     const S = G.session(), all = typeof isAllAdmin === "function" && isAllAdmin() && S && !S._sim;
     if (all && M.stores.length) {
       PROMO.live = promoLive(M);
       const key = JSON.stringify(PROMO.live), FS = global.FS;
-      if (key !== "{}" && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
+      if ((Object.keys(PROMO.live.brands).length || Object.keys(PROMO.live.shift).length) && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live.brands, shift: PROMO.live.shift, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
     } else PROMO.live = null;
     if (!PROMO.asked && global.FS && !BENCH.local) {
       PROMO.asked = true;
-      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = d.data().brands || {}; rerenderLast(); } }).catch(() => {});
+      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {} }; rerenderLast(); } }).catch(() => {});
     }
   }
-  function promoCut(num) { const b = brandOf(num); return ((PROMO.live || PROMO.saved || {})[b]) || null; }
-  // Who could move up: high potential first, then the longest with the company. "Not right now" leaves them out (all: keep them).
-  function promoOf(s, all) {
-    const C = promoCut(s.num); if (!C) return [];
+  function promoCut(num, role) { const b = brandOf(num), src = PROMO.live || PROMO.saved || {}; return ((role === "shift" ? src.shift : src.brands) || {})[b] || null; }
+  // Who to consider promoting: high potential first, then the longest with the company. "No Promotion now" leaves them out (all: keep them).
+  function promoOf(s, all, role) {
+    role = role || "tm";
+    const C = promoCut(s.num, role); if (!C) return [];
     const hp = new Set(s.hipo || []);
-    return s.tm.filter(p => { const m = tenureMo(p); return m != null && m > C.m && (all || !p.doc.moveUpNo); })
+    return s[role].filter(p => { const m = tenureMo(p); return m != null && m > C.m && (all || !p.doc.moveUpNo); })
       .sort((a, b) => hp.has(b) - hp.has(a) || tenureMo(b) - tenureMo(a));
   }
   function liveReady(fnum) {
@@ -874,7 +884,7 @@
     const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
     const seat = (k, t) => LMOrg.tipLines(n, g => { const o = sum(g, s => k(s) ? 0 : 1); return o ? { v: o, t: atDm ? "" : `${pl(o, "store")}` } : null; },
       `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
-    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, s => s.varShift < 0 ? promoOf(s).length : 0); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} could move up)` : "") } : null; };
+    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} to consider promoting)` : "") } : null; };
     const T = {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
       agm: a.agmOpen ? seat(s => s.agm.length, "AGM") : "",
@@ -1063,7 +1073,8 @@
       s.varTeam < 0 ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.tm.length}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
-      (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} could move up`, tone: "info", tip: `${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})\nLook for ⬆ on their tiles.` } : null)(promoOf(s)),
+      (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
+      (P => P.length && !s.agm.length ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift")),
     ];
     if (global.LMOrg) return LMOrg.actions(items, "✓ Fully staffed");
     return "";
@@ -1077,13 +1088,13 @@
       const hr = !p.doc.hired && hrRec(p), h = p.doc.hired || (hr && hr.n) || p.firstSeen || "", mo = monthsSince(h);
       return mo == null ? "" : (mo < 1 ? "new" : (p.doc.hired || hr ? "" : "about ") + (mo >= 12 ? (mo / 12).toFixed(1) + " years" : mo.toFixed(0) + (Math.round(mo) === 1 ? " month" : " months")));
     };
-    const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s, true)), canMu = !G.session() || !G.session()._sim ? canFlag("tm") : false;
+    const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s, true).concat(promoOf(s, true, "shift"))), canMu = !G.session() || !G.session()._sim ? canFlag("tm") : false;
     const tile = (p, sec) => {
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
-        ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked not right now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">Not right now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of team members.${canMu ? "\nNot a fit right now? Click to switch to Not right now." : ""}`)}">⬆ Could move up</span>`) : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}>
+        ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
@@ -1176,12 +1187,46 @@
 
   /* Bench sheet boxes: drag a tile into another box (GM, AGM, Shift Managers, HiPo, Team Members) or between two tiles.
      Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
+  /* A subtle arrow from someone to consider promoting to the open seat above them: the first person for each kind of
+     open seat, or just whoever the pointer is on. Drawn over the board, so it follows wrapping on phones; redrawn when the board resizes. */
+  function drawArrows(board) {
+    const old = board.querySelector(".stf-arrows"); if (old) old.remove();
+    const ups = [...board.querySelectorAll(".stf-tile[data-up]:not([data-copy])")];
+    if (!board._arrowRO && global.ResizeObserver) { board._arrowRO = new ResizeObserver(() => { if (!board.isConnected) { board._arrowRO.disconnect(); return; } drawArrows(board); }); board._arrowRO.observe(board); }
+    if (!board._arrowHover) {
+      board._arrowHover = true;
+      const on = e => { const t = e.target.closest && e.target.closest(".stf-tile[data-up]"); const id = t ? t.dataset.eid : ""; if (id !== (board._arrowEid || "")) { board._arrowEid = id; drawArrows(board); } };
+      board.addEventListener("pointerover", on); board.addEventListener("focusin", on);
+      board.addEventListener("pointerleave", () => { if (board._arrowEid) { board._arrowEid = ""; drawArrows(board); } });
+    }
+    if (!ups.length) return;
+    // the one under the pointer, or else the first person for each kind of open seat
+    const hov = ups.find(x => x.dataset.eid === board._arrowEid);
+    const pick = hov ? [hov] : [...new Set(ups.map(x => x.dataset.up))].map(k => ups.find(x => x.dataset.up === k));
+    const B = board.getBoundingClientRect(), paths = [];
+    pick.forEach(t => {
+      const same = ups.filter(x => x.dataset.up === t.dataset.up), seats = [...board.querySelectorAll(`.stf-bk.${t.dataset.up} .stf-seat.need`)];
+      const seat = seats[Math.min(same.indexOf(t), seats.length - 1)]; if (!seat) return;
+      const a = t.getBoundingClientRect(), b = seat.getBoundingClientRect();
+      const x1 = a.left + a.width / 2 - B.left, y1 = a.top - B.top, x2 = b.left + b.width / 2 - B.left, y2 = b.bottom - B.top;
+      if (y1 <= y2 + 4) return;   // the seat isn't above them (an odd layout): no arrow rather than a confusing one
+      const dy = Math.max(30, (y1 - y2) / 2);
+      paths.push(`<path d="M${x1},${y1 - 2} C${x1},${y1 - dy} ${x2},${y2 + dy} ${x2},${y2 + 6}" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round" marker-end="url(#stfArrowHead)"/>`);
+    });
+    if (!paths.length) return;
+    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "stf-arrows"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", Math.round(B.width)); svg.setAttribute("height", Math.round(B.height));
+    svg.innerHTML = `<defs><marker id="stfArrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>${paths.join("")}`;
+    board.appendChild(svg);
+  }
   function bindBenchBoard(el, sel) {
     const board = el.querySelector(".stf-board");
     if (!board) return;
     const edit = G.canEdit();
     const openPick = eid => { state.bpick = state.bpick === eid ? "" : eid; rerenderLast(); };
-    // "Could move up" <-> "Not right now": a catch-all, no reason asked. GMs and up at their own stores, like the star.
+    drawArrows(board);
+    // "Consider Promoting?" <-> "No Promotion now": a catch-all, no reason asked. GMs and up at their own stores, like the star.
     board.querySelectorAll("[data-mu]").forEach(b => {
       const flip = e => { e.preventDefault(); e.stopPropagation(); const eid = b.dataset.mu, had = BENCH.docs[eid] || null, S = G.session() || {}; let C = null; try { C = typeof CLAIMS !== "undefined" ? CLAIMS : null; } catch (x) {}
         const tl = b.closest(".stf-tile");
