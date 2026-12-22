@@ -91,6 +91,7 @@
   async function fresh(col, sc) {
     const key = keyOf(col, sc);
     const [c, r] = await Promise.all([get(key), resets()]);
+    if (col === "employees" && c && c.docs) Object.values(c.docs).forEach(d => { delete d.id; });   // old imports kept a Paycom code here
     const reset = stampFor(r, col, sc), now = Date.now();
     if (c && c.docs && c.fullAt > reset && now - c.fullAt < MAX_AGE && !(sc && noIndex[col])) {
       try {
