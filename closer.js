@@ -9,7 +9,8 @@
    Home = center of the home ZIP from the HR report (never a street address).
    Store = its FindMi map position, or the center of its ZIP without one.
    Distances are straight lines, so they are rough. Homes FAR miles or more from their store are kept apart as
-   addresses to check (Settings → Home ZIPs, admins only), with the people who have no home ZIP.
+   addresses to check (Settings → Home ZIPs, admins only), with the people who have no home ZIP, and get no
+   suggestion until an admin confirms the address there (labor_hr/addr_ok, see LMAddr in labor.js).
 
    Who sees it: admins, District Managers and Directors (the owner OK'd DMs and Directors seeing the home ZIP of
    people at their own stores). Admins work it out in the browser (zips.js, nothing leaves the browser). An
@@ -24,49 +25,22 @@
    ============================================================ */
 (function (root) {
   "use strict";
-  const FAR = 60;   // few people drive this far to a store job: more likely the HR report has an old address
+  const FAR = 45;   // miles (the owner's call): few people drive this far to a store job, so someone checks the address first
   const MIN = HOME_MIN_MILES;   // 15 miles (index.html): the owner found 10 too sensitive
   // Miles closer to home, per kind: same job ("side") and a step up ("grow"). Separate so each can be tuned.
   const MILES = { side: MIN, grow: MIN };
-  const miles = d => d < 1 ? "under 1 mi" : "about " + Math.round(d) + " mi";
-  const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
-  const dmName = num => ((LM.stores || {})[num] || {}).dmName || "No District Manager";
   const storeLabel = n => String(n.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "") || "Store";
 
-  // How many people a store is missing in one role, from the bench plan (null = not known yet)
-  function shortBy(s, pos) {
-    if (!s) return null;
-    if (pos === "GM") return s.gm.length ? 0 : 1;
-    if (pos === "AGM") return s.agm.length ? 0 : 1;
-    return Math.max(0, -(pos === "SL" ? s.varShift : s.varTeam));
-  }
-  // How short their own store would be in that role if they moved (null = not known)
-  function leftBy(s, pos) {
-    if (!s) return null;
-    if (pos === "GM" || pos === "AGM") return 1;
-    return Math.max(0, 1 - (pos === "SL" ? s.varShift : s.varTeam));
-  }
-  function shortText(n, pos) {
-    if (pos === "GM" || pos === "AGM") return pos + " seat open";
-    return "Short " + plural(n, pos === "SL" ? "shift manager" : "team member");
-  }
-
+  // Homes FAR miles or more from the store (far: to check, ok: confirmed) and people with no usable home ZIP
   function build() {
-    const bench = {};
-    if (root.LMBench && LMBench.loaded() && root.LeadMiStaffing) LeadMiStaffing.benchModel(LM).stores.forEach(s => bench[s.num] = s);
-    const rows = [], noZip = []; let known = 0;
+    const far = [], ok = [], noZip = [];
     Object.values(storeIndex).forEach(node => storeEmployees(node).forEach(e => {
       if (e._ghost) return;   // a FindMi manager who isn't on the punches has no HR row to compare
-      const h = homeInfo(e), base = { e, node, dm: dmName(node.num) };
+      const h = homeInfo(e), base = { e, node };
       if (!h || h.own == null) { noZip.push(base); return; }
-      known++;
-      if (!h.closer) return;
-      const to = h.closer.n;
-      rows.push(Object.assign(base, { zip: h.zip, own: h.own, to, toD: h.closer.d, save: h.own - h.closer.d, need: shortBy(bench[to.num], e.pos), left: leftBy(bench[node.num], e.pos) }));
+      if (h.own >= FAR) (LMAddr.ok(e.eid, h.zip, node.num) ? ok : far).push(Object.assign(base, { zip: h.zip, own: h.own }));
     }));
-    rows.sort((a, b) => b.save - a.save || a.e.name.localeCompare(b.e.name));
-    noZip.sort((a, b) => a.node.name.localeCompare(b.node.name) || a.e.name.localeCompare(b.e.name));
-    return { rows, noZip, known, bench: Object.keys(bench).length > 0 };
+    return { far, ok, noZip };
   }
 
 
@@ -128,8 +102,8 @@
       });
       BOX.forEach(box => SPARE[box](s) > 0 && s[box].forEach(p => {
         const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
-        const d1 = milesLL(home, ownLL); if (d1 >= FAR) return;   // likely an old address
-        const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z,
+        const d1 = milesLL(home, ownLL); if (d1 >= FAR && !LMAddr.ok(p.eid, r.z, s.num)) return;   // nobody has checked the address yet
+        const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z, ...(d1 >= FAR ? { ok: 1 } : {}),
           dm: /^No District Manager$/.test(s.dm || "") ? "" : s.dm || "", dn: s.doName || "", have: s[box].length, goal: box === "shift" ? s.target : s.T.team };
         const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat], MILES.grow);
         if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
@@ -160,7 +134,7 @@
     const spec = { field: "store", values: sc };
     FSync.keepOnly("labor_home_store", spec).catch(() => {}).then(() => FSync.load("labor_home_store", spec)).then(docs => {
       const rows = [], seen = new Set();
-      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < (MILES[r.k] || MIN)) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap rules
+      Object.values(docs || {}).forEach(d => [].concat(d.out || [], d.in || []).forEach(r => { const k = r.e + "|" + r.from + "|" + r.to; if (r.gap || r.d1 - r.d2 < (MILES[r.k] || MIN) || (r.d1 > FAR && !r.ok)) return; if (!seen.has(k)) { seen.add(k); rows.push(r); } }));   // copies saved before the 15-mile, no-gap and confirmed-address rules
       H.rows = rows; H.src = "saved:" + key; H.loading = "";
       root.dispatchEvent(new Event("leadmi-home"));
     }).catch(e => { console.warn("home copies", e); H.loading = ""; });
@@ -168,7 +142,7 @@
   // An all-stores admin's browser keeps labor_home_store up to date, one document per store, rewriting only what changed.
   async function publish() {
     if (!(typeof isAllAdmin === "function" && isAllAdmin()) || !root.FS || !FS.db) return;
-    if (H.busy) return; H.busy = true;
+    if (H.busy) { H.again = true; return; } H.busy = true;
     try {
       if (!H.pub) { H.pub = {}; const old = await FSync.load("labor_home_store").catch(() => ({})); Object.values(old || {}).forEach(d => { if (d && d.store) H.pub[d.store] = d.h || ""; }); }
       const ops = [];
@@ -180,7 +154,7 @@
         ops.push([num, { store: num, v: 2, h: hs, out, in: inn, at: Date.now() }]); H.pub[num] = hs;
       });
       for (let i = 0; i < ops.length; i += 200) { const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([id, d]) => b.set(FS.doc(FS.db, "labor_home_store", id), d)); await b.commit(); }
-    } catch (e) { console.warn("home copies", e); H.pub = null; } finally { H.busy = false; }
+    } catch (e) { console.warn("home copies", e); H.pub = null; } finally { H.busy = false; if (H.again) { H.again = false; publish(); } }
   }
   const WORD = { gm: ["GM", "GMs"], agm: ["AGM", "AGMs"], shift: ["shift manager", "shift managers"], tm: ["team member", "team members"] };
   const mi = d => d < 1 ? "under 1" : d;
@@ -239,18 +213,34 @@
     if (!r.z) return "Add their ZIP in Paycom";
     return zipLL(r.z) ? "Store has no address in FindMi" : `Fix ZIP ${r.z} in Paycom`;
   }
+  const ui = { last: null, okOpen: false };
   function renderHomePane() {
     const el = $("setPaneHomes"); if (!el) return;
     if (!isAdmin()) { el.innerHTML = ""; return; }
     if (!root.LMHR || !LMHR.loaded() || !Object.keys(LM.people || {}).length) { el.innerHTML = `<div class="empty">Loading people and home ZIP codes. If this stays, import the HR report in Uploads.</div>`; return; }
     if (!zipsReady()) { el.innerHTML = `<div class="empty">Loading ZIP code locations…</div>`; return; }
-    const D = build(), far = D.rows.filter(r => r.own >= FAR), noZip = D.noZip, fix = {};
+    const D = build(), fix = {}, can = isAllAdmin() && !SESSION._sim;
     (LMFix.rows() || []).forEach(m => { fix[m.eid] = m; });
-    const items = (list, todo) => list.map(r => ({ num: r.node.num, name: r.e.name, e: r.e, todo: todo(r) }));
-    const card = xs => `<div class="fixr zip h"><span>Person</span><span>Store</span><span>What to fix</span></div>${xs.map(x => `<div class="fixr zip"><span><button class="who" data-person="${esc(x.e.id)}" title="Open in Certifications">${esc(x.name)}</button> ${job(x.e)}</span><span>${esc(x.store)}</span><span>${esc(x.todo)}</span></div>`).join("")}`;
-    const part = (title, tip, list, top) => `<div class="sect"${top ? ` style="margin-top:0"` : ""}>${title} (${list.length}) ${root.tipHtml ? tipHtml(tip) : ""}</div>${list.length ? LMFix.board(list, card) : `<div class="empty">Nobody.</div>`}`;
-    el.innerHTML = part("Address to check", `Their home ZIP is ${FAR}+ miles from their store.\nIt may be an old address.`, items(far, r => `Still at ZIP ${r.zip}? ${Math.round(r.own)} mi away`), true)
-      + part("No home ZIP", "Without one, we can't tell if another store is closer to home.", items(noZip, r => zipWhy(r.e, fix)));
+    const items = (list, todo) => list.map(r => ({ num: r.node.num, name: r.e.name, e: r.e, zip: r.zip, todo: todo(r) }));
+    const card = (head, btn) => xs => `<div class="fixr zip h"><span>Person</span><span>Store</span><span>${head}</span></div>${xs.map(x => `<div class="fixr zip"><span><button class="who" data-person="${esc(x.e.id)}" title="Open in Certifications">${esc(x.name)}</button> ${job(x.e)}</span><span>${esc(x.store)}</span><span>${esc(x.todo)}</span>${btn && can && x.e.eid ? btn(x) : ""}</div>`).join("")}`;
+    const yes = x => `<button class="btn xs primary okb" data-ok="${esc(x.e.eid)}" data-z="${esc(x.zip)}" data-s="${esc(x.num)}" data-n="${esc(x.name)}" aria-label="Yes, ${esc(x.name)}'s address is confirmed">Yes, confirmed</button>`;
+    const undo = (eid, n) => `<button class="btn xs okb" data-undo="${esc(eid)}" aria-label="Undo for ${esc(n)}">Undo</button>`;
+    const part = (title, tip, list, draw, top) => `<div class="sect"${top ? ` style="margin-top:0"` : ""}>${title} (${list.length}) ${root.tipHtml ? tipHtml(tip) : ""}</div>${list.length ? LMFix.board(list, draw) : `<div class="empty">Nobody.</div>`}`;
+    const said = r => { const a = LMAddr.info(r.e.eid); return `ZIP ${r.zip}, ${Math.round(r.own)} mi. ${a ? `${a.by || a.email}, ${new Date(a.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}`; };
+    const last = ui.last && D.ok.some(r => r.e.eid === ui.last.eid) ? ui.last : null;
+    el.innerHTML = `<div class="fixok">${last ? `<div class="fixsaid" role="status"><b>✓ ${esc(last.n)}'s address is confirmed.</b> <button class="btn xs" data-undo="${esc(last.eid)}">Undo</button></div>` : ""}`
+      + part("Address to check", `Their home ZIP is ${FAR}+ miles from their store.\nIt may be an old address, or it may be right.\nNo closer-store suggestion until someone confirms it.`, items(D.far, r => `Still at ZIP ${r.zip}? (${Math.round(r.own)} mi)`), card("What to fix", yes), true)
+      + (D.ok.length ? `<details class="fixmore"${ui.okOpen ? " open" : ""}><summary>Confirmed (${D.ok.length})</summary>${LMFix.board(items(D.ok, said), card("Confirmed", x => undo(x.e.eid, x.name)))}</details>` : "") + `</div>`
+      + part("No home ZIP", "Without one, we can't tell if another store is closer to home.", items(D.noZip, r => zipWhy(r.e, fix)), card("What to fix"));
+    const det = el.querySelector(".fixmore"); if (det) det.addEventListener("toggle", () => { ui.okOpen = det.open; });
+    const save = async (b, eid, rec, n) => {
+      b.disabled = true;
+      try { await LMAddr.set(eid, rec); ui.last = rec ? { eid, n } : null; H.at = 0; refresh(); root.dispatchEvent(new Event("leadmi-home")); }
+      catch (e) { console.warn("confirm address", e); toast("Couldn't save. Try again."); }
+      renderHomePane();
+    };
+    el.querySelectorAll("[data-ok]").forEach(b => b.addEventListener("click", () => save(b, b.dataset.ok, { z: b.dataset.z, s: b.dataset.s }, b.dataset.n)));
+    el.querySelectorAll("[data-undo]").forEach(b => b.addEventListener("click", () => save(b, b.dataset.undo, null)));
     el.querySelectorAll("[data-person]").forEach(b => b.addEventListener("click", () => { closeModal("setModal"); setTab("people"); jumpToEmp(b.dataset.person); }));
   }
   root.renderHomePane = renderHomePane;
