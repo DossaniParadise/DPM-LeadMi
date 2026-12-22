@@ -137,7 +137,8 @@
   function isoDate(mdy) { const m = String(mdy || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0") : ""; }
   function hhmm(t) { const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i); if (!m) return ""; let h = +m[1]; const ap = (m[3] || "").toUpperCase(); if (ap === "PM" && h < 12) h += 12; if (ap === "AM" && h === 12) h = 0; return String(h).padStart(2, "0") + ":" + m[2]; }
   function dayLabel(iso, long) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "numeric", day: "numeric" }); }
-  function weekStart(iso) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() - OT_WEEK_START + 7) % 7); return d.toISOString().slice(0, 10); }
+  const WEEKOF = {};   // asked for every punch, but there are only a few dozen dates
+  function weekStart(iso) { if (WEEKOF[iso]) return WEEKOF[iso]; const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() - OT_WEEK_START + 7) % 7); return (WEEKOF[iso] = d.toISOString().slice(0, 10)); }
   function niceName(last, first) { return window.cleanName(((first || "") + " " + (last || "")).trim()); }
   function payName(n) { const p = String(n || "").split(","); return p.length > 1 ? niceName(p[0].trim(), p.slice(1).join(",").trim()) : niceName(n, ""); }
   const otClass = p => p >= OT_BAD_PCT ? "bad" : p >= OT_WARN_PCT ? "warn" : "ok";
@@ -557,7 +558,7 @@
     if (!fsReady()) { window.addEventListener("firebase-ready", loadData, { once: true }); return; }
     const sc = scopeNow(); loadedKey = scopeKey(sc);
     if (sc === undefined) return;   // not signed in yet: the sign-in fires leadmi-scope
-    loadScope = sc;
+    loadScope = sc; lmWait("labor", true, "Loading people and punches…");
     // a person limited to some stores keeps no copies of other stores' data from an earlier, wider sign-in on this browser
     if (sc) {
       await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store", "labor_cost_store", "labor_roster_store"].map(c => FSync.keepOnly(c, sc))
@@ -597,6 +598,7 @@
       if (admin) await moveOldRates();
       await migrateOldTerms();
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
+    lmWait("labor", false);
     LM.ready = "in:" + loadedKey;   // punches, people and HR for this sign-in are all in (home.js waits for this before counting people)
     afterData(true);
     if (admin && !sc && !LM.loadError) queueCopies();
@@ -769,7 +771,7 @@
   const sizeOf = d => new Blob([JSON.stringify(d)]).size;
 
   async function readHrReport(f) {
-    if (!window.XLSX) throw new Error("the spreadsheet reader didn't load");
+    if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load");
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
     const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
     const head = (grid[0] || []).map(h => String(h).trim()), col = k => head.indexOf(k);
@@ -1138,6 +1140,7 @@
   function renderLabor() {
     const body = $("labBody"); if (!body) return;
     if (typeof SESSION !== "undefined" && !SESSION) { body.innerHTML = ""; return; }
+    if (window.currentTabName && currentTabName() !== "labor") return;   // not on screen: setTab draws it when someone opens Labor
     syncInputs();
     if (!LM.punches.length) {
       $("labNote").textContent = "";

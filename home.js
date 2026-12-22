@@ -44,8 +44,14 @@
   /* ---------- pure forecast core (also run by the Node test) ---------- */
   const QH = 96, DAY = 864e5;
   const isoOf = d => d.toISOString().slice(0, 10);
-  const addDays = (iso, n) => isoOf(new Date(Date.parse(iso + "T00:00:00Z") + n * DAY));
-  const dowOf = iso => new Date(iso + "T00:00:00Z").getUTCDay();
+  // One forecast asks for thousands of dates, mostly the same ones for every store, so each answer is kept.
+  const ADDED = new Map(), DOWOF = new Map();
+  const addDays = (iso, n) => {
+    let m = ADDED.get(n); if (!m) ADDED.set(n, m = new Map());
+    let v = m.get(iso); if (v === undefined) m.set(iso, v = isoOf(new Date(Date.parse(iso + "T00:00:00Z") + n * DAY)));
+    return v;
+  };
+  const dowOf = iso => { let v = DOWOF.get(iso); if (v === undefined) DOWOF.set(iso, v = new Date(iso + "T00:00:00Z").getUTCDay()); return v; };
   const unpack = (s, n) => { const a = new Float64Array(n); if (!s) return a; const p = s.split(","); for (let i = 0; i < n && i < p.length; i++) a[i] = +p[i] || 0; return a; };
 
   // US holidays that move sales (rule-based so they line up year to year)
@@ -88,7 +94,11 @@
     memo.set(d, r); return r;
   }
   // the store's recent trend: last 8 weeks vs the same weeks a year earlier (both days present, no holidays)
-  function trendAt(S, asOf) {
+  function trendAt(S, asOf) {   // kept with the store's sales, like odd(): a store's picture asks for the same few dates 20+ times
+    const memo = S._trend || (S._trend = new Map()); if (!memo.has(asOf)) memo.set(asOf, trendOf(S, asOf));
+    return memo.get(asOf);
+  }
+  function trendOf(S, asOf) {
     let a = 0, b = 0, n = 0;
     for (let i = 0; i < 56; i++) { const d = addDays(asOf, -i); if (holidayOf(d) || odd(S, d) || odd(S, addDays(d, -364))) continue; const x = tot(S, d), y = tot(S, addDays(d, -364)); if (x && y) { a += x; b += y; n++; } }
     return n >= 21 ? Math.min(1.6, Math.max(0.6, a / b)) : null;
@@ -249,7 +259,13 @@
   const idbPut = async (id, v) => { const db = await idb(); if (!db) return; try { db.transaction("docs", "readwrite").objectStore("docs").put(v, id); } catch (e) {} };
   const stamp = () => String(((INDEX || {}).lastImport || {}).at || "");
   const vstamp = () => String(((INDEX || {}).varianceImport || {}).at || "");
-  async function cachedDoc(col, id, st) {
+  // Bench Plan and the forecasts ask for the same documents at the same moment: the second one waits for the first's read.
+  const reading = {};
+  function cachedDoc(col, id, st) {
+    const k = col + "/" + id + "|" + st;
+    return reading[k] || (reading[k] = readDoc(col, id, st).finally(() => { delete reading[k]; }));
+  }
+  async function readDoc(col, id, st) {
     const key = col === "sales_hourly" ? id : col + "/" + id, hit = await idbGet(key);
     if (hit && st && hit.at === st) return hit.data;
     try {
@@ -286,18 +302,25 @@
   }
 
   /* ---------- browser: labor from punches (labor.js) ---------- */
+  // Each store's punches, sorted out once per load of punches instead of looking through every store's for each one
+  let PBY = { P: null, n: -1, by: {} };
+  function punchesAt(store) {
+    const P = (root.LM || {}).punches || [];
+    if (PBY.P !== P || PBY.n !== P.length) { const by = {}; P.forEach(p => { (by[p.store] = by[p.store] || []).push(p); }); PBY = { P, n: P.length, by }; }
+    return PBY.by[store] || [];
+  }
   function onClockByHour(store, iso) {
-    const a = new Float64Array(24); const LMx = root.LM || {}; let any = false;
-    (LMx.punches || []).forEach(p => {
+    const a = new Float64Array(24); let any = false;
+    punchesAt(store).forEach(p => {
       if (p.store !== store || p.date !== iso || !p.inAt || !p.outAt) return; any = true;
       const t0 = Date.parse(p.inAt + ":00Z"), t1 = Date.parse(p.outAt + ":00Z"), base = Date.parse(iso + "T00:00:00Z");
       for (let h = 0; h < 30; h++) { const s = base + h * 36e5, e = s + 36e5, ov = Math.min(e, t1) - Math.max(s, t0); if (ov > 0) a[h % 24] += ov / 36e5; }
     });
     return any ? a : null;
   }
-  function punchRange(store) { let lo = "", hi = ""; ((root.LM || {}).punches || []).forEach(p => { if (p.store !== store) return; if (!lo || p.date < lo) lo = p.date; if (!hi || p.date > hi) hi = p.date; }); return hi ? { from: lo, to: hi } : null; }
+  function punchRange(store) { let lo = "", hi = ""; punchesAt(store).forEach(p => { if (p.store !== store) return; if (!lo || p.date < lo) lo = p.date; if (!hi || p.date > hi) hi = p.date; }); return hi ? { from: lo, to: hi } : null; }
   function weekHoursByPerson(store, from, to) {
-    const m = {}; ((root.LM || {}).punches || []).forEach(p => { if (p.store !== store || p.date < from || p.date > to) return; const e = m[p.empId] || (m[p.empId] = { name: (root.cleanName || (x => x))([p.first, p.last].filter(Boolean).join(" ")), hours: 0, role: p.role }); e.hours += p.hours; });
+    const m = {}; punchesAt(store).forEach(p => { if (p.store !== store || p.date < from || p.date > to) return; const e = m[p.empId] || (m[p.empId] = { name: (root.cleanName || (x => x))([p.first, p.last].filter(Boolean).join(" ")), hours: 0, role: p.role }); e.hours += p.hours; });
     return Object.values(m);
   }
 
@@ -719,9 +742,12 @@
      GM and AGM aren't counted here: the store has them either way. Hours (SPMH and the sliders) don't change this. */
   const LOW = 1.2e6, HIGH = 1.5e6, DIV_LOW = 1200, DIV_HIGH = 1500;
   function yearSales(S, asOf) {
-    if (!S || !asOf) return null; let t = 0, n = 0;
+    if (!S || !asOf) return null;
+    const memo = S._year || (S._year = new Map()); if (memo.has(asOf)) return memo.get(asOf);
+    let t = 0, n = 0;
     for (let i = 0; i < 364; i++) { const x = tot(S, addDays(asOf, -i)); if (x) { t += x; n++; } }
-    return n >= 28 ? { v: n >= 350 ? t : t * 364 / n, days: n, full: n >= 350 } : null;
+    const r = n >= 28 ? { v: n >= 350 ? t : t * 364 / n, days: n, full: n >= 350 } : null;
+    memo.set(asOf, r); return r;
   }
   function perTM(A, G) {   // sales per team member: BK's $1,200 under $1.2M a year, $1,500 from $1.5M; Tune can move both (small stores stay at 80%)
     const hi = +((G || {}).perTM) > 0 ? +G.perTM : DIV_HIGH, lo = hi * DIV_LOW / DIV_HIGH;
@@ -1502,7 +1528,12 @@
     out.innerHTML = h; mvShown = key;
     try { localStorage.setItem(MV_KEY, JSON.stringify({ key, nums: nums.join(","), html: h })); } catch (e) {}
   }
+  let building = 0;
   async function renderHome() {
+    building++; lmWait("sales", true, "Building sales forecasts…");
+    try { return await drawHome(); } finally { if (!--building) lmWait("sales", false); }
+  }
+  async function drawHome() {
     const el = $("homeView"); if (!el) return;
     const seq = ++renderSeq;
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
@@ -1544,10 +1575,13 @@
       part.forEach(p => { if (!p.none) pics[p.num] = p; });
       const note = el.querySelector(".hupd"); if (note) note.textContent = `Building forecasts… ${Math.min(want.length, i + 6)} of ${want.length} stores`;
     }
-    const agg = n => {
+    // A card, its hover tips and the card above it all add up the same stores, so each store and each group is added up once
+    const needs = new Map(), needAt = p => { if (!needs.has(p)) needs.set(p, weekNeed(p)); return needs.get(p); }, sums = {};
+    const agg = n => { const k = n.stores.map(x => x.num).join(); return sums[k] || (sums[k] = addUp(n)); };
+    const addUp = n => {
       const L = n.stores.map(x => pics[x.num]).filter(Boolean), S = f => L.reduce((a, p) => a + (f(p) || 0), 0);
       const lv = L.filter(p => p.lv && p.lv.last), ih = lv.reduce((a, p) => a + p.lv.last.ih, 0), ah = lv.reduce((a, p) => a + p.lv.last.ah, 0);
-      const need = L.map(p => weekNeed(p)).filter(Boolean);
+      const need = L.map(needAt).filter(Boolean);
       const short = need.filter(N => N.have).reduce((a, N) => a + Math.max(0, N.crew - N.have.crew) + Math.max(0, N.shift - N.have.shift), 0);
       return { n: L.length, today: S(p => p.days[0].closed ? 0 : p.days[0].total), hrs: S(p => p.staff.hours || 0), week: S(p => p.weekVal), ly: S(p => p.weekLY), cmp: S(p => p.weekCmp), lv: ih ? ah / ih - 1 : null, ppl: need.reduce((a, N) => a + N.crew + N.shift, 0), short, hasNeed: need.length > 0, hasHave: need.some(N => N.have) };
     };
@@ -1623,17 +1657,24 @@
   const GOALS = { key: "", v: {} }, GOALQ = new Set(); let goalBusy = false;
   function goalLoad(num) {
     if (ALLP[num] || TM.pics[num] || GOALQ.has(num) || !fsOK()) return; GOALQ.add(num); if (goalBusy) return; goalBusy = true;
-    const run = async () => { if (!INDEX) await loadMeta(); let k = 0;
+    const run = async () => { lmWait("goals", true, "Counting each store's goals…"); if (!INDEX) await loadMeta(); let k = 0;
       while (GOALQ.size) { const batch = [...GOALQ].slice(0, 4); await Promise.all(batch.map(n => storePicture(n).then(p => { ALLP[n] = p; }, () => { ALLP[n] = { none: true }; }).then(() => GOALQ.delete(n))));
         if (++k % 3 === 0 || !GOALQ.size) root.dispatchEvent(new Event("leadmi-goals")); }
-      goalBusy = false; };
+      goalBusy = false; lmWait("goals", false); };
     setTimeout(run, 0);
   }
   // true once a store's sales picture has loaded (or is known to be missing), so its LeadMi goal won't change under the caller
   root.LMPeopleGoalReady = num => { num = String(num || ""); return !!(ALLP[num] || TM.pics[num]); };
   // Everything a store's count reads, settled: FindMi's stores, and this sign-in's punches, people and HR (labor.js sets LM.ready
   // once they're all in). Until then LMPeopleGoal says loading, so nobody sees a stand-in number that changes on its own.
+  let inputsNow = null;   // asked once per store on every redraw; the answer can't change until the redraw is over
   function goalInputs() {
+    const L = root.LM || {}, m = inputsNow;
+    if (m && m.G === GUIDE && m.P === L.punches && m.W === L.people && m.r === L.ready && m.s === SIDX()) return m.v;
+    if (!m) Promise.resolve().then(() => { inputsNow = null; });
+    return (inputsNow = { G: GUIDE, P: L.punches, W: L.people, r: L.ready, s: SIDX(), v: readInputs() }).v;
+  }
+  function readInputs() {
     const LMx = root.LM, P = (LMx && LMx.punches) || [], idx = Object.keys(SIDX()).length;
     if (!fsOK() || !idx || (LMx && !LMx.ready)) return null;
     if (!fullView() && !HOURS_CO) { loadHoursCo(); return null; }
