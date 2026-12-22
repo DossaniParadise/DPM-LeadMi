@@ -41,7 +41,7 @@
     punches.forEach(p => {
       const w = who[p.empId] || (who[p.empId] = { eid: p.empId, name: ((p.first || "") + " " + (p.last || "")).trim(), store: o.numOf(p.store), role: p.role || "", sal: salaried(p.role), hours: 0, last: "" });
       if (p.date > w.last) w.last = p.date;
-      if (p.date >= week.from && p.date <= week.to) { w.hours += +p.hours || 0; w.in = true; busy.add(o.numOf(p.store)); }
+      if (p.date >= week.from && p.date <= week.to) { const n = o.numOf(p.store); w.hours += +p.hours || 0; w.in = true; busy.add(n); (w.at = w.at || {})[n] = (w.at[n] || 0) + (+p.hours || 0); }
     });
     const all = Object.values(who), at = {}; all.forEach(w => (at[w.store] = at[w.store] || []).push(w));
     const words = s => o.norm(s).split(" ").filter(x => x.length >= 3), taken = new Set();
@@ -61,7 +61,9 @@
       const S = res.stores[r.num], w = r.w, e = { name: r.m.name, title: r.agm ? "AGM" : "GM", eid: w ? w.eid : "", as: w && !o.same(w.name, r.m.name) ? w.name : "", store: w ? w.store : r.num, hours: w ? w.hours : 0, last: w ? w.last : "" };
       // hours for the staffing math: what they punched, else the 50 they're supposed to work (hourly people have only what they punched)
       const assumed = !(w && w.in) && !(w && (w.gone || !w.sal));
-      (r.agm ? S.agm : S.gm).push({ eid: e.eid, name: e.name, h: assumed ? ASSUMED : e.hours, role: w ? w.role : "", assumed });
+      // someone who works two stores counts only the hours punched at this one (all their hours if none are under this store's number)
+      const here = w && w.at && w.at[r.num] > 0 ? w.at[r.num] : e.hours;
+      (r.agm ? S.agm : S.gm).push({ eid: e.eid, name: e.name, h: assumed ? ASSUMED : here, all: e.hours, role: w ? w.role : "", assumed });
       if (w && !w.sal) return;                       // clocks in as hourly: their hours are already checked like everyone's
       if (w && w.in) { S.ok.push(e); return; }
       if (S.noData) return;
