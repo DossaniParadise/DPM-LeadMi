@@ -432,7 +432,7 @@
   function spmhWords(st, num) {
     if (!st || !st.hours) return "";
     const G = guideFor(num), out = [];
-    out.push(`${usd(st.sales)} in sales${st.adjSales !== st.sales ? ` (${(G.salesPct > 0 ? "+" : "") + G.salesPct}% outlook = ${usd(st.adjSales)})` : ""} ÷ ${usd(st.spmh)} sales per man hour = ${nf1(st.raw)} hours`);
+    out.push(`${usd(st.sales)} in sales${st.adjSales !== st.sales ? ` (${(G.salesPct > 0 ? "+" : "") + G.salesPct}% outlook = ${usd(st.adjSales)})` : ""} ÷ ${usd(st.spmh)} sales per hour = ${nf1(st.raw)} hours`);
     if (Math.abs(st.exp) > 0.05) out.push(`${st.exp > 0 ? "+" : "−"}${nf1(Math.abs(st.exp))} for Team Exp`);
     if (st.floorTop > 0.05) out.push(`+${nf1(st.floorTop)} to reach the minimum of ${G.min} people × ${st.openH} open hours`);
     if (st.fixed) out.push(`+${nf1(st.fixed)} fixed hours for opening, closing and prep`);
@@ -1067,7 +1067,7 @@
       const GX = withExp(G), n = lw.weeks, sug = lw.W.reduce((a, w) => a + w.days.reduce((b, x) => b + planDay(x.s, openFlags(num, x.iso, null), GX, num).total, 0), 0) / n;
       const s1 = lw.s / n, ah = lw.ah / n, ih = lw.ih / n, d = sug - ah, near = Math.abs(d) < 0.03 * ah;
       out.lw = `<div class="tmsec">Last ${n} weeks, per week · ${dlab(lw.from, { month: "short", day: "numeric" })} – ${dlab(lw.to, { month: "short", day: "numeric" })} · sales ${usdT(s1)}</div>
-        <table class="hhtab tmtab"><tr><th></th><th>Hours</th><th class="tmtip" tabindex="0" data-tip="Sales per man hour (SPMH): sales ÷ hours.">Sales/hr</th></tr>
+        <table class="hhtab tmtab"><tr><th></th><th>Hours</th><th class="tmtip" tabindex="0" data-tip="Sales per hour worked: sales ÷ hours.">Sales/hr</th></tr>
         <tr><td>Suggested</td><td><b>${nf0.format(sug)}</b></td><td>${sug ? usd(s1 / sug) : "–"}</td></tr>
         <tr><td>Worked</td><td>${nf0.format(ah)}</td><td>${ah ? usd(s1 / ah) : "–"}</td></tr>
         <tr><td>BK Ideal</td><td>${nf0.format(ih)}</td><td>${ih ? usd(s1 / ih) : "–"}</td></tr></table>
@@ -1128,7 +1128,7 @@
     m.innerHTML = `<div class="tmbox" role="dialog" aria-label="Tune suggestions">
       <div class="tmtop"><h3>Tune suggestions</h3> <span class="hnote" id="tmSaved">${esc(storeName(TM.stores[0]))} is saved at: ${usd(saved.spmh)} sales per hour, ${saved.min} people${saved.salesPct ? `, sales ${pctS(saved.salesPct / 100)}` : ""}${saved.fixed ? `, +${saved.fixed} fixed hrs` : ""}${saved.rush ? `, +${saved.rush} at rush` : ""}${saved.expPct ? `, experience ${saved.expPct}%/yr` : ""}${saved.newPct ? `, new hires ${saved.newPct}%` : ""}</span><button class="btn" data-tmclose>Close</button></div>
       <div class="tmctl">
-        <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Sales per man hour (SPMH).\nEach day's hours = sales ÷ this number.\nStores with their own target keep it.">Sales per hour</span> <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
+        <label class="htsl"><span class="tmtip" tabindex="0" data-tip="Sales per hour worked.\nEach day's hours = sales ÷ this number.\nStores with their own target keep it.">Sales per hour</span> <input id="tmSp" type="range" min="25" max="100" step="1" value="${G.spmh}"><b id="tmSpV">${usd(G.spmh)}</b></label>
         <label class="htsl tmsm">Sales outlook <input id="tmPct" type="range" min="-20" max="20" step="1" value="${G.salesPct}"><b id="tmPctV">${G.salesPct > 0 ? "+" : ""}${G.salesPct}%</b></label>
         <label>Minimum people each open hour <input id="tmMin" type="number" min="1" max="6" step="1" value="${G.min}" style="width:52px"></label>
         <label>Fixed hrs a day (open, close, prep) <input id="tmFix" type="number" min="0" max="24" step="0.5" value="${G.fixed}" style="width:60px"></label>
@@ -1146,7 +1146,7 @@
         <div class="tmctl">${EXP_GROUPS.map(k => `<label>${EXP_LAB[k] === "Shift" ? "Shift managers" : EXP_LAB[k] === "Team" ? "Team members" : EXP_LAB[k]} <input type="number" min="0" max="100" step="5" data-tmw="${k}" value="${expWeights(G.expW)[k]}" style="width:60px"> %</label>`).join("")}</div>
 </details>
       <div class="tmhelp"><span id="tmChain"></span> <span class="hmuted">· <span class="tmtip tmmath" tabindex="0" data-tip="${attr(tmWords(G))}">How hours are figured</span> · <span class="tmtip" tabindex="0" data-tip="${attr(TM_HELP)}">How Team Exp and New hires work</span></span></div>
-      <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per man hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
+      <details class="tmchk" id="tmChk" ${TM.chk ? "open" : ""}><summary>Which store numbers go with sales per hour?</summary><div id="tmChkBody" class="hnote">Checking…</div></details>
       <div class="tmviews">${wayToggle()} <span class="hmuted">·</span> Show: ${[["avg", "Average week by day"], ["week", "This week by day"], ["pay", "Pay period by day"], ["month", "Month by week"]].map(([k, l]) => `<button class="btn ${TM.view === k ? "primary" : ""}" data-tmview="${k}">${l}</button>`).join("")}</div>
       <div class="tmcols">${TM.stores.map((n, i) => `<div class="tmcol"><div class="tmhead">${tmColHead(n, i)}</div>${SECS.map(k => `<div class="tms" data-tms="${k}" data-num="${esc(n)}">${S[i][k]}</div>`).join("")}<div class="tms">${tmAdj(n)}</div></div>`).join("")}</div></div>`;
     tmChainLine();
@@ -1156,8 +1156,8 @@
     ck.addEventListener("toggle", fill); if (ck.open) fill();
     TM.stores.forEach(n => { if (!TM.pics[n]) storePicture(n).then(p => { TM.pics[n] = p; if (TM.open) tmRender(); }).catch(() => { TM.pics[n] = { none: true }; if (TM.open) tmRender(); }); });
   }
-  /* "Which store numbers go with sales per man hour?" (admins). For every store with Labor Variance weeks,
-     line its last-4-week sales per hour worked up against what LeadMi knows about its crew, and rank-correlate
+  /* "Which store numbers go with sales per hour?" (admins). For every store with Labor Variance weeks,
+     line its last-6-week sales per hour worked up against what LeadMi knows about its crew, and rank-correlate
      (Spearman: does the store that's higher on one tend to be higher on the other?). In plain words, with the
      store count, and saying so when the link is weak or there are too few stores to tell. */
   const MIN_STORES = 8;
@@ -1209,7 +1209,7 @@
   }
   function tmChainLine() {
     chainRef().then(c => { const el = $("tmChain"); if (!el || !c) return; const sp = tmGuide().spmh, k = c.list.filter(x => x.act < sp).length;
-      el.innerHTML = `<b class="tmtip" tabindex="0" data-tip="${attr(`${k} of ${c.n} stores sell under ${usd(sp)} per hour worked: this target cuts their hours.\nThe other ${c.n - k} would get more hours.\nThe middle store does ${usd(c.med)} per hour worked. (Half are ${usd(c.p25)} to ${usd(c.p75)})\nFrom the last 12 weeks of Labor Variance.`)}">${usd(sp)} trims hours at ${k} of ${c.n} stores</b>`; });
+      el.innerHTML = `<b class="tmtip" tabindex="0" data-tip="${attr(`${k} of ${c.n} stores sell under ${usd(sp)} per hour worked: this target cuts their hours.\nThe other ${c.n - k} would get more hours.\nThe middle store does ${usd(c.med)} per hour worked. (Half are ${usd(c.p25)} to ${usd(c.p75)})\nFrom the last ${LV_WEEKS} weeks of Labor Variance.`)}">${usd(sp)} trims hours at ${k} of ${c.n} stores</b>`; });
   }
   function tmRefresh(skip) {   // numbers moved: redraw the sections, but leave the box being typed in alone
     const G = tmGuide(), saved = Object.assign({}, DEFAULT_GUIDE, GUIDE);
@@ -1498,7 +1498,7 @@
   /* ---------- Settings: staffing guide ---------- */
   const guideSection = `
       <div class="sect">Staffing guide</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Suggested labor hours each day = sales ÷ sales per man hour (SPMH), never less than the minimum people for every open hour. Tune it with live numbers on the Sales tab: pick a store and use "Tune suggestions". Per-store adjustments are set there too.</p>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Suggested labor hours each day = sales ÷ sales per hour, never less than the minimum people for every open hour. Tune it with live numbers on the Sales tab: pick a store and use "Tune suggestions". Per-store adjustments are set there too.</p>
       <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:.78rem;align-items:center;">
         <label>Target sales per hour $ <input id="gSp" type="number" step="1" min="10" style="width:70px;padding:4px 6px;"></label>
         <label>Minimum people each open hour <input id="gMin" type="number" step="1" min="1" style="width:60px;padding:4px 6px;"></label>
