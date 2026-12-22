@@ -5,7 +5,11 @@
     { "collectionGroup": "labor_days", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
     { "collectionGroup": "bench", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "fmStore", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
     { "collectionGroup": "labor_pay_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
-    { "collectionGroup": "labor_hr_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] }
+    { "collectionGroup": "labor_hr_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "labor_cost_store", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "store", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "talent_manager", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "talent_coach", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "talent_director", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "storeNum", "order": "ASCENDING" }, { "fieldPath": "updatedAt", "order": "ASCENDING" } ] }
   ],
   "fieldOverrides": []
 }

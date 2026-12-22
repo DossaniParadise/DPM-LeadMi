@@ -674,14 +674,12 @@
   // Everyone currently at each FindMi store, from the saved roster history (or the punches as a fallback)
   function peopleByStore(LM) {
     const out = {}, P = (LM && LM.people) || {};
-    const payRate = {};
-    ((LM && LM.payroll) || []).forEach(r => { if (r.rate) payRate[r.empId] = Number(r.rate); });
     const ents = Object.entries(P);
     if (ents.length) {
       ents.forEach(([eid, p]) => {
         if (p.status === "inactive") return;
         const s = fmNumOf(p.store);
-        (out[s] || (out[s] = [])).push({ eid, name: titleName(p.name), role: p.role || "Crew", firstSeen: p.firstSeen || "", rate: p.rate || payRate[eid] || null, lastSeen: p.lastSeen || "" });
+        (out[s] || (out[s] = [])).push({ eid, name: titleName(p.name), role: p.role || "Crew", firstSeen: p.firstSeen || "", rate: LM.rateOf ? LM.rateOf(eid) : null, lastSeen: p.lastSeen || "" });
       });
       return out;
     }
@@ -699,7 +697,7 @@
       const st = Object.entries(a.byStore).sort((x, y) => y[1] - x[1])[0]; if (!st) return;
       const role = Object.entries(a.byRole).sort((x, y) => y[1] - x[1])[0][0];
       const s = fmNumOf(st[0]);
-      (out[s] || (out[s] = [])).push({ eid: a.eid, name: a.name, role, firstSeen: a.first, rate: payRate[a.eid] || null, lastSeen: a.last });
+      (out[s] || (out[s] = [])).push({ eid: a.eid, name: a.name, role, firstSeen: a.first, rate: LM.rateOf ? LM.rateOf(a.eid) : null, lastSeen: a.last });
     });
     return out;
   }
