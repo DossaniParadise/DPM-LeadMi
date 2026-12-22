@@ -328,8 +328,8 @@
     W = expWeights(W); const key = JSON.stringify(W);
     if (expC && expC.P === P && expC.key === key) return expC;
     const by = {}, co = {}; let n = 0, fresh = 0;
-    const add = (s, grp, y) => { [s.g, co].forEach(G => { const x = G[grp] || (G[grp] = { sum: 0, n: 0 }); x.sum += y; x.n++; }); s.n++; n++; if (y < NEW_YRS) { s.fresh++; fresh++; } };
-    const st = k => by[k] || (by[k] = { g: {}, n: 0, missing: 0, fresh: 0, seats: {} });
+    const add = (s, grp, y, nm) => { s.ppl.push({ nm: nm || "", g: grp, y }); [s.g, co].forEach(G => { const x = G[grp] || (G[grp] = { sum: 0, n: 0 }); x.sum += y; x.n++; }); s.n++; n++; if (y < NEW_YRS) { s.fresh++; fresh++; } };
+    const st = k => by[k] || (by[k] = { g: {}, n: 0, missing: 0, fresh: 0, seats: {}, ppl: [] });
     const yrsOf = (eid, name, store) => { const r = H.find(eid, name, store), y = r && r.n ? H.years(r.n) : null; return y == null || y < 0 ? null : y; };
     const people = Object.entries(P).filter(([, p]) => !p.status || /^(active|check)$/.test(p.status));
     const stores = new Set(people.map(([, p]) => p.store));
@@ -340,12 +340,12 @@
       seats.forEach(m => {
         const hit = mine.find(([, p]) => sameName(p.name, m.name)); if (hit) used.add(hit[0]);
         s.seats[m.g] = (s.seats[m.g] || 0) + 1;
-        const y = yrsOf(hit && hit[0], m.name, num); if (y == null) { s.missing++; return; } add(s, m.g, y);
+        const y = yrsOf(hit && hit[0], m.name, num); if (y == null) { s.missing++; return; } add(s, m.g, y, m.name);
       });
       mine.forEach(([eid, p]) => {
         if (used.has(eid) || /salary/i.test(p.payRole || p.role || "")) return;
         const grp = /hr|hourly/i.test(p.role || "") && /mg|man/i.test(p.role || "") ? "shift" : "team";
-        const y = yrsOf(eid, p.name, num); if (y == null) { s.missing++; return; } add(s, grp, y);
+        const y = yrsOf(eid, p.name, num); if (y == null) { s.missing++; return; } add(s, grp, y, p.name);
       });
     });
     Object.values(by).forEach(s => { const b = blendExp(s.g, W); s.avg = s.n ? b.avg : null; s.gone = b.gone; s.newShare = s.n ? s.fresh / s.n : null; });
@@ -379,6 +379,19 @@
   const expShare = (W, k) => { W = expWeights(W); const t = EXP_GROUPS.reduce((a, x) => a + W[x], 0); return t ? 100 * W[k] / t : 0; };
   function expBreakdown(s) {   // "GM 4.2 yrs · AGM 2.1 yrs · Shift 1.5 yrs (6) · Team 9 mo (18)"
     return EXP_GROUPS.filter(k => s.g[k] && s.g[k].n).map(k => `${EXP_LAB[k]} ${expLabel(s.g[k].sum / s.g[k].n)}${k === "shift" || k === "team" ? ` (${s.g[k].n})` : ""}`).join(" · ");
+  }
+  // hover text for a store's Team Exp: each person by group, the weighting, and how it compares with the company
+  function expTip(num, G) {
+    const E = crewExp(G.expW), s = E && E.by[num]; if (!s || !s.n) return "";
+    const W = expWeights(G.expW), L = { gm: "GM", agm: "AGM", shift: "Shift managers", team: "Team members" }, lines = [];
+    EXP_GROUPS.forEach(k => { const ps = s.ppl.filter(x => x.g === k).sort((a, b) => b.y - a.y); if (!ps.length) return;
+      lines.push(`${L[k]} (avg ${expLabel(ps.reduce((a, x) => a + x.y, 0) / ps.length)}, counts ${Math.round(expShare(W, k))}%): ${ps.map(x => `${x.nm || "?"} ${expLabel(x.y)}`).join(", ")}`); });
+    if (s.gone.length) lines.push(`No ${s.gone.map(k => EXP_LAB[k]).join(", ")}: that share is spread over the others.`);
+    if (s.missing) lines.push(`${s.missing} without a start date left out.`);
+    const d = E.avg != null ? E.avg - s.avg : null;
+    lines.push(`Leadership-weighted average: ${expLabel(s.avg)}${d != null ? `. Company ${expLabel(E.avg)}, so ${Math.abs(d) < 0.1 ? "about the same" : `${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}`}` : ""}.`);
+    if (+G.expPct && d != null) { const te = Math.max(-0.3, Math.min(0.3, +G.expPct / 100 * d)); lines.push(`At ${STEP_NAMES[stepIdx(+G.expPct)]} (${G.expPct}% a year): ${te >= 0 ? "+" : "−"}${Math.round(Math.abs(te) * 100)}% hours and team members.`); }
+    return lines.join("\n");
   }
   function withExp(G) {
     if ((!+G.expPct && !+G.newPct) || G._exp) return G;
@@ -583,7 +596,7 @@
   .tmbox .tmstep input[type=range] { width: 140px; } .tmbox .tmstep b { font-size: 1rem; min-width: 4.6em; } .tmbox .tmstep span { font-size: .72rem; min-width: 13em; }
   .tmtiles2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tmavg b { font-size: 1.15rem; }
   .tmsmall { margin-top: 6px; } .tmsmall .tmtile { padding: 4px 6px; font-size: .74rem; } .tmsmall .tmtile b { font-size: .9rem; }
-  .tmbk { font-size: .86rem; margin: 2px 0; } .tmbk > b { font-size: 1.15rem; color: var(--navy); }
+  .tmtip { text-decoration: underline dotted; cursor: help; } .tmbk { font-size: .86rem; margin: 2px 0; } .tmbk > b { font-size: 1.15rem; color: var(--navy); }
   .tmwho { font-size: .74rem; color: var(--muted); } .tmout { color: #b45309; font-weight: 600; }
   .tmhelp { font-size: .78rem; margin-top: 2px; }
   .tmchk { margin: 6px 0 10px; } .tmchk summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--accent, #2a2a86); }
@@ -861,8 +874,7 @@
       const base = (S * pct.p - r.M) / (r.w * r.h), GX = withExp(G);
       const d1 = (+GX.expPct || 0) / 100 * (+((GX._exp || {})[num]) || 0), te = Math.max(-0.3, Math.min(0.3, d1)), fin = Math.max(0, Math.round(base * (1 + te)));
       const E = crewExp(G.expW), es = E && E.by[num], dy = es && es.avg != null && E.avg != null ? E.avg - es.avg : null;
-      const yrsTxt = dy == null ? "" : Math.abs(dy) < 0.1 ? "Team Exp about the company average" : `Team Exp ${expLabel(Math.abs(dy))} ${dy > 0 ? "newer" : "more experienced"}`;
-      const teTxt = dy == null ? "no Team Exp for this store" : !+GX.expPct ? `${yrsTxt}, slider at None` : `${yrsTxt}, ${te >= 0 ? "+" : "−"}${Math.round(Math.abs(te) * 100)}%`;
+      const teTxt = dy == null ? "no Team Exp for this store" : `<span class="tmtip" title="${attr(expTip(num, G))}">Team Exp ${expLabel(es.avg)}</span>`;
       main = `<div class="tmbk"><b>${fin}</b> team members <span class="hmuted">(BK formula ${nf1(Math.max(0, base))} · ${teTxt})</span></div>
         <div class="hnote">at ${(pct.p * 100).toFixed(1)}% ${pct.actual ? `<span title="No budgeted labor % is set, so this uses what the store actually spent. At its own actual %, BK's formula mostly gives back the crew the store already pays for: a check, not a target."><b>actual</b> labor, last ${lw.weeks} weeks, not a budget</span>` : pct.src}${N ? ` · sales per man hour suggests ${N.crew} crew` : ""}</div>
         ${isAdminNow() ? `<div class="hnote">(${usd(S)} × ${(pct.p * 100).toFixed(1)}% − ${usd(r.M)} shift managers) ÷ ${usd2(r.w)} average wage${r.coW ? " (company)" : ""} ÷ ${nf1(r.h)} hrs a week${r.coM ? " · shift managers priced at the company average wage" : ""} · ${r.weeks} weeks of punches</div>` : ""}`;
@@ -975,7 +987,7 @@
       <div class="tmopen"><b>Open ${nf0.format(R.week.open)} hrs this week</b> <span class="hmuted">${esc(hoursText(num, PS.week.from))}</span></div>
       <div class="tmopen">${(() => { const E = crewExp(G.expW), s = E && E.by[num]; if (!E) return `<span class="hmuted">Team Exp: ${typeof isAdmin === "function" && isAdmin() ? "load the HR report to see it" : "no start dates loaded yet"}</span>`;
         if (!s || !s.n) return `<span class="hmuted">Team Exp: no start dates for this store's crew</span>`;
-        const d = E.avg - s.avg; return `<b>Team Exp ${expLabel(s.avg)}, leadership-weighted</b> <span class="hmuted">(company ${E.coMissing ? "average not saved yet, so this compares your stores only" : expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""})</span>
+        const d = E.avg - s.avg; return `<b class="tmtip" title="${attr(expTip(num, G))}">Team Exp ${expLabel(s.avg)}, leadership-weighted</b> <span class="hmuted">(company ${E.coMissing ? "average not saved yet, so this compares your stores only" : expLabel(E.avg)}${Math.abs(d) >= 0.1 ? `, ${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"}` : ""})</span>
           <br><span class="hmuted">${esc(expBreakdown(s))}${s.gone.length ? ` · ${s.gone.map(k => (k === "gm" || k === "agm") && !s.seats[k] ? `no ${EXP_LAB[k]} on file` : `no ${EXP_LAB[k]} start date`).join(", ")}, share spread to the rest` : ""}${s.missing ? ` · ${s.missing} without a start date left out` : ""}</span>
           <br><b>${s.fresh} new in the last 90 days</b> <span class="hmuted">(${pct0(s.newShare)} of the crew, company ${pct0(E.newShare)})</span>`; })()}</div>`;
     // people: the number they judge by. An average week's need (12-week average) next to who the store has now
