@@ -1577,7 +1577,8 @@ function newEmpDoc(e) { return { name: e.name, pos: e.pos || "", storeNum: e.sto
    for anyone else they are simply not there. firestore.rules refuses these fields on employees docs.
    config/privacy { contactsOff } is set by the delete button in Settings: from then on nothing saves them.
    Paycom employee codes are no longer used. Records from the old roster import carry one, in eeCode and in their id
-   (ee_A8G3); the same button gives those records a new id and drops the code. */
+   (ee_A8G3), which the import also saved inside the record as `id`. The same button gives those records a new id and
+   drops the code; dropOldIds clears copies of the old id that an earlier version of the button left inside. */
 const CONTACT = ["phone", "email", "persEmail"];
 let rawEmployees = {}, contactDocs = null, contactsOff = null, contactStops = [], contactKey = null, contactMoving = false, contactMoveT = null;   // null = not loaded
 const contactAdmin = () => { const s = REAL_SESSION || SESSION; return !!s && s.role === "admin" && s.scope === "all"; };   // the records don't say which store, so only an all-stores admin
@@ -1586,7 +1587,7 @@ const pickContact = o => { const c = {}; CONTACT.forEach(k => { if (o && o[k]) c
 const noContact = o => { const d = Object.assign({}, o); CONTACT.forEach(k => delete d[k]); return d; };
 function joinContacts(docs) {
   const out = {};
-  Object.entries(docs).forEach(([id, d]) => out[id] = Object.assign({ id }, contactAdmin() ? Object.assign({}, d, pickContact((contactDocs || {})[id])) : noContact(d)));
+  Object.entries(docs).forEach(([id, d]) => out[id] = Object.assign({}, contactAdmin() ? Object.assign({}, d, pickContact((contactDocs || {})[id])) : noContact(d), { id }));   // id last: old imports saved their own id inside the record
   return out;
 }
 // What a card may show. Directors' and District Managers' contacts come from FindMi and stay visible to everyone.
@@ -1604,7 +1605,7 @@ function syncContactWatch() {
 }
 let contactsBy = {};
 // An admin's browser takes contact details still on employees docs off them, keeping them in employee_contacts unless they were deleted
-function queueContactMove() { clearTimeout(contactMoveT); contactMoveT = setTimeout(() => moveContacts().catch(e => console.warn("contacts", e)), 1000); }
+function queueContactMove() { clearTimeout(contactMoveT); contactMoveT = setTimeout(() => moveContacts().then(dropOldIds).catch(e => console.warn("contacts", e)), 1000); }
 async function moveContacts() {
   if (!isAllAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs || contactsOff === null) return;
   const list = Object.entries(rawEmployees).filter(([, d]) => CONTACT.some(k => k in d)); if (!list.length) return;
@@ -1643,7 +1644,7 @@ async function scrubCodes() {
     for (let i = 0; i < list.length; i += 100) {
       const b = FS.writeBatch(FS.db), now = Date.now(), old = [], oldT = [];
       list.slice(i, i + 100).forEach(([id, d]) => {
-        const next = noContact(d); delete next.eeCode; next.updatedAt = now; Object.assign(next, leaderLink(id));
+        const next = noContact(d); delete next.eeCode; delete next.id; next.updatedAt = now; Object.assign(next, leaderLink(id));
         ["linkedFrom", "migratedFrom"].forEach(k => { if (String(next[k] || "").startsWith("ee_")) delete next[k]; });
         if (!id.startsWith("ee_")) { b.set(FS.doc(FS.db, "employees", id), next); return; }
         const to = newId(); b.set(FS.doc(FS.db, "employees", to), next); b.delete(FS.doc(FS.db, "employees", id)); old.push(id);
@@ -1656,6 +1657,18 @@ async function scrubCodes() {
     for (const c in goneTalent) await FSync.markDeleted(c, goneTalent[c]);
   }
   return list.length;
+}
+// Once, after the button was pressed. Asks only for records that still hold an old id, and leaves updatedAt alone so other
+// browsers don't download everyone again (fsync.js drops the old id from their saved copies).
+async function dropOldIds() {
+  if (!isAllAdmin() || REAL_SESSION || contactMoving || talentMoving || !contactsOff || contactsBy.idsOff) return;
+  contactMoving = true;
+  try {
+    const ids = []; (await FS.getDocs(FS.query(FS.collection(FS.db, "employees"), FS.where("id", ">=", "ee_"), FS.where("id", "<", "ee`")))).forEach(d => ids.push(d.id));
+    for (let i = 0; i < ids.length; i += 400) { const b = FS.writeBatch(FS.db); ids.slice(i, i + 400).forEach(id => b.update(FS.doc(FS.db, "employees", id), { id: FS.deleteField() })); await b.commit(); }
+    await FS.setDoc(FS.doc(FS.db, "config", "privacy"), { idsOff: true }, { merge: true });
+    console.info("LeadMi: took old ids out of " + ids.length + " roster records");
+  } finally { contactMoving = false; }
 }
 function contactIds() { return Object.entries(contactDocs || {}).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id); }
 function renderContactPane() {
@@ -3180,7 +3193,7 @@ function syncEmployeeWatch() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="fsync.js?v=20261222a"></script>
+<script src="fsync.js?v=20261222b"></script>
 <script src="labor.js?v=20261223e"></script>
 <script src="uploads.js?v=20261223a"></script>
 <script src="org.js?v=20261223a"></script>
@@ -3193,7 +3206,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "131";
+window.LEADMI_VERSION = "133";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
