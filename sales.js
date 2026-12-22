@@ -233,7 +233,7 @@
 
   function progress(txt, frac) { $("salesImpProg").style.display = ""; $("salesImpProgTxt").textContent = txt; $("salesImpProgBar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
   root.openSalesImport = function () {
-    if (typeof isAdmin === "function" && !isAdmin()) { toast("Only Overwatch admins can import sales"); return; }
+    if (typeof isAllAdmin === "function" && !isAllAdmin()) { toast("Only admins for all stores can import sales"); return; }
     pending = null; written = 0;
     $("salesImpList").innerHTML = ""; $("salesImpErr").textContent = ""; $("salesImpProg").style.display = "none";
     const b = $("salesImpApply"); b.disabled = true; b.textContent = "Apply to database"; $("salesImpInput").value = "";

@@ -80,6 +80,27 @@ test("Settings → Admins ticks decide who is an admin", async () => {
   assert.equal(on.body.role, "admin"); assert.equal(off.body.role, "coach");
 });
 
+test("each admin gets the stores set for them", async () => {
+  const kept = MASTER.restaurants, t = handler._t;
+  MASTER.restaurants = Object.assign({}, kept, { c1: { division: "cstore", storeName: "Paradise Quick Stop #01", storeNumber: "#01" }, c2: { division: "cstore", storeName: "Paradise Quick Stop #02", storeNumber: "#02" },
+    c3: { division: "cstore", storeName: "Scarborough Travel Stop", storeNumber: "STS" }, w1: { division: "carwash", storeName: "Paradise Car Wash", storeNumber: "#01" }, s1: { division: "subway", storeName: "Subway", storeNumber: "22411" } });
+  assert.equal(t.adminScope("Claudia@dossaniparadise.com"), "bk"); assert.equal(t.adminScope("rahim@dossaniparadise.com", {}), "cstore");
+  assert.equal(t.adminScope("rahim@dossaniparadise.com", { "rahim@dossaniparadise.com": "all" }), "all");
+  assert.equal(t.adminScope("itsupport@dossaniparadise.com", { "itsupport@dossaniparadise.com": "bk" }), "all", "can't be limited");
+  for (const s of [undefined, "everything", "constructor"]) assert.equal(t.adminScope("dee@dossaniparadise.com", { "dee@dossaniparadise.com": s }), "bk", "never opens every store by mistake");
+  const signIn = async e => claimsOf((await call({ action: "refresh", idToken: idToken({ lmEmail: e }) })).body.token);
+  const it = await signIn("itsupport@dossaniparadise.com"), cl = await signIn("claudia@dossaniparadise.com"), ra = await signIn("rahim@dossaniparadise.com");
+  assert.deepEqual([it.lmScope, it.lmStores], ["all", undefined]);
+  assert.deepEqual([cl.lmRole, cl.lmScope, cl.lmStores], ["admin", "bk", ["101", "102", "103", "104", "900", ""]]);
+  assert.deepEqual([ra.lmRole, ra.lmScope, ra.lmStores], ["admin", "cstore", ["2"]], "#01 is also a car wash");
+  assert.equal((await signIn("cee@dossaniparadise.com")).lmScope, undefined);
+  db["config/admins"] = { fields: { scope: { mapValue: { fields: { "claudia@dossaniparadise.com": { stringValue: "cstore" } } } } } };
+  assert.deepEqual((await signIn("claudia@dossaniparadise.com")).lmStores, ["2"]);
+  delete db["config/admins"]; MASTER.restaurants = kept;
+  // sixty stores still fit in one sign-in token
+  const many = Array.from({ length: 60 }, (_, i) => String(20000 + i)); t.customToken(SA, "claudia@dossaniparadise.com", "admin", many.concat(""), "bk");
+});
+
 test("only company addresses, whatever FindMi says", async () => {
   const bad = ["me@evil.com", "me@dossaniparadise.com.evil.com", "me@evildossaniparadise.com", "me@x.dossaniparadise.com", "me@dossaniparadise.co", "me@evil.com,me@dossaniparadise.com", "<me@evil.com>me@dossaniparadise.com", "me@dossaniparadise.com\n", "me@dossanipara\u0501ise.com"];
   const kept = MASTER.vps, sent = mails.length;

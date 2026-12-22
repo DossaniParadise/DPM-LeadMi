@@ -1343,7 +1343,7 @@
     await loadCrewCo();   // the company crew average, for anyone who sees only some stores
     if (seq !== renderSeq) return;
     const nums = visibleStores();
-    if (!INDEX || !nums.length) { el.innerHTML = `<div class="home"><div class="hcard"><h3>No sales history yet</h3><div class="hnote">${typeof isAdmin === "function" && isAdmin() ? "Load hourly sales in Settings → Sales history and forecasts will show up here." : "Forecasts show up here once an admin loads sales history."}</div></div></div>`; return; }
+    if (!INDEX || !nums.length) { el.innerHTML = `<div class="home"><div class="hcard"><h3>No sales history yet</h3><div class="hnote">${typeof isAllAdmin === "function" && isAllAdmin() ? "Load hourly sales in Settings → Sales history and forecasts will show up here." : "Forecasts show up here once an admin loads sales history."}</div></div></div>`; return; }
     if (ui.store && !nums.includes(ui.store)) ui.store = null;
     const single = nums.length === 1 ? nums[0] : ui.store;
     const opts = nums.length > 1 ? `<select id="homeStore"><option value="">All my stores (${nums.length})</option>${nums.map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1])).map(([n, nm]) => `<option value="${esc(n)}" ${n === single ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select>` : "";
