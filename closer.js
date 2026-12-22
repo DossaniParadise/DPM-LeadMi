@@ -121,8 +121,8 @@
     const tile = (k, cls, label, n, sub) => `<button type="button" class="stat ${cls}" data-tile="${k}" aria-pressed="${ui.tile === k}"><div class="l">${label}</div><div class="v">${n}</div><div class="s">${sub}</div></button>`;
     $("clsTiles").innerHTML = tile("all", "", "Closer to another store", rows.length, P ? (P.level === "all" ? `of ${D.known} people with a home ZIP` : `at ${P.level === "store" ? "this store" : P.level === "dm" ? "this District Manager's stores" : "this Director's stores"}`) : ui.dm ? "in this district" : `of ${D.known} people with a home ZIP`)
       + tile("fill", "warn", "Closer store is short", D.bench ? fill.length : "…", "on people in their role")
-      + tile("far", "", "Address to check", far.length, `<b class="tmtip" tabindex="0" data-tip="Home ZIP is ${FAR}+ miles from their store, so it may be old">Check address</b>`)
-      + tile("nozip", "", "Can't be checked", noZip.length, `<span class="tmtip" tabindex="0" data-tip="No home ZIP found for them. Import the HR report in Settings → Uploads.">No home ZIP</span>`);
+      + tile("far", "", "Address to check", far.length, `<b class="tmtip" tabindex="0" data-tip="Home ZIP is ${FAR}+ miles from their store.\nIt may be an old address. Check it in HR.">Check address</b>`)
+      + tile("nozip", "", "Can't be checked", noZip.length, `<span class="tmtip" tabindex="0" data-tip="No home ZIP found for them.\nImport the HR report in Settings → Uploads.">No home ZIP</span>`);
     if (ui.tile === "fill" && !D.bench) ui.tile = "all";
     const list = { fill, far, nozip: noZip }[ui.tile] || rows, shown = ui.all ? list : list.slice(0, PAGE);
     $("clsN").textContent = plural(list.length, "person", "people");
@@ -132,7 +132,7 @@
     else if (ui.tile === "nozip") html = `<table><thead><tr><th>Person</th><th>Works at</th></tr></thead><tbody>${shown.map(r => `<tr><td>${person(r.e)}</td><td>${store(r.node, esc(r.dm))}</td></tr>`).join("")}</tbody></table>${more}`;
     else html = `<table><thead><tr><th>Person</th><th>Works at</th><th>Closer store</th><th>Closer by</th><th>Closer store's staffing</th></tr></thead><tbody>${shown.map(r => `<tr>
         <td>${person(r.e)}<span class="sub">Home ZIP ${esc(r.zip)}</span></td><td>${store(r.node, `${miles(r.own)} from home<br>${esc(r.dm)}`)}</td><td>${store(r.to, `${miles(r.toD)} from home<br>${esc(dmName(r.to.num))}`)}</td>
-        <td class="save"><b class="tmtip" tabindex="0" data-tip="Miles closer each way, roughly">${Math.round(r.save)} mi</b></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
+        <td class="save"><b class="tmtip" tabindex="0" data-tip="About this many miles closer, each way.">${Math.round(r.save)} mi</b></td><td>${needCell(r, D.bench)}</td></tr>`).join("")}</tbody></table>${more}`;
     if (!P) { $("clsOrg").innerHTML = ""; $("clsList").innerHTML = html; return; }
     // the shared ladder: what each card says is how many people there live closer to another store
     const near = D.rows.filter(r => r.save >= ui.min && r.own < FAR);
@@ -142,7 +142,7 @@
     $("clsOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm">${body(n)}</div>`,
       chip: n => { const k = count(n); return k.c ? `<span class="c-warn">${k.c}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => { const k = count(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${P.floor !== "store" ? `<button class="btn xs" data-orgp="${esc(JSON.stringify({ do: n.row.do, dm: n.row.dm, store: "" }))}">Close</button>` : ""}</div>
-        ${LMOrg.actions([k.c ? { text: `${plural(k.c, "person", "people")} closer to another store`, tone: "warn", tip: `Their home ZIP is at least ${ui.min} miles closer to another store of the same brand.` } : null, k.f ? { text: `${k.f} could fill a short store`, tip: "The closer store is short on people in their role." } : null, k.z ? { text: `${k.z} without a home ZIP`, tone: "info", tip: "Import the HR report in Settings → Uploads." } : null], "✓ Everyone lives closest to this store")}
+        ${LMOrg.actions([k.c ? { text: `${plural(k.c, "person", "people")} closer to another store`, tone: "warn", tip: `Their home ZIP is at least ${ui.min} miles closer to another store of the same brand.\nAsk if they\'d like to move there.` } : null, k.f ? { text: `${k.f} could fill a short store`, tip: "The closer store is short on people in their role.\nMoving them helps both of you." } : null, k.z ? { text: `${k.z} without a home ZIP`, tone: "info", tip: "We can\'t check them without a home ZIP.\nImport the HR report in Settings → Uploads." } : null], "✓ Everyone lives closest to this store")}
         <div class="box" style="margin-top:8px">${html}</div>`; } });
     LMOrg.bind($("clsOrg"));
     $("clsList").innerHTML = atStore ? "" : html;
