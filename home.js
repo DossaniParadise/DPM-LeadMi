@@ -658,6 +658,13 @@
     if (!rosterCache.rows || Date.now() - rosterCache.at > 60e3) { try { rosterCache = { at: Date.now(), rows: SM.compute(root.LM).rows }; } catch (e) { rosterCache = { at: Date.now(), rows: [] }; } }
     return rosterCache.rows.find(r => r.num === num) || null;
   }
+  // who the store has now from the punch roster (labor.js), when the roster tab hasn't been built: shift = hourly managers, crew = other hourly
+  function haveFrom(num) {
+    const P = (root.LM || {}).people; if (!P) return null; let crew = 0, shift = 0;
+    Object.values(P).forEach(p => { if (p.store !== num || (p.status && !/^(active|check)$/.test(p.status))) return; const r = p.payRole || p.role || "";
+      if (/salary/i.test(r)) return; if (/hr|hourly/i.test(r) && /mg|man/i.test(r)) shift++; else crew++; });
+    return crew + shift ? { crew, shift } : null;
+  }
   function weekNeed(p) {
     const hours = p.week.reduce((a, x) => a + x.hours, 0), open = p.week.reduce((a, x) => a + x.open, 0);
     if (!hours) return null;
@@ -853,7 +860,9 @@
     else {
       const base = (S * pct.p - r.M) / (r.w * r.h), GX = withExp(G);
       const d1 = (+GX.expPct || 0) / 100 * (+((GX._exp || {})[num]) || 0), te = Math.max(-0.3, Math.min(0.3, d1)), fin = Math.max(0, Math.round(base * (1 + te)));
-      const teTxt = !+GX.expPct ? "Team Exp slider is at None" : GX._exp && GX._exp[num] != null ? `Team Exp ${te >= 0 ? "+" : "−"}${Math.round(Math.abs(te) * 100)}%` : "no Team Exp for this store";
+      const E = crewExp(G.expW), es = E && E.by[num], dy = es && es.avg != null && E.avg != null ? E.avg - es.avg : null;
+      const yrsTxt = dy == null ? "" : Math.abs(dy) < 0.1 ? "Team Exp about the company average" : `Team Exp ${expLabel(Math.abs(dy))} ${dy > 0 ? "newer" : "more experienced"}`;
+      const teTxt = dy == null ? "no Team Exp for this store" : !+GX.expPct ? `${yrsTxt}, slider at None` : `${yrsTxt}, ${te >= 0 ? "+" : "−"}${Math.round(Math.abs(te) * 100)}%`;
       main = `<div class="tmbk"><b>${fin}</b> team members <span class="hmuted">(BK formula ${nf1(Math.max(0, base))} · ${teTxt})</span></div>
         <div class="hnote">at ${(pct.p * 100).toFixed(1)}% ${pct.actual ? `<span title="No budgeted labor % is set, so this uses what the store actually spent. At its own actual %, BK's formula mostly gives back the crew the store already pays for: a check, not a target."><b>actual</b> labor, last ${lw.weeks} weeks, not a budget</span>` : pct.src}${N ? ` · sales per man hour suggests ${N.crew} crew` : ""}</div>
         ${isAdminNow() ? `<div class="hnote">(${usd(S)} × ${(pct.p * 100).toFixed(1)}% − ${usd(r.M)} shift managers) ÷ ${usd2(r.w)} average wage${r.coW ? " (company)" : ""} ÷ ${nf1(r.h)} hrs a week${r.coM ? " · shift managers priced at the company average wage" : ""} · ${r.weeks} weeks of punches</div>` : ""}`;
@@ -972,10 +981,14 @@
     // people: the number they judge by. An average week's need (12-week average) next to who the store has now
     const N = weekNeed({ num, week: A.D }), E0 = crewExp(G.expW), s0 = E0 && E0.by[num];
     if (N) {
-      const need = N.crew + N.shift, hv = N.have ? N.have.crew + N.have.shift : s0 ? s0.n + s0.missing : null, gap = hv == null ? null : need - hv;
+      const H = N.have || haveFrom(num), need = N.crew + N.shift, hv = H ? H.crew + H.shift : s0 ? s0.n + s0.missing : null, gap = hv == null ? null : need - hv;
       out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average week${R.avg.n < AVG_WEEKS ? ` (only ${R.avg.n} weeks of history)` : ""}` : "this week"}</div>
         <div class="tmbig"><b>${need}</b> <span>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</span></div>
-        <div class="tmhave">${hv == null ? `<span class="hmuted">Roster not loaded</span>` : `Has now <b>${hv}</b>${N.have ? ` <span class="hmuted">(${N.have.crew} crew + ${N.have.shift} shift)</span>` : ` <span class="hmuted">people on file</span>`} · <span class="tmgap ${Math.abs(gap) <= 1 ? "ok" : gap > 0 ? "short" : "over"}">${Math.abs(gap) <= 1 ? "about right" : gap > 0 ? `${gap} short` : `${-gap} more than needed`}</span>`}</div></div>`;
+        <div class="tmhave">${hv == null ? `<span class="hmuted">Roster not loaded</span>` : `Has now <b>${hv}</b>${H ? ` <span class="hmuted">(${H.crew} crew + ${H.shift} shift)</span>` : ` <span class="hmuted">people on file</span>`} · <span class="tmgap ${Math.abs(gap) <= 1 ? "ok" : gap > 0 ? "short" : "over"}">${Math.abs(gap) <= 1 ? "about right" : gap > 0 ? `${gap} short` : `${-gap} more than needed`}</span>`}</div>
+        ${H ? (() => { const dc = N.crew - H.crew, ds = N.shift - H.shift, w = (d, one, many) => `${Math.abs(d)} ${Math.abs(d) === 1 ? one : many}`;
+          const lead = ds > 0 ? `<b class="tmgap short">needs ${w(ds, "more shift manager", "more shift managers")}</b>` : ds < 0 ? `${w(ds, "shift manager", "shift managers")} over` : "about right";
+          const crew = dc > 1 ? `<b class="tmgap short">needs ${w(dc, "more crew", "more crew")}</b>` : dc < -1 ? `${w(dc, "crew", "crew")} over` : "about right";
+          return `<div class="tmhave">Leadership: ${lead} · Crew: ${crew}</div>`; })() : ""}</div>`;
     } else out.need = `<div class="tmsec">People needed</div><div class="hnote">No sales history to plan from yet.</div>`;
     // the last 12 weeks of the Labor Variance report, per average week: what these settings would have suggested vs what happened
     const lw = lvWindow(p.lv, LV_WEEKS);
@@ -1054,7 +1067,6 @@
         <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button>
       </div>
       <div class="hnote tmhelp">Team Exp and New hires: how much a store's crew moves its hours, from None to Very high. At Medium, a crew 1 year newer than the company average gets 10% more sales hours (1 year more experienced, 10% fewer), and a store with 10 points more of its crew hired in the last 90 days gets 10% more. Together they never move a store more than 30%. Drag and watch the people counts; nothing is saved until you press Save.</div>
-      ${tunersPanel()}
       ${bkPanel()}
       <details class="tmchk" id="tmW"${TM.wOpen ? " open" : ""}><summary>Team Exp weighting: ${EXP_GROUPS.map(k => `${EXP_LAB[k]} ${Math.round(expShare(G.expW, k))}%`).join(" · ")}</summary>
         <div class="tmctl">${EXP_GROUPS.map(k => `<label>${EXP_LAB[k] === "Shift" ? "Shift managers" : EXP_LAB[k] === "Team" ? "Team members" : EXP_LAB[k]} <input type="number" min="0" max="100" step="5" data-tmw="${k}" value="${expWeights(G.expW)[k]}" style="width:60px"> %</label>`).join("")}</div>
