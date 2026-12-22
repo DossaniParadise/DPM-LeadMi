@@ -1379,9 +1379,9 @@
     const body = n => {
       const a = agg(n);
       if (!a.n) return `<div class="foot"><span class="hmuted">No sales history loaded</span></div>`;
-      return `<div class="foot"><span>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip" tabindex="0" data-tip="Suggested labor hours today, from the forecast and the staffing guide.">${nf0.format(a.hrs)} hrs</span></span></div>
+      return `<div class="foot"><span>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip" tabindex="0" data-tip="Suggested labor hours for today.\nFrom the sales forecast and the staffing guide.">${nf0.format(a.hrs)} hrs</span></span></div>
         <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? `<span class="pill ${a.cmp >= a.ly ? "ok" : "warn"}">${pctS(a.cmp / a.ly - 1)} vs LY</span>` : ""}</span></div>
-        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip" tabindex="0" data-tip="${a.ppl} people needed for this week's sales (crew plus shift managers), against who's on the roster.">${a.short} short</b>` : `<span class="c-ok tmtip" tabindex="0" data-tip="${a.ppl} people needed for this week's sales; the roster covers it.">✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="Crew plus shift managers this week's sales call for (by weekly sales).">${a.ppl} people needed</span>` : ""}</span><span>${lvPill(a.lv)}</span></div>`;
+        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip" tabindex="0" data-tip="You should have ${a.short} more ${a.short === 1 ? "person" : "people"}. (Need ${a.ppl} crew and shift managers for this week's sales)\nOpen a store to see who to hire.">${a.short} short</b>` : `<span class="c-ok tmtip" tabindex="0" data-tip="You have enough people for this week's sales. (Need ${a.ppl})">✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="This week's sales call for ${a.ppl} crew and shift managers.\nLoad the roster to compare with who you have.">${a.ppl} people needed</span>` : ""}</span><span>${lvPill(a.lv)}</span></div>`;
     };
     const panel = n => {
       const p = pics[n.num];
@@ -1389,9 +1389,9 @@
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
       const N = weekNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(a => a.c !== "ok" && !a.hol).length;
       return head + LMOrg.actions([
-        V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed this week, by weekly sales, against who's on the roster." } : null,
+        V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed for this week's sales, against who's on the roster.\nHire to close the gap." } : null,
         IV ? { text: esc(IV.head), tone: IV.cls === "bad" ? "bad" : IV.cls === "warn" ? "warn" : "ok", tip: IV.sub } : null,
-        al ? { text: `${al} heads up`, tone: "warn", tip: "Sales spikes, overtime and other things to look at this week. See Heads up below." } : null,
+        al ? { text: `${al} heads up`, tone: "warn", tip: "Sales spikes, overtime and other things to look at this week.\nSee Heads up below." } : null,
       ], "✓ Nothing to act on") + `<div id="homeBody" style="margin-top:10px">${storeView(p)}</div>`;
     };
     if (P.store) { ui.store = P.store; ui.day = 0; ui.lastPic = pics[P.store] || null; } else { ui.store = null; ui.lastPic = null; }
