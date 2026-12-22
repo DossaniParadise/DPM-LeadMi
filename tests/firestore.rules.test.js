@@ -149,7 +149,7 @@ test("not right now: GMs, DMs and Directors switch a could-move-up flag at their
 });
 
 test("closer-store suggestions: the store's admins, District Manager and Director read them; GMs and the office don't", async () => {
-  await env.withSecurityRulesDisabled(async c => { for (const n of ["101", "103"]) await setDoc(doc(c.firestore(), "labor_home_store", n), { store: n, v: 2, out: [{ n: "Someone", z: "75201" }], in: [] }); });
+  await env.withSecurityRulesDisabled(async c => { const db = c.firestore(); for (const n of ["101", "103"]) await setDoc(doc(db, "labor_home_store", n), { store: n, v: 2, out: [{ n: "Someone", z: "75201" }], in: [] }); });
   await assertSucceeds(getDoc(doc(dm(), "labor_home_store", "101")));
   await assertSucceeds(getDoc(doc(DO(), "labor_home_store", "103")));
   await assertSucceeds(getDoc(doc(admin(), "labor_home_store", "103")));
