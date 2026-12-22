@@ -99,9 +99,15 @@
   const OPEN = { gm: s => s.gm.length ? 0 : 1, agm: s => s.agm.length ? 0 : 1, shift: s => Math.max(0, -s.varShift), tm: s => Math.max(0, -s.varTeam) };
   const SPARE = { gm: () => 0, agm: () => 0, shift: s => Math.max(0, s.varShift), tm: s => Math.max(0, s.varTeam) };
   const ABOVE = { tm: { seat: "shift", one: "shift manager" }, shift: { seat: "agm", one: "AGM" } };
+  // A goal nobody typed is LeadMi's count from sales, which loads store by store. Until every store's has loaded, a store can
+  // look like it has one to spare (or a seat open) when it doesn't, so nothing is worked out until then.
+  const goalSettled = s => { const a = s.T.src.shift, b = s.T.src.team;
+    if (a === "loading" || b === "loading" || s.T.counting) return false;
+    return a === "set" && b === "set" || typeof root.LMPeopleGoalReady !== "function" || LMPeopleGoalReady(s.num); };
   function liveRows() {
-    if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return [];
+    if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return null;
     const M = LeadMiStaffing.benchModel(LM), bench = {}; M.stores.forEach(s => bench[s.num] = s);
+    if (!M.stores.every(goalSettled)) return null;
     const rows = [];
     const nearest = (home, d1, node, open, min) => {
       let best = null;
@@ -123,7 +129,8 @@
       BOX.forEach(box => SPARE[box](s) > 0 && s[box].forEach(p => {
         const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
         const d1 = milesLL(home, ownLL); if (d1 >= FAR) return;   // likely an old address
-        const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z };
+        const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z,
+          dm: /^No District Manager$/.test(s.dm || "") ? "" : s.dm || "", dn: s.doName || "", have: s[box].length, goal: box === "shift" ? s.target : s.T.team };
         const up = grow.has(p) && nearest(home, d1, node, OPEN[ABOVE[box].seat], MILES.grow);
         if (up) { rows.push(Object.assign(base, { k: "grow", to: up.to, tn: sfull(up.to), d2: Math.round(up.d2), need: up.need })); return; }
         const side = nearest(home, d1, node, OPEN[box], MILES.side);
@@ -141,7 +148,7 @@
       if (!root.LMHR || !LMHR.loaded() || !zipsReady() || !root.LMBench || !LMBench.loaded()) return;
       // Worked out again when people, the bench or the stores change (later(), below) or the cutoff arrives
       const P = root.LeadMiStaffing ? LeadMiStaffing.promo() : {}, k = JSON.stringify(P.live || P.saved || {});
-      if (H.src !== "live" || H.key !== k || !H.at) { H.rows = liveRows(); H.src = "live"; H.key = k; H.at = Date.now(); publish(); }
+      if (H.src !== "live" || H.key !== k || !H.at) { const L = liveRows(); if (!L) return; H.rows = L; H.src = "live"; H.key = k; H.at = Date.now(); publish(); }
       return;
     }
     // District Managers and Directors (and View as): the saved copies for their own stores
@@ -187,7 +194,7 @@
   const badgeText = r => `${toName(r)} ${r.k === "grow" ? "could promote them" : "might want them"}`;
   function personTip(r) {
     const t = toShort(r), miles = `${r.d2 < 1 ? "under a mile" : r.d2 + (r.d2 === 1 ? " mile" : " miles")} from home instead of ${r.d1}`;
-    const spare = r.spare && r.of > r.spare ? [`${fromShort(r)} can spare ${r.spare}, and ${r.of} there could move. Pick who.`] : [];
+    const spare = [r.have != null && r.goal != null ? `${fromShort(r)} has ${r.have} ${WORD[r.p][r.have === 1 ? 0 : 1]} and needs ${r.goal}${r.spare && r.of > r.spare ? `, so it can spare ${r.spare}, and ${r.of} there could move. Pick who.` : "."}` : r.spare && r.of > r.spare ? `${fromShort(r)} can spare ${r.spare}, and ${r.of} there could move. Pick who.` : ""].filter(Boolean);
     if (r.k === "grow") {
       const A = ABOVE[r.p];
       return [`They've been here longer than 90% of ${WORD[r.p][1]}.`,
@@ -206,11 +213,13 @@
   // The other side: on a store's open seats, who works elsewhere and lives closer to this store
   const intoBox = r => r.k === "grow" ? ABOVE[r.p].seat : r.p;
   function seatRows(num, box) { refresh(); return H.rows.filter(r => r.to === String(num) && intoBox(r) === box); }
+  // Who to ask: the District Manager of the store they work at now (FindMi), or its Director when it has no DM
+  const askWho = r => r.dm ? `Ask ${r.dm}, their DM.` : r.dn ? `Ask ${r.dn}, their Director.` : `Ask their District Manager.`;
   function seatPill(num, box) {
     const L = seatRows(num, box); if (!L.length) return "";
     const tip = [`Live closer to this store than to where they work now:`]
-      .concat(L.slice(0, 6).map(r => `• ${r.n}, ${WORD[r.p][0]} at ${fromName(r)}, about ${r.d1 - r.d2} mi closer to here${r.k === "grow" ? " (ready to move up)" : ""}`))
-      .concat(L.length > 6 ? [`• and ${L.length - 6} more`] : [], ["Ask their District Manager."]).join("\n");
+      .concat(L.slice(0, 6).map(r => `• ${r.n}, ${WORD[r.p][0]} at ${fromName(r)}, about ${r.d1 - r.d2} mi closer to here${r.k === "grow" ? " (ready to move up)" : ""}.${r.have != null && r.goal != null ? ` ${fromShort(r)} has ${r.have} and needs ${r.goal}.` : ""} ${askWho(r)}`))
+      .concat(L.length > 6 ? [`• and ${L.length - 6} more`] : []).join("\n");
     return `<span class="stf-badge lmhome lm-home" tabindex="0" data-tip="${esc(tip)}">📍 ${L.length} live${L.length === 1 ? "s" : ""} closer</span>`;
   }
   // Everyone with a suggestion, among these stores (where they work now): growth first, then the biggest trips saved
@@ -248,5 +257,5 @@
 
   let t = 0;
   const later = () => { clearTimeout(t); t = setTimeout(() => { H.at = 0; if (who()) { refresh(); root.dispatchEvent(new Event("leadmi-home")); } const p = $("setPaneHomes"); if (p && p.classList.contains("on")) renderHomePane(); }, 400); };
-  ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, later));
+  ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope", "leadmi-goals"].forEach(ev => root.addEventListener(ev, later));
 })(window);

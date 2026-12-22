@@ -1566,6 +1566,8 @@
       goalBusy = false; };
     setTimeout(run, 0);
   }
+  // true once a store's sales picture has loaded (or is known to be missing), so its LeadMi goal won't change under the caller
+  root.LMPeopleGoalReady = num => { num = String(num || ""); return !!(ALLP[num] || TM.pics[num]); };
   root.LMPeopleGoal = function (num) {
     num = String(num || ""); if (!num) return null;
     const key = JSON.stringify(GUIDE.updatedAt || 0) + "|" + Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(",") + "|" + Object.keys(ALLP).length;
