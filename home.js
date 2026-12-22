@@ -699,17 +699,26 @@
     const Y = yearSales(p.S, p.asOf), A = Y ? Y.v : sales * 52, div = perTM(A), base = sales / div;
     const G = withExp(p.G || guideFor(p.num)), d = (+G.expPct || 0) / 100 * (+((G._exp || {})[p.num]) || 0), te = Math.max(-0.3, Math.min(0.3, d));
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
-    const R = rosterRow(p.num);
-    return { hours, open, sales, year: A, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    const R = rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num];
+    return { hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : null };
   }
   const attr = t => esc(t).replace(/"/g, "&quot;");
-  function needWhy(N) {
-    const yr = `${usd(N.year)} a year${N.yearFull ? " (last 52 weeks)" : N.yearDays ? ` (from ${Math.round(N.yearDays / 7)} weeks of sales, scaled to a year)` : " (this week × 52, no history yet)"}`;
-    const br = N.year < LOW ? "under $1.2M" : N.year >= HIGH ? "$1.5M or more" : "between $1.2M and $1.5M";
-    return `BK's roster rule: ${yr} is ${br}, so one team member for every ${usd(N.div)} of weekly sales. ` +
-      `${usd(N.sales)} ÷ ${usd(N.div)} = ${nf1(N.base)}${N.expOn && Math.abs(N.te) >= 0.005 ? `, Team Exp ${N.te > 0 ? "+" : "−"}${Math.round(Math.abs(N.te) * 100)}%` : ""} → ${N.crew} crew. ` +
-      `Shift managers: ${N.year >= HIGH ? 3 : 2} at ${br}${N.open24 ? " + 1 for open 24 hours" : ""} = ${N.shift}. The GM and AGM come on top. Hours are planned separately from sales per man hour.`;
+  function needWhy(N) {   // the working, one step a line (shown on hover or tap)
+    const M = v => "$" + (v / 1e6).toFixed(2) + "M", br = N.year < LOW ? "under $1.2M" : N.year >= HIGH ? "$1.5M or more" : "between $1.2M and $1.5M";
+    const src = N.yearFull ? "last 52 weeks" : N.yearDays ? `${Math.round(N.yearDays / 7)} weeks of sales, scaled to a year` : "this week × 52, no history yet";
+    const L = [`Yearly sales: ${M(N.year)} (${src}), ${br}`];
+    if (N.year > LOW && N.year < HIGH) L.push(`Sliding scale: $1,200 + $300 × (${M(N.year)} − $1.20M) ÷ $0.30M = ${usd(N.div)} per crew member`);
+    else L.push(`${usd(N.div)} of weekly sales per crew member`);
+    L.push(`Crew: ${usd(N.sales)} a week ÷ ${usd(N.div)} = ${nf1(N.base)}`);
+    if (N.expYrs != null && N.coYrs != null) {
+      const d = N.coYrs - N.expYrs;
+      L.push(`Team Exp: ${expLabel(N.expYrs)} vs company ${expLabel(N.coYrs)}${Math.abs(d) >= 0.1 ? ` (${expLabel(Math.abs(d))} ${d > 0 ? "newer" : "more experienced"})` : ""}` +
+        (N.expPct ? ` at ${N.expPct}% a year: ${N.te >= 0 ? "+" : "−"}${Math.round(Math.abs(N.te) * 100)}% → ${nf1(N.base)} × ${(1 + N.te).toFixed(2)} = ${N.crew} crew` : `; slider at None, so ${N.crew} crew`));
+    } else L.push(`Team Exp: no start dates for this store, so ${N.crew} crew`);
+    L.push(`Shift managers: ${N.year >= HIGH ? "3 at $1.5M or more" : "2 under $1.5M"}${N.open24 ? " + 1 open 24 hours" : ""} = ${N.shift}`);
+    L.push(`People needed: ${N.crew} + ${N.shift} = ${N.crew + N.shift} (GM and AGM on top)`);
+    return L.join("\n");
   }
   // plain verdict a manager can act on: who's short, who's fine
   function verdict(N) {
@@ -770,7 +779,7 @@
       <details class="hwhy"><summary>Show the numbers</summary>
         <table class="hhtab hwk"><tr><th>Role</th><th>Needed this week</th><th>On roster</th><th></th></tr>
         ${row("Shift managers", N.shift, hv && hv.shift)}${row("Crew", N.crew, hv && hv.crew)}${hv ? row("GM", 1, hv.gm) + row("AGM", 1, hv.agm) : ""}</table>
-        <div class="hnote">${esc(needWhy(N))}</div></details>`;
+        <div class="hnote" style="white-space:pre-line">${esc(needWhy(N))}</div></details>`;
     }
     h += `<div class="hnote" style="margin-top:4px;">Last week (${dlab(p.lw.from, { month: "short", day: "numeric" })} – ${dlab(p.lw.to, { month: "short", day: "numeric" })}): ${usd(p.lw.sales)}${lwChg == null ? "" : `, ${pctS(lwChg)} vs last year`}.</div></div>`;
     return h;
@@ -951,8 +960,8 @@
     if (N) {
       const H = N.have || haveFrom(num), need = N.crew + N.shift, hv = H ? H.crew + H.shift : s0 ? s0.n + s0.missing : null, gap = hv == null ? null : need - hv;
       out.need = `<div class="tmneed"><div class="tmsec">People needed · ${R.avg ? `average week${R.avg.n < AVG_WEEKS ? ` (only ${R.avg.n} weeks of history)` : ""}` : "this week"}</div>
-        <div class="tmbig"><b>${need}</b> <span>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</span></div>
-        <div class="hnote tmtip" title="${attr(needWhy(N))}">BK roster rule: 1 crew per ${usd(N.div)} of weekly sales at $${(N.year / 1e6).toFixed(2)}M a year${N.yearFull ? "" : N.yearDays ? ` (from ${Math.round(N.yearDays / 7)} weeks of sales)` : " (this week × 52)"}${N.expOn && Math.abs(N.te) >= 0.005 ? `, Team Exp ${N.te > 0 ? "+" : "−"}${Math.round(Math.abs(N.te) * 100)}%` : ""}</div>
+        <div class="tmbig tmtip" tabindex="0" data-tip="${attr(needWhy(N))}"><b>${need}</b> <span>${N.crew} crew + ${N.shift} shift ${N.shift === 1 ? "manager" : "managers"}</span></div>
+        <div class="hnote tmtip" tabindex="0" data-tip="${attr(needWhy(N))}">BK roster rule: 1 crew per ${usd(N.div)} of weekly sales at $${(N.year / 1e6).toFixed(2)}M a year${N.yearFull ? "" : N.yearDays ? ` (from ${Math.round(N.yearDays / 7)} weeks of sales)` : " (this week × 52)"}${N.expOn && Math.abs(N.te) >= 0.005 ? `, Team Exp ${N.te > 0 ? "+" : "−"}${Math.round(Math.abs(N.te) * 100)}%` : ""}</div>
         <div class="tmhave">${hv == null ? `<span class="hmuted">Roster not loaded</span>` : `Has now <b>${hv}</b>${H ? ` <span class="hmuted">(${H.crew} crew + ${H.shift} shift)</span>` : ` <span class="hmuted">people on file</span>`} · <span class="tmgap ${Math.abs(gap) <= 1 ? "ok" : gap > 0 ? "short" : "over"}">${Math.abs(gap) <= 1 ? "about right" : gap > 0 ? `${gap} short` : `${-gap} more than needed`}</span>`}</div>
         ${H ? (() => { const dc = N.crew - H.crew, ds = N.shift - H.shift, w = (d, one, many) => `${Math.abs(d)} ${Math.abs(d) === 1 ? one : many}`;
           const lead = ds > 0 ? `<b class="tmgap short">needs ${w(ds, "more shift manager", "more shift managers")}</b>` : ds < 0 ? `${w(ds, "shift manager", "shift managers")} over` : "about right";
@@ -1200,7 +1209,7 @@
       <button class="hvt" data-go="day0"><div class="hk">Today · ${DOWS[dowOf(t.iso)]}</div><div class="hv">${t.closed ? "Closed" : usd(t.total)}</div><div class="hs">${t.closed ? esc(t.method) : `forecast sales${t.typical && t.A ? ` · ${pctS(t.total / t.typical - 1)} vs a normal ${DOWS[dowOf(t.iso)]}` : ""}`}</div></button>
       <button class="hvt" data-go="day0"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(todayHours)} hrs</div><div class="hs">peak ${peak} people · ${t.total && todayHours ? usd(t.total / todayHours) + " sales per labor hour" : ""}</div></button>
       <button class="hvt ${wkCls}" data-go="week"><div class="hk">This week</div><div class="hv">${usd(p.weekVal)}</div><div class="hs">${wkChg != null ? `${pctS(wkChg)} vs same week last year` : "no last-year sales to compare"}${p.week.some(x => x.actual) ? " · includes actual days" : " · forecast"}</div></button>
-      ${(() => { const V = verdict(N); return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk">Staffing this week</div><div class="hv">${!V ? "–" : !N.have ? N.crew + N.shift + " people" : V.short ? "Short" : "Covered"}</div><div class="hs">${!V ? "no forecast yet" : esc(N.have ? V.head : V.head)}</div></button>`; })()}
+      ${(() => { const V = verdict(N); return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk">Staffing this week</div><div class="hv"${N ? ` tabindex="0" data-tip="${attr(needWhy(N))}"` : ""}>${!V ? "–" : !N.have ? N.crew + N.shift + " people" : V.short ? "Short" : "Covered"}</div><div class="hs">${!V ? "no forecast yet" : esc(N.have ? V.head : V.head)}</div></button>`; })()}
       ${p.lv && p.lv.last ? (() => { const w = p.lv.last, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last week vs BK Ideal</div><div class="hv">${pctS(w.pct)}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))}</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>`}
     </div>`;
     h += `<div class="hgrid2"><div>
