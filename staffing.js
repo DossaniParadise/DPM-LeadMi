@@ -380,7 +380,7 @@
   @media (max-width:760px){
     .stf .stf-board{padding:10px;gap:10px}
     .stf .stf-bk.gm,.stf .stf-bk.agm,.stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
-    .stf .stf-tile,.stf .stf-seat{width:calc(50% - 5px)}
+    .stf .stf-tile,.stf .stf-seat,.stf .stf-whatif{width:calc(50% - 5px)}
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
     .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   }
@@ -430,6 +430,13 @@
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
   .stf .stf-gap{font-weight:800;white-space:nowrap}
+  .stf .stf-whatif{position:relative;width:200px;min-height:58px;border:2px dashed var(--line-2,#cbd5e1);border-radius:9px;padding:8px 28px 8px 10px;color:var(--muted,#64748b);background:transparent;opacity:.75}
+  .stf .stf-whatif .nm{font-weight:700;font-style:italic}
+  .stf .stf-whatif .sub{font-size:.72rem;margin-top:2px}
+  .stf .stf-whatif .x{position:absolute;top:4px;right:4px;border:0;background:none;color:inherit;font-size:1rem;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
+  .stf .stf-whatif .x:hover,.stf .stf-whatif .x:focus-visible{background:var(--line,#e2e8f0)}
+  .stf .stf-whatif-bar{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 10px;border:1px dashed var(--line-2,#cbd5e1);border-radius:9px;font-size:.8rem;color:var(--muted,#64748b)}
+  .stf .stf-wi-lines{position:absolute;left:0;top:0;pointer-events:none;color:var(--muted,#64748b);opacity:.7;z-index:2;overflow:visible} body.stf-drag-on .stf-wi-lines{display:none}
   .stf .stf-arrows{position:absolute;left:0;top:0;pointer-events:none;color:var(--ok,#15803d);opacity:.55;z-index:2;overflow:visible} body.stf-drag-on .stf-arrows{display:none}
   .stf .stf-tp{cursor:help} .stf .stf-badge.lmhome,.stf .pill.lmhome{background:#fff4e0;color:#9a5b00;cursor:help}
   .stf .stf-tile .lm-home{white-space:normal;max-width:100%} .stf .stf-plist{display:grid;gap:0} .stf .stf-plist .r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--line)} .stf .stf-plist .r:last-child{border-bottom:0}
@@ -655,15 +662,13 @@
   }
   window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
   const idealFmt = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
-  // Words, not just color: "5% over", "4% under", "on Ideal".
+  // Words, not just color: "5% over", "4% under", "on Ideal". The color is LMTone's (org.js), as on the Sales tab.
   function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
     const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
-    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}${p > 3 ? "\nCut hours where sales are slow." : p < -3 ? "\nUnder Ideal can mean short shifts. Check that each shift was covered." : ""}`;
+    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
     const a = ` class="stf-tp" tabindex="0" data-tip="${esc(t)}"`;
-    if (p > 3) return `<b style="color:var(--bad,#b91c1c)"${a}>▲ ${p}% over</b>`;
-    if (p < -3) return `<b${a}>▼ ${-p}% under</b>`;
-    return `<b style="color:var(--ok,#15803d)"${a}>✓ on Ideal</b>`;
+    return `<b style="color:var(${LMTone.ideal(w.pct) === "bad" ? "--bad,#b91c1c" : "--ok,#15803d"})"${a}>${p > 3 ? `▲ ${p}% over` : p < -3 ? `▼ ${-p}% under` : "✓ on Ideal"}</b>`;
   }
   function idealSum(list) {
     const ws = list.map(s => IDEAL.data[s.num]).filter(Boolean);
@@ -835,14 +840,11 @@
       });
       const byName = (a, b) => a.name.localeCompare(b.name);
       shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); tm.sort(byName);
-      // Spots someone dragged a person into on the bench sheet ("slot", "slotOrder") win over the FindMi / roster placement.
-      // Everyone has one position box; High Potential is a flag that also lists them in the HiPo box (older "hipo" slots count as Team Members).
+      // Everyone's box comes from FindMi and the punches only. A "slot" saved by an old drag is ignored (jobs change in the
+      // HR system, not here), so a later promotion in the punches still moves them. "slotOrder" still sorts each box.
+      // High Potential is a flag that also lists them in the HiPo box.
       const secs = { gm, agm, shift, tm }, placed = { gm: [], agm: [], shift: [], tm: [] };
-      Object.entries(secs).forEach(([k, list]) => list.forEach(p => {
-        const sl = (BENCH.docs[p.eid] || {}).slot, to = placed[sl] ? sl : sl === "hipo" ? "tm" : k;
-        if (to !== k) { p.moved = k; p.title = SLOT_TITLE[to]; }
-        placed[to].push(p);
-      }));
+      Object.entries(secs).forEach(([k, list]) => list.forEach(p => placed[k].push(p)));
       const ord = p => { const o = (BENCH.docs[p.eid] || {}).slotOrder; return typeof o === "number" ? o : Infinity; };
       Object.values(placed).forEach(list => list.sort((a, b) => ord(a) === ord(b) ? 0 : ord(a) - ord(b)));
       gm.length = agm.length = shift.length = tm.length = 0;
@@ -901,7 +903,7 @@
   function aggPills(a, T) {
     T = T || {};
     const P = (c, t, k) => `<span class="pill ${c}${T[k] ? " stf-tp" : ""}"${T[k] ? ` tabindex="0" data-tip="${esc(T[k])}"` : ""}>${t}</span>`;
-    return [clockPill(a.clock || [], T.clock || "Salaried managers with no punches last week."), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("warn", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : "", a.promo ? P("ok", `⬆ ${a.promo} to consider promoting`, "promo") : "", a.near ? P("lmhome", `📍 ${a.near} closer to home`, "near") : ""].join("");
+    return [clockPill(a.clock || [], T.clock || "Salaried managers with no punches last week."), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("bad", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : "", a.promo ? P("ok", `⬆ ${a.promo} to consider promoting`, "promo") : "", a.near ? P("lmhome", `📍 ${a.near} closer to home`, "near") : ""].join("");
   }
   /* Hover tips for a District Manager's, Director's or the company's card: each number broken down one level
      (by store, by District Manager, by Director), worst first, in plain words. */
@@ -1118,7 +1120,7 @@
       !s.agm.length ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
       s.T.counting ? { text: "Counting the goal…", tip: "LeadMi is still loading sales, punches or HR for this store." } : null,
       s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})` } : null,
-      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "warn", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})` } : null,
+      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
       (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
@@ -1142,11 +1144,21 @@
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
+    // What-ifs: a faded, dashed name in the box someone was dragged to. Not a tile, so it's never counted, saved or dragged.
+    const wi = whatIfs(s.num);
+    Object.keys(wi).forEach(eid => { if (!s.people.some(p => p.eid === eid)) delete wi[eid]; });
+    const whatIfTiles = k => Object.entries(wi).filter(([, sec]) => sec === k).map(([eid]) => {
+      const p = s.people.find(x => x.eid === eid);
+      return `<div class="stf-whatif" data-whatif="${esc(eid)}" tabindex="0" data-tip="${esc(`What-if only: ${p.name} is still in ${SLOT_NAME[secOf(p)] || "their box"}.\nNothing was saved, and it's gone when you reload.\nChange jobs in the HR system.`)}">
+        <div class="nm">${esc(p.name)}</div><div class="sub">What-if · not saved</div>
+        <button type="button" class="x" data-unwhatif="${esc(eid)}" aria-label="Clear the what-if for ${esc(p.name)}">×</button></div>`;
+    }).join("");
+    const nWi = Object.keys(wi).length;
     // One box per spot. Open seats (dashed) show how many people the box is short of its target.
     const team = s.have.team;
     const bucket = (k, title, list, have, tk, note) => {
@@ -1156,10 +1168,10 @@
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       // people whose main store is another one but who work here too (floaters.js)
       const fl = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
-      const empty = !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Drag someone here") : "Nobody here yet"}</div>` : "";
+      const empty = !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
         <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}${sp && sp.n ? ` <span class="stf-goal stf-tp" tabindex="0" data-tip="${esc(sp.tip)}">⇄ ${sp.n} floater${sp.n === 1 ? "" : "s"}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
-        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${fl.html}${seats}${empty}</div></section>`;
+        <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${fl.html}${whatIfTiles(k)}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
     function secOf(p) { return ["gm", "agm", "shift", "tm"].find(k => s[k].includes(p)); }
@@ -1169,9 +1181,8 @@
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
         <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
-        ${edit ? `<span class="lbl">Box</span><div class="stf-moveto">${Object.keys(box).map(k => `<button type="button" class="btn xs ${k === sec ? "on" : ""}" data-mv="${k}">${box[k]}</button>`).join("")}
-            <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
-          ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
+        ${edit ? `<span class="lbl">Job</span><div class="stf-moveto"><span class="stf-note" style="flex:1 1 100%">${esc(SLOT_NAME[sec] || box[sec] || "")}. To change it, update the HR system.</span>
+            <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
         ${hipoSet.has(p) && d.hipoAt ? `<div class="stf-note" style="margin:-2px 0 8px">★ Flagged by ${esc(d.hipoName || d.hipoBy || "")} · ${esc(new Date(d.hipoAt).toLocaleDateString())}</div>` : ""}
         <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
@@ -1196,6 +1207,7 @@
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
         ${sheetActions(s)}</div>
+      ${nWi ? `<div class="stf-whatif-bar"><span>${nWi === 1 ? "1 what-if" : nWi + " what-ifs"} on this board, not saved.</span><button type="button" class="btn xs" data-unwhatif="*">Clear</button></div>` : ""}
       <div class="stf-board">
         ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
         ${bucket("shift", "Shift Managers", s.shift, s.have.shift, "shift")}
@@ -1235,11 +1247,31 @@
     return { codes, targets, promos, unmatched, noStore: [...new Set(noStore)] };
   }
 
-  /* Bench sheet boxes: drag a tile into another box (GM, AGM, Shift Managers, HiPo, Team Members) or between two tiles.
+  /* Bench sheet boxes: drag a tile between two tiles in its box to change the order, or into High Potential to flag them.
+     A drop in another job box snaps back (placeTile): jobs come from the HR system, not from here.
      Pointer events, so mouse, finger and pen all work. On touch a press-and-hold picks the tile up, so a normal swipe still scrolls. */
   /* A subtle arrow from someone to consider promoting to the open seat above them: the first person for each kind of
      open seat, or just whoever the pointer is on. Drawn over the board, so it follows wrapping on phones; redrawn when the board resizes. */
+  // Gray dotted lines from each person to their what-if (no arrowhead, so they don't read like the green promotion arrows).
+  function drawWhatIfs(board) {
+    const old = board.querySelector(".stf-wi-lines"); if (old) old.remove();
+    const gs = [...board.querySelectorAll(".stf-whatif")]; if (!gs.length) return;
+    const B = board.getBoundingClientRect(), paths = [];
+    gs.forEach(g => {
+      const t = [...board.querySelectorAll(".stf-tile:not([data-copy])")].find(x => x.dataset.eid === g.dataset.whatif); if (!t) return;
+      const a = t.getBoundingClientRect(), b = g.getBoundingClientRect();
+      const up = b.top < a.top, x1 = a.left + a.width / 2 - B.left, y1 = (up ? a.top : a.bottom) - B.top, x2 = b.left + b.width / 2 - B.left, y2 = (up ? b.bottom : b.top) - B.top;
+      const dy = Math.max(24, Math.abs(y1 - y2) / 2) * (up ? -1 : 1);
+      paths.push(`<path d="M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 4" stroke-linecap="round"/><circle cx="${x2}" cy="${y2}" r="3" fill="currentColor"/>`);
+    });
+    if (!paths.length) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "stf-wi-lines"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", Math.round(B.width)); svg.setAttribute("height", Math.round(B.height));
+    svg.innerHTML = paths.join(""); board.appendChild(svg);
+  }
   function drawArrows(board) {
+    drawWhatIfs(board);
     const old = board.querySelector(".stf-arrows"); if (old) old.remove();
     const ups = [...board.querySelectorAll(".stf-tile[data-up]:not([data-copy])")];
     if (!board._arrowRO && global.ResizeObserver) { board._arrowRO = new ResizeObserver(() => { if (!board.isConnected) { board._arrowRO.disconnect(); return; } drawArrows(board); }); board._arrowRO.observe(board); }
@@ -1336,6 +1368,7 @@
           const was = started; DRAG.on = false;
           if (abandon) { if (was && pendingRender) { pendingRender = false; rerenderLast(); } return; }
           if (!was) { openPick(t.dataset.eid); return; }
+          if (drop && drop.sec === t.dataset.sec && drop.before === nextEid(t) && whatIfs(sel.num)[t.dataset.eid]) { setWhatIf(sel.num, t.dataset.eid, ""); rerenderLast(); return; }
           if (drop && !(drop.sec === t.dataset.sec && drop.before === nextEid(t))) placeTile(board, sel, t, drop);
           else if (pendingRender) { pendingRender = false; rerenderLast(); }
         };
@@ -1357,9 +1390,14 @@
     else drop = i < mine.length - 1 ? { sec: t.dataset.sec, before: mine[i + 2] ? mine[i + 2].dataset.eid : null } : bi < order.length - 1 ? { sec: order[bi + 1], before: (tilesIn(board, order[bi + 1])[0] || {}).dataset?.eid || null } : null;
     if (!drop) return;
     const eid = t.dataset.eid;
-    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${global.eid.replace(/["\\]/g, "\\$&")}"]`); if (g) g.focus(); });
+    placeTile(board, sel, t, drop).then(() => { const g = lastMount && lastMount.container.querySelector(`.stf-tile[data-sec="${drop.sec}"][data-eid="${eid.replace(/["\\]/g, "\\$&")}"]`); if (g) g.focus(); });
   }
-  // Save where a tile was dropped: its box ("slot") and the order of everyone in that box ("slotOrder").
+  // A drag into another job box is only a what-if: the person stays where they are, and a faded copy of their name sits in the
+  // box they were dropped on, joined by a dotted line. It lives in memory only (never saved; gone on reload) and changes no counts.
+  const whatIfs = num => state.whatif[num] || (state.whatif[num] = {});
+  const setWhatIf = (num, eid, sec) => { const w = whatIfs(num); if (sec) w[eid] = sec; else delete w[eid]; };
+  const whatIfNote = () => { const m = "What-if only. Nothing was saved. Change jobs in the HR system."; if (typeof global.toast === "function") global.toast(m); else console.info(m); };
+  // Save where a tile was dropped: the order of everyone in its box ("slotOrder"). Only High Potential, a flag, takes people from another box.
   async function placeTile(board, sel, src, drop) {
     const eid = src.dataset.eid, copy = src.hasAttribute("data-copy"), base = r => ({ fmStore: sel.num, name: r.dataset.name, role: r.dataset.role });
     // High Potential is a flag: dropping in adds a copy (the person stays in their position box), dragging the copy out removes it.
@@ -1376,6 +1414,9 @@
       });
       rerenderLast(); await Promise.all(jobs); rerenderLast(); return;
     }
+    // A drag into another box doesn't change anyone's job (the owner's call): it snaps back and says where to change it.
+    if (drop.sec !== src.dataset.sec) { setWhatIf(sel.num, eid, drop.sec); whatIfNote(); rerenderLast(); return; }
+    if (whatIfs(sel.num)[eid]) setWhatIf(sel.num, eid, "");   // dragged back into their own box: the what-if goes away
     const list = tilesIn(board, drop.sec).filter(x => x !== src);
     let at = drop.before ? list.findIndex(x => x.dataset.eid === drop.before) : -1;
     if (at < 0) at = list.length;
@@ -1385,7 +1426,7 @@
       const isSrc = r === src, d = BENCH.docs[r.dataset.eid] || {};
       if (!isSrc && d.slotOrder === i) return;
       const data = { fmStore: sel.num, name: r.dataset.name, role: r.dataset.role, slotOrder: i };
-      if (isSrc) Object.assign(data, { slot: drop.sec }, stamp());
+      if (isSrc) Object.assign(data, stamp());
       jobs.push(saveDoc(r.dataset.eid, data));
     });
     rerenderLast();
@@ -1429,9 +1470,9 @@
         ${clkCard}
         ${card("", "", "Stores", scoped.length, (n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(scoped.map(s => s.dm)).size))}
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
-        ${card("agm", tot.agmOpen ? "warn" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
-        ${card("shift", tot.target - tot.shift > 0.5 ? "warn" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target - tot.shift > 0.5 ? `hire ${Math.round(tot.target - tot.shift)}` : "full"}`)}
-        ${card("ready", "ok", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
+        ${card("agm", tot.agmOpen ? "bad" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
+        ${card("shift", tot.target - tot.shift > 0.5 ? "bad" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target - tot.shift > 0.5 ? `hire ${Math.round(tot.target - tot.shift)}` : "full"}`)}
+        ${card("ready", tot.ready ? "ok" : "", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
         ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
@@ -1478,13 +1519,12 @@
       saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
     }));
     on("usesug", "click", () => { const g = sel && (sel.T.goal ? { shift: sel.T.goal.shift, team: sel.T.goal.crew } : sel.T.hist); if (!g) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: g.shift, team: g.team, ...stamp() }).then(rerenderLast); });
+    el.querySelectorAll("[data-unwhatif]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation(); if (b.dataset.unwhatif === "*") state.whatif[sel.num] = {}; else setWhatIf(sel.num, b.dataset.unwhatif, ""); rerenderLast();
+    }));
     el.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("change", () => {
       const box = inp.closest("[data-name]"), f = inp.dataset.bf, eid = inp.dataset.eid;
       saveDoc(eid, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, [f]: inp.value.trim(), ...stamp() }).then(rerenderLast);
-    }));
-    el.querySelectorAll("[data-unslot]").forEach(b => b.addEventListener("click", () => {
-      const box = b.closest("[data-name]");
-      saveDoc(b.dataset.unslot, { fmStore: sel.num, name: box.dataset.name, role: box.dataset.role, slot: null, slotOrder: null, ...stamp() }).then(rerenderLast);
     }));
     const dr = el.querySelector(".stf-drawer");
     if (dr) {
@@ -1517,7 +1557,7 @@
 
 
   /* ---------- rendering ---------- */
-  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", pStore: "", covOpen: false, cdo: "", cdm: "", blist: "" };
+  const state = { dm: "", q: "", sel: "", from: "", to: "", heatMode: "mgr", onlyProblems: false, msg: "", view: "bench", bdm: "", bq: "", bf: "", landed: null, bsel: "", bdo: "", copen: new Set(), bpick: "", whatif: {}, pStore: "", covOpen: false, cdo: "", cdm: "", blist: "" };
 
   function pips(have, target) {
     let h = "";
@@ -1537,7 +1577,7 @@
     if (r.status === "warn") t = r.short.agm ? "No AGM" : `Short ${r.short.shift} shift`;
     if (r.status === "watch") t = `Short ${r.short.shift} shift`;
     if ((r.status === "warn" || r.status === "watch") && !r.short.agm && r.targets.src.shift !== "set") t += " (vs suggestion)";
-    return `<span class="pill ${{ bad: "bad", warn: "warn", watch: "info", ok: "ok" }[r.status]}">${esc(t)}</span>`;
+    return `<span class="pill ${r.status === "ok" ? "ok" : "bad"}">${esc(t)}</span>`;
   }
 
   function overview(res) {
@@ -1549,8 +1589,8 @@
     return `<div class="stf-cards">
       <div class="stat"><div class="l">Stores</div><div class="v">${withP.length}</div><div class="s">with punches ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : ""}</div></div>
       <div class="stat ${gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">${gmOpen ? `<b class="c-bad">Hire ${gmOpen}</b>` : ""}</div></div>
-      <div class="stat ${agmOpen ? "warn" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--warn,#b45309)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">${agmOpen ? `<b class="c-bad">Hire ${agmOpen}</b>` : ""}</div></div>
-      <div class="stat"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave > 0 ? `<b class="c-bad">Hire ${shiftTgt - shiftHave}</b>` : "Full"}</div></div>
+      <div class="stat ${agmOpen ? "bad" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">${agmOpen ? `<b class="c-bad">Hire ${agmOpen}</b>` : ""}</div></div>
+      <div class="stat ${shiftTgt - shiftHave > 0 ? "bad" : "ok"}"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave > 0 ? `<b class="c-bad">Hire ${shiftTgt - shiftHave}</b>` : "Full"}</div></div>
       <div class="stat ${gaps ? "bad" : "ok"}"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s"><span class="tmtip" tabindex="0" data-tip="Hours when crew were on the clock and no manager was (GM, AGM or shift manager).\nAdd a manager to those hours.">crew, no manager</span></div></div>
     </div>`;
   }
@@ -1660,7 +1700,7 @@
   }
   function covPills(a) {
     const P = (c, t) => `<span class="pill ${c}">${t}</span>`;
-    return [a.gap ? P("bad", `${a.gap.toLocaleString()} hrs no manager`) : P("ok", "✓ Always a manager"), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.below ? P("warn", `${a.below} below target`) : ""].join("");
+    return [a.gap ? P("bad", `${a.gap.toLocaleString()} hrs no manager`) : P("ok", "✓ Always a manager"), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.below ? P("bad", `${a.below} below target`) : ""].join("");
   }
   function covLeaf(kind, label, name, sub, a, attrs) {
     return `<div class="leaf stf-leaf" tabindex="0" role="button" ${attrs}>
