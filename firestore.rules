@@ -6,8 +6,7 @@ rules_version = '2';
 //   lmRole    admin | support | viewer | director | coach (District Manager) | manager (store login)
 //   lmStores  the store numbers a director, District Manager or store login may read ("" = records with no store)
 //   lmExp     when that access lapses; LeadMi renews it while the person is still in FindMi
-// The browser can't change any of these. People not signed in can't read or write anything: the
-// "My certifications" lookup goes through the server, which uses a service account and isn't subject to these rules.
+// The browser can't change any of these. People not signed in can't read or write anything.
 service cloud.firestore {
   match /databases/{database}/documents {
     function claims()    { return request.auth.token; }
