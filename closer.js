@@ -136,8 +136,15 @@
     if (!P) { $("clsOrg").innerHTML = ""; $("clsList").innerHTML = html; return; }
     // the shared ladder: what each card says is how many people there live closer to another store
     const near = D.rows.filter(r => r.save >= ui.min && r.own < FAR);
-    const count = n => { const ns = n.nums; return { c: near.filter(r => ns.has(numOf(r))).length, f: near.filter(r => ns.has(numOf(r)) && r.need > 0).length, z: D.noZip.filter(r => ns.has(numOf(r))).length }; };
-    const body = n => { const k = count(n); return `<div class="foot"><span>${k.c ? `<b class="c-warn">${plural(k.c, "person", "people")}</b> live closer to another store` : "✓ Nobody closer elsewhere"}</span></div>${k.f || k.z ? `<div class="foot"><span>${k.f ? `${k.f} could fill a short store` : ""}</span><span>${k.z ? `${k.z} no home ZIP` : ""}</span></div>` : ""}`; };
+    const count = n => { const ns = n.nums || new Set(n.stores.map(x => x.num)); return { c: near.filter(r => ns.has(numOf(r))).length, f: near.filter(r => ns.has(numOf(r)) && r.need > 0).length, z: D.noZip.filter(r => ns.has(numOf(r))).length }; };
+    // hover tips: each number broken down one level (by store, District Manager or Director), most first
+    const brk = (n, key, head, foot) => n.kind === "store" ? [head, foot].filter(Boolean).join("\n") : LMOrg.tipLines(n, g => { const v = count(g)[key]; return v ? { v, t: String(v) } : null; }, head, foot);
+    const tp = t => ` class="tmtip" tabindex="0" data-tip="${esc(t)}"`;
+    const body = n => { const k = count(n);
+      const T = { c: brk(n, "c", `Live at least ${ui.min} miles closer to another store. Ask if they'd like to move${n.kind === "store" ? "." : ":"}`, ""),
+        f: brk(n, "f", `The closer store is short in their role${n.kind === "store" ? "." : ":"}`, ""),
+        z: brk(n, "z", n.kind === "store" ? "" : "No home ZIP, so they can't be checked:", "Import the HR report in Settings → Uploads.") };
+      return `<div class="foot"><span>${k.c ? `<span${tp(T.c)}><b class="c-warn">${plural(k.c, "person", "people")}</b> live closer to another store</span>` : "✓ Nobody closer elsewhere"}</span></div>${k.f || k.z ? `<div class="foot"><span>${k.f ? `<span${tp(T.f)}>${k.f} could fill a short store</span>` : ""}</span><span>${k.z ? `<span${tp(T.z)}>${k.z} no home ZIP</span>` : ""}</span></div>` : ""}`; };
     const atStore = P.level === "store";
     $("clsOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm">${body(n)}</div>`,
       chip: n => { const k = count(n); return k.c ? `<span class="c-warn">${k.c}</span>` : '<span class="c-ok">✓</span>'; },

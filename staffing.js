@@ -430,6 +430,7 @@
   .stf td.n .stf-goal{display:block;font-size:.68rem;font-weight:600;color:var(--muted)}
   .stf .stf-goal{font-size:.72rem;font-weight:600;color:var(--muted);margin-left:4px}
   .stf .stf-gap{font-weight:800;white-space:nowrap}
+  .stf .stf-tp{cursor:help} .stf .foot span.stf-tp,.stf .sub span.stf-tp{text-decoration:underline dotted;text-underline-offset:3px}
   .stf .stf-gap.need{color:var(--bad,#b91c1c)}
   .stf .stf-gap.ok{color:var(--ok,#15803d)}
   .stf .stf-gap.over{color:var(--muted)}
@@ -623,13 +624,14 @@
   window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
   const idealFmt = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
   // Words, not just color: "5% over", "4% under", "on Ideal".
-  function idealCell(w, who) {
+  function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
     const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
-    const t = `${who ? who + ", w" : "W"}eek of ${idealFmt(w.from)} to ${idealFmt(w.to)}: ${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours (${h} hours ${w.dh >= 0 ? "over" : "under"}).`;
-    if (p > 3) return `<b style="color:var(--bad,#b91c1c)" title="${esc(t)}">▲ ${p}% over</b>`;
-    if (p < -3) return `<b title="${esc(t)}">▼ ${-p}% under</b>`;
-    return `<b style="color:var(--ok,#15803d)" title="${esc(t)}">✓ on Ideal</b>`;
+    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}${p > 3 ? "\nCut hours where sales are slow." : p < -3 ? "\nUnder Ideal can mean short shifts. Check that each shift was covered." : ""}`;
+    const a = ` class="stf-tp" tabindex="0" data-tip="${esc(t)}"`;
+    if (p > 3) return `<b style="color:var(--bad,#b91c1c)"${a}>▲ ${p}% over</b>`;
+    if (p < -3) return `<b${a}>▼ ${-p}% under</b>`;
+    return `<b style="color:var(--ok,#15803d)"${a}>✓ on Ideal</b>`;
   }
   function idealSum(list) {
     const ws = list.map(s => IDEAL.data[s.num]).filter(Boolean);
@@ -834,7 +836,9 @@
   }
 
   // How badly a store needs people: an open GM seat outranks an open AGM seat, which outranks shift and crew gaps.
-  function need(s) { return (s.gm.length ? 0 : 1000) + (s.agm.length ? 0 : 500) + Math.max(0, -s.variance); }
+  function need(s) { return (s.gm.length ? 0 : 1000) + (s.agm.length ? 0 : 500) + shortOf(s); }
+  // People to hire, the same count as the store's badge: extra team members don't cover missing shift managers.
+  function shortOf(s) { return Math.max(0, -s.varShift) + Math.max(0, -s.varTeam); }
   // Who is looking: a GM sees their store, a DM their district, a DO all of their districts, office roles everything.
   function viewer() {
     const S = G.session(), r = S && S.role;
@@ -845,11 +849,41 @@
   const NODO = "No Director of Operations";
   function benchAgg(list) {
     const sum = f => list.reduce((a, s) => a + f(s), 0);
-    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(s => Math.max(0, -s.variance)), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list) };
+    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list) };
   }
-  function aggPills(a) {
-    const P = (c, t) => `<span class="pill ${c}">${t}</span>`;
-    return [a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.hire ? P("warn", `Hire ${a.hire}`) : P("ok", "✓ Full"), a.ready ? P("ok", `${a.ready} ready`) : "", a.risk ? P("bad", `${a.risk} at risk`) : ""].join("");
+  function aggPills(a, T) {
+    T = T || {};
+    const P = (c, t, k) => `<span class="pill ${c}${T[k] ? " stf-tp" : ""}"${T[k] ? ` tabindex="0" data-tip="${esc(T[k])}"` : ""}>${t}</span>`;
+    return [a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("warn", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : ""].join("");
+  }
+  /* Hover tips for a District Manager's, Director's or the company's card: each number broken down one level
+     (by store, by District Manager, by Director), worst first, in plain words. */
+  function benchTips(n, byNum, a) {
+    const L = g => g.stores.map(x => byNum[x.num]).filter(Boolean), sum = (g, f) => L(g).reduce((t, s) => t + f(s), 0);
+    const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    const seat = (k, t) => LMOrg.tipLines(n, g => { const o = sum(g, s => k(s) ? 0 : 1); return o ? { v: o, t: atDm ? "" : `${pl(o, "store")}` } : null; },
+      `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
+    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") } : null; };
+    const T = {
+      gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
+      agm: a.agmOpen ? seat(s => s.agm.length, "AGM") : "",
+      hire: a.hire ? LMOrg.tipLines(n, hireLine, "Most needed first:", "")
+        : "Every store has the people it needs.",
+      ready: a.ready ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.R + s.counts.R1); return r ? { v: r, t: `${r} ready` } : null; }, "Ready to move up now or within a month:", "") : "",
+      risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
+    };
+    // shift managers: each store (or group) against its goal, short ones first
+    const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: sum(g, s => s.shift.length), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
+    const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
+      .map(r => `• ${r.name}: ${r.have} of ${r.goal}${r.short || r.extra ? ` (${[r.short ? r.short + " short" : "", r.extra ? r.extra + " extra" : ""].filter(Boolean).join(", ")})` : ""}`));
+    if (rows.length > 8) sm.push(`• and ${rows.length - 8} more`);
+    const sh = rows.filter(r => r.short), ex = rows.filter(r => r.extra).sort((x, y) => y.extra - x.extra);
+    if (atDm && sh.length && ex.length && sh[0] !== ex[0]) sm.push(`${ex[0].name} has ${ex[0].extra} extra and ${sh[0].name} is ${sh[0].short} short. Moving ${Math.min(ex[0].extra, sh[0].short) === 1 ? "one" : Math.min(ex[0].extra, sh[0].short)} over would help both.`);
+    T.shift = sm.join("\n");
+    // labor vs BK Ideal: the stores (or groups) furthest off
+    const off = LMOrg.groups(n).map(g => ({ name: g.name, w: idealSum(L(g)) })).filter(r => r.w && r.w.pct != null).sort((x, y) => Math.abs(y.w.pct) - Math.abs(x.w.pct));
+    T.ideal = off.length > 1 ? ["Furthest from BK Ideal:"].concat(off.slice(0, 4).map(r => { const p = Math.round(r.w.pct * 100); return `• ${r.name}: ${p > 0 ? p + "% over" : p < 0 ? -p + "% under" : "on Ideal"}`; })).join("\n") : "";
+    return T;
   }
   function orgLeaf(kind, label, name, sub, a, attrs, sel) {
     return `<div class="leaf stf-leaf ${sel ? "sel" : ""}" tabindex="0" role="button" ${attrs}>
@@ -901,18 +935,18 @@
   function benchLadder(M, sel) {
     const byNum = {}; M.stores.forEach(s => { byNum[s.num] = s; });
     const listOf = n => n.stores.map(x => byNum[x.num]).filter(Boolean);
-    const foot = a => `<div class="foot"><span>Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal) : ""}</span></div>`;
+    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchAgg(listOf(n)); return `<div class="stf-pills">${aggPills(a)}</div>${foot(a)}`; }
+        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>
           <div class="foot"><span>Shift managers ${st.shift.length}/${st.target} · team ${st.tm.length}/${st.T.team != null ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchAgg(listOf(f)); return `<div class="fm"><div class="stf-pills">${aggPills(a)}</div><span class="sub">Shift managers ${a.shift}/${a.target}${a.ideal ? " · " + idealCell(a.ideal) : ""}</span></div>`; },
-      chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !st.agm.length ? '<span class="c-bad">AGM open</span>' : st.variance < 0 ? `<span class="c-bad">Hire ${-st.variance}</span>` : '<span class="c-ok">✓</span>'; },
+      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !st.agm.length ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
   }
@@ -922,7 +956,7 @@
     M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
     const rows = Object.values(by).map(g => {
       const L = g.list, sum = f => L.reduce((a, s) => a + f(s), 0);
-      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(s => Math.max(0, -s.variance)), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
+      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: sum(s => s.shift.length), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
     });
     if (rows.length < 2) return "";
     rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
@@ -977,7 +1011,7 @@
     rows.forEach(s => {
       if (s.dm !== last && !inline) {
         last = s.dm; const g = rows.filter(x => x.dm === s.dm);
-        const v = sum(g, x => x.variance);
+        const v = -sum(g, shortOf);
         h += `<tr class="stf-dm"><td colspan="14">District Manager: ${esc(s.dm)} <span class="stf-muted" style="font-weight:600">· ${g.length} store${g.length === 1 ? "" : "s"} · ${(o => o ? `${o} GM seat${o === 1 ? "" : "s"} open` : "all GM seats filled")(g.length - sum(g, x => Math.min(1, x.gm.length)))} · ${v < 0 ? `hire ${-v} in total` : "fully staffed"} · ${sum(g, x => x.candidates)} candidates</span></td></tr>`;
       }
       h += `<tr class="stf-row stf-brow ${state.bsel === s.num ? "sel" : ""}" data-bnum="${esc(s.num)}">
@@ -1035,7 +1069,7 @@
     const hipoSet = new Set(s.hipo), promoSet = new Set(promoOf(s)), cut = promoCut(s.num);
     const tile = (p, sec) => {
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
-      const tags = [promoSet.has(p) && !copy ? `<span class="pill ok" tabindex="0" data-tip="${esc(`${p.name} may be up for promotion.\nWith the company ${fmtMo(tenureMo(p))}, longer than 3 out of 4 team members in this business (cutoff ${fmtMo(cut.m)}).\nTalk with them about becoming a shift manager.`)}">⬆ promote?</span>` : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+      const tags = [promoSet.has(p) && !copy ? `<span class="pill ok" tabindex="0" data-tip="This employee has been with us longer than 75% of team members.">⬆ promote?</span>` : "", p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
