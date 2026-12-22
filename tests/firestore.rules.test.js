@@ -5,7 +5,7 @@
 const test = require("node:test");
 const fs = require("fs"), path = require("path");
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, arrayUnion, deleteField } = require("firebase/firestore");
 
 let env;
 const soon = () => Math.floor(Date.now() / 1000) + 3600;
@@ -13,7 +13,7 @@ const as = (role, stores, over) => env.authenticatedContext("u_" + role, Object.
 const gm = o => as("manager", ["101"], o), dm = o => as("coach", ["", "101", "102"], o), DO = () => as("director", ["", "101", "102", "103"]);
 const admin = () => as("admin"), support = () => as("support"), nobody = () => env.unauthenticatedContext().firestore();
 const EDITORS = { "coach@x.com": true, "support@x.com": true };
-const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store" };
+const SCOPED = { employees: "storeNum", bench: "fmStore", labor_days: "store", labor_people: "store", labor_pay_store: "store", labor_hr_store: "store", labor_cost_store: "store", talent_manager: "storeNum" };
 const SALES = ["sales_hourly", "sales_daily", "labor_variance"];
 
 test.before(async () => {
@@ -83,12 +83,14 @@ test("records with no store: DMs and DOs, not store logins", async () => {
 
 test("admins and the office read every store", async () => {
   for (const db of [admin(), support(), as("viewer")]) {
-    for (const col of [...Object.keys(SCOPED), ...SALES, "labor_payroll", "labor_imports"]) await assertSucceeds(getDocs(collection(db, col)));
+    for (const col of [...Object.keys(SCOPED), ...SALES, "labor_imports", "talent_coach", "talent_director", "talent_admin"]) await assertSucceeds(getDocs(collection(db, col)));
     await assertSucceeds(getDocs(query(collection(db, "employees"), where("updatedAt", ">", 1))));
     await assertFails(getDoc(doc(db, "login_codes", "x")));
   }
   await assertSucceeds(getDoc(doc(admin(), "labor_hr", "roster")));
-  await assertFails(getDoc(doc(support(), "labor_hr", "roster")));
+  await assertSucceeds(getDocs(collection(admin(), "labor_payroll")));
+  for (const id of ["roster", "old_rates"]) await assertFails(getDoc(doc(support(), "labor_hr", id)));
+  await assertFails(getDocs(collection(support(), "labor_payroll")));   // pay is for admins only
 });
 
 test("editing: ticked editors in their own stores, admins everywhere, nobody else", async () => {
@@ -114,10 +116,65 @@ test("editing: ticked editors in their own stores, admins everywhere, nobody els
 
 test("only admins import or change settings, so nobody can make themselves an editor", async () => {
   for (const db of [gm(), dm(), support()]) {
-    for (const [col, id] of [["config", "app"], ["config", "auth"], ["config", "sales_index"], ["config", "labor_guide"], ["labor_days", "d101"], ["labor_people", "d101"], ["labor_payroll", "p"], ["labor_pay_store", "d101"], ["labor_hr", "roster"], ["labor_hr_store", "d101"], ["labor_imports", "1"], ["sales_hourly", "101_2026-12"], ["sales_imports", "1"], ["login_codes", "x"]])
-      await assertFails(setDoc(doc(db, col, id), { store: "101", editors: { "manager@x.com": true } }, { merge: true }));
+    for (const [col, id] of [["config", "app"], ["config", "auth"], ["config", "sales_index"], ["config", "labor_guide"], ["labor_days", "d101"], ["labor_people", "d101"], ["labor_payroll", "p"], ["labor_pay_store", "d101"], ["labor_hr", "roster"], ["labor_hr_store", "d101"], ["labor_cost_store", "d101"], ["labor_imports", "1"], ["sales_hourly", "101_2026-12"], ["sales_imports", "1"], ["login_codes", "x"]])
+      await assertFails(setDoc(doc(db, col, id), { store: "101", v: 2, editors: { "manager@x.com": true } }, { merge: true }));
   }
-  for (const [col, id] of [["config", "app"], ["config", "sync"], ["labor_days", "z"], ["labor_payroll", "z"], ["labor_pay_store", "z"], ["labor_hr", "z"], ["labor_hr_store", "z"], ["labor_imports", "z"], ["sales_hourly", "z"], ["labor_variance", "z"], ["sales_imports", "z"]]) await assertSucceeds(setDoc(doc(admin(), col, id), { a: 1 }));
+  for (const [col, id] of [["config", "app"], ["config", "sync"], ["labor_days", "z"], ["labor_payroll", "z"], ["labor_pay_store", "z"], ["labor_hr", "z"], ["labor_hr_store", "z"], ["labor_cost_store", "z"], ["labor_people", "z"], ["labor_imports", "z"], ["sales_hourly", "z"], ["labor_variance", "z"], ["sales_imports", "z"]]) await assertSucceeds(setDoc(doc(admin(), col, id), { a: 1, v: 2 }));
   await assertFails(setDoc(doc(admin(), "login_codes", "z"), { a: 1 }));
   await assertFails(setDoc(doc(admin(), "something_else", "z"), { a: 1 }));
+});
+
+test("pay can't be written where a store can read it, even by an admin's old tab", async () => {
+  const db = admin();
+  await assertFails(setDoc(doc(db, "labor_people", "d101"), { rate: 12 }, { merge: true }));
+  await assertFails(setDoc(doc(db, "labor_people", "new"), { store: "101", rate: 12 }));
+  await assertSucceeds(setDoc(doc(db, "labor_people", "d101"), { status: "active" }, { merge: true }));
+  for (const col of ["labor_pay_store", "labor_hr_store", "labor_cost_store"]) {
+    await assertFails(setDoc(doc(db, col, "z"), { store: "101", rows: [{ rate: 12 }] }));
+    await assertSucceeds(setDoc(doc(db, col, "z"), { v: 2, store: "101", rows: [] }));
+    await assertSucceeds(deleteDoc(doc(db, col, "z")));
+  }
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "labor_people", "old"), { store: "101", rate: 12 }));
+  await assertSucceeds(updateDoc(doc(db, "labor_people", "old"), { rate: deleteField() }));
+});
+
+test("talent and notes: only about people below you, in your own stores", async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const db = c.firestore();
+    for (const col of ["talent_manager", "talent_coach", "talent_director", "talent_admin"]) for (const s of ["101", "103", ""]) await setDoc(doc(db, col, "p" + s), { storeNum: s, notes: [], updatedAt: 5 });
+  });
+  const list = (db, col, stores) => getDocs(query(collection(db, col), where("storeNum", "in", stores)));
+  const can = { talent_manager: [1, 1, 1], talent_coach: [0, 1, 1], talent_director: [0, 0, 1], talent_admin: [0, 0, 0] };
+  for (const [col, ok] of Object.entries(can)) for (const [i, db] of [gm(), dm(), DO()].entries()) {
+    const want = ok[i] ? assertSucceeds : assertFails;
+    await want(list(db, col, ["101"]));
+    await want(getDocs(query(collection(db, col), where("storeNum", "in", ["101"]), where("updatedAt", ">", 1))));
+    await want(getDoc(doc(db, col, "p101")));
+    await assertFails(list(db, col, ["", "101"]));          // records with no store: admins and the office only
+    await assertFails(getDocs(collection(db, col)));
+    if (i < 2) await assertFails(getDoc(doc(db, col, "p103")));
+  }
+  await assertFails(getDoc(doc(nobody(), "talent_manager", "p101")));
+  // writing: the coach is a ticked editor, the manager isn't
+  const w = { storeNum: "101", notes: arrayUnion({ at: 1 }) };
+  await assertSucceeds(setDoc(doc(dm(), "talent_coach", "p101"), w, { merge: true }));
+  await assertSucceeds(setDoc(doc(dm(), "talent_manager", "new"), w, { merge: true }));
+  await assertFails(setDoc(doc(dm(), "talent_director", "p101"), w, { merge: true }));
+  await assertFails(setDoc(doc(dm(), "talent_coach", "p103"), w, { merge: true }));   // can't pull someone in from another store
+  await assertFails(setDoc(doc(dm(), "talent_coach", "p101"), { storeNum: "103" }, { merge: true }));
+  await assertFails(deleteDoc(doc(dm(), "talent_coach", "p103")));
+  await assertSucceeds(deleteDoc(doc(dm(), "talent_coach", "p101")));
+  await assertFails(setDoc(doc(gm(), "talent_manager", "p101"), w, { merge: true }));
+  await assertSucceeds(setDoc(doc(admin(), "talent_admin", "p"), w));
+});
+
+test("talent and notes can't go back on the roster record, only come off it", async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "employees", "old"), { storeNum: "101", notes: [{ at: 1 }], talent: { level: "promo" } }));
+  for (const db of [dm(), admin()]) {
+    await assertFails(setDoc(doc(db, "employees", "d101"), { notes: [{ at: 2 }] }, { merge: true }));
+    await assertFails(setDoc(doc(db, "employees", "n2"), { storeNum: "101", talent: {} }));
+    await assertFails(updateDoc(doc(db, "employees", "old"), { notes: arrayUnion({ at: 3 }) }));
+    await assertSucceeds(updateDoc(doc(db, "employees", "old"), { phone: "1" }));       // certificates still save before the move
+  }
+  await assertSucceeds(updateDoc(doc(admin(), "employees", "old"), { notes: deleteField(), talent: deleteField() }));
 });

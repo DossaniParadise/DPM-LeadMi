@@ -1072,7 +1072,7 @@ function _buildTree() {
   vp.children.sort((a, b) => a.name.localeCompare(b.name));
   (vp.looseDMs || []).forEach(dm => unassigned.children.push(dm));
   Object.values(dmNodes).forEach(dm => dm.stores.sort((a, b) => a.name.localeCompare(b.name)));
-  tree = { vp, unassigned };
+  tree = { vp, unassigned }; leaderIds = null;
 }
 
 /* ============================================================
@@ -1080,7 +1080,7 @@ function _buildTree() {
    ============================================================ */
 // Everyone at a store: active employees whose storeNum matches (FindMi managers get merged in as badges).
 /* People come from the RTI time punches (labor_people): whoever is punching at a store is on its roster.
-   A saved employees/{id} doc only adds certifications, talent notes and contact info to that person.
+   A saved employees/{id} doc only adds certifications and contact info to that person (talent notes: talent_* below).
    Seats (GM / AGM / shift manager / team member) come from the Bench plan when it has placed someone. */
 function punchPeopleAt(num) {
   const P = window.LM && LM.people;
@@ -1486,7 +1486,7 @@ window.deleteEmployee = async function () {
   const ans = prompt("Delete " + e.name + " and ALL their certificate records?\n\nThis cannot be undone. Type DELETE to confirm. (To keep their certs but hide them, set Status to Terminated instead.)");
   if (ans !== "DELETE") return;
   await FS.deleteDoc(FS.doc(FS.db, "employees", id));
-  await FSync.markDeleted("employees", [id]);
+  await FSync.markDeleted("employees", [id]); await dropTalent(id);
   closeModal("empModal"); if (selectedId === id) selectedId = null; toast("Deleted");
 };
 
@@ -1600,7 +1600,7 @@ window.applyImport = async function () {
       ops.slice(i, i + 400).forEach(([id, d]) => b.set(FS.doc(FS.db, "employees", id), d, { merge: true }));
       await b.commit();
     }
-    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); await FSync.markDeleted("employees", dels); }
+    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); await FSync.markDeleted("employees", dels); for (const x of todo) if (x.kind === "link") await dropTalent(x.linkFrom.id, x.r.id); }
     if (ops.length) await FSync.markMoved("employees");
     toast("Imported " + ops.length + " records");
     closeModal("impModal");
@@ -1628,7 +1628,7 @@ window.exportReport = function () {
   const data = rowsOf.map(([e, c]) => {
     const ev = evalEmp(e); const o = { "EE Code": e.eeCode || "", "Name": e.name, "Position": posLabel(e.pos), "In Training": e.train ? "Yes" : "", "Store": c.store, "DM": c.dm, "Director": c.do, "Compliant": ev.required ? (ev.compliant ? "Yes" : "No") : "n/a", "Missing": ev.counts.missing, "Expired": ev.counts.expired, "Expiring": ev.counts.expiring };
     certKeys.forEach(k => { const c = (e.certs || {})[k]; const req = ev.items.some(i => i.key === k); o[config.certs[k].label] = c && c.fileUrl ? (certStatus(c) + (c.expiresAt ? " " + c.expiresAt : "")) : (req ? "MISSING" : ""); });
-    const tl = e.talent || {}; o["Potential"] = TALENT[talentLevel(e)] ? TALENT[talentLevel(e)].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (e.notes || []).length;
+    const rec = canSeeTalent(e) ? talentRec(e) : {}, tl = rec.talent || {}; o["Potential"] = canSeeTalent(e) && TALENT[talentLevel(e)] ? TALENT[talentLevel(e)].label : ""; o["Readiness"] = READY[tl.ready] || ""; o["Next role"] = tl.next ? posLabel(tl.next) : ""; o["Notes"] = (rec.notes || []).length;
     o["Phone"] = fmtPhone(e.phone); o["Email"] = e.email || e.persEmail || "";
     return o;
   });
@@ -1661,7 +1661,7 @@ const ROLE_RANK = { admin: -1, support: -1, viewer: -1, director: 1, coach: 2, m
 let SESSION = null;
 function seesAll() { return !SESSION || SESSION.scope === "all"; }
 function isAdmin() { return !!SESSION && SESSION.role === "admin"; }
-function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return rankOf(e.pos) > ROLE_RANK[SESSION.role]; }
+function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return talentRank(e) > ROLE_RANK[SESSION.role]; }
 window.SESSION_SCOPED = () => !seesAll();
 function storePassword(r) {
   if (!AUTH || !AUTH.storePrefix) return null;
@@ -1985,22 +1985,119 @@ function startCodeAuth() {
 
 /* ============================================================
    TALENT — high-potential flags and notes (management only, never in the employee self view)
-   Stored on the person's employees/{id} doc: talent {level, ready, next, by, at}, notes [{at, by, text}]
+   Stored apart from the roster, because the database shows a person's record to everyone at their store. Each
+   level has its own collection, named for the lowest role that may read it, keyed by the person's employees id:
+     talent_manager    team members, shift leads, AGMs      talent_director   District Managers
+     talent_coach      GMs                                  talent_admin      Directors and the VP
+   Doc: { storeNum (whose managers may read it), talent {level, ready, next, by, at}, notes [{at, by, text}], updatedAt }
+   firestore.rules enforces both the level and the store.
    ============================================================ */
 const TALENT = { high: { label: "★ High potential", cls: "hipo" }, promo: { label: "Promotable", cls: "promo" }, watch: { label: "Develop / watch", cls: "watch" } };
 const READY = { now: "Ready now", m6: "Ready in ≤ 6 months", m12: "Ready in 6–12 months", later: "1 year +" };
 /* High potential has one home: the Bench plan's flag on bench/{eid} (hipo true/false, or the HP section).
    People & Certs reads and writes that same flag, so marking someone in either tab shows in both.
    "Promotable" and "Develop / watch" have no bench equivalent and stay on the person's talent record. */
+const TALENT_COLS = { talent_manager: ["director", "coach", "manager"], talent_coach: ["director", "coach"], talent_director: ["director"], talent_admin: [] };
+const TALENT_ORDER = ["talent_admin", "talent_director", "talent_coach", "talent_manager"];
+let talentCols = {}, talentDocs = {}, talentStops = [], talentKey = null;   // talentCols: collection -> docs; talentDocs: person id -> {talent, notes, in: [collections]}
+function mergeTalent(a, b) {
+  const x = a || {}, y = b || {}, at = t => (t && t.at) || 0, seen = new Set();
+  const notes = (x.notes || []).concat(y.notes || []).filter(n => { const k = n.at + "|" + n.by + "|" + n.text; return seen.has(k) ? false : seen.add(k); });
+  return { talent: at(y.talent) > at(x.talent) ? y.talent : x.talent || y.talent || {}, notes };
+}
+// a record not moved over yet still has its talent and notes on the employees doc
+function talentRec(e) { const d = e && talentDocs[e.id]; return e && (e.talent || e.notes) ? mergeTalent(d, e) : d || { talent: {}, notes: [] }; }
+function syncTalentWatch() {
+  if (!window.FS || !FS.db || !window.FSync) return;
+  const sc = readScope(), role = (REAL_SESSION || SESSION || {}).role, key = sc === undefined ? "none" : role + ":" + (sc ? sc.join(",") : "all");
+  if (key === talentKey) return;
+  talentKey = key; talentStops.forEach(f => f()); talentStops = []; talentCols = {}; talentDocs = {};
+  if (sc === undefined) return;
+  const spec = sc ? { field: "storeNum", values: sc } : null;
+  TALENT_ORDER.forEach(col => {
+    const may = !sc || TALENT_COLS[col].includes(role);
+    if (sc) FSync.keepOnly(col, may ? spec : { field: "none", values: [] });   // drop what someone else left on this computer
+    if (may) talentStops.push(FSync.watch(col, docs => { talentCols[col] = docs; gotTalent(); }, e => console.warn(col, e), spec));
+  });
+}
+function gotTalent() {
+  const out = {};
+  TALENT_ORDER.forEach(col => Object.entries(talentCols[col] || {}).forEach(([id, d]) => { const was = out[id]; out[id] = Object.assign(mergeTalent(was, d), { in: (was ? was.in : []).concat(col) }); }));
+  talentDocs = out; render(); queueTalentMove();
+}
+let leaderIds = null;   // employees id -> FindMi District Manager / Director node; rebuilt when the roster or tree changes
+function leaderNode(id) { if (!leaderIds) { leaderIds = {}; if (tree) allPeopleNodes().concat(tree.vp).forEach(n => { const r = personRecord(n); leaderIds[r.id] = n; }); } return leaderIds[id]; }
+// if FindMi, the bench and the saved record disagree on someone's position, the highest one decides who may see their notes
+function talentRank(e) { return Math.min(rankOf(e.pos), rankOf((employees[e.id] || {}).pos), rankOf((leaderNode(e.id) || {}).pos)); }
+// which collection a person's talent record belongs in, and the store whose managers may read it
+function talentHome(e) {
+  const rank = talentRank(e);
+  const col = rank <= 1 ? "talent_admin" : rank === 2 ? "talent_director" : rank === 3 ? "talent_coach" : "talent_manager";
+  let store = storeNumOf(e) || digits(e.storeNum) || "";
+  if (rank <= 2) { const n = leaderNode(e.id); store = ((n && n.kind === "dm" && n.stores[0]) || {}).num || ""; }   // a District Manager goes by one of their stores
+  return { col, store };
+}
+function allPeopleNodes() { if (!tree) return []; const dos = tree.vp.children || []; return dos.concat(...dos.map(d => d.children || []), tree.vp.looseDMs || [], (tree.unassigned || {}).children || []); }
+// Adds the writes that put one person's whole record in its right place to batch b; returns the collections it was removed from
+function putTalent(b, id, home, rec, now) {
+  b.set(FS.doc(FS.db, home.col, id), { storeNum: home.store, talent: rec.talent || {}, notes: rec.notes || [], updatedAt: now });
+  const old = ((talentDocs[id] || {}).in || []).filter(c => c !== home.col);
+  old.forEach(c => b.delete(FS.doc(FS.db, c, id)));
+  return old;
+}
+/* An admin's browser keeps records in the right place: it moves what is still on employees docs, and follows people who
+   change store or position. Waits for the roster, the punches and the bench, which together decide someone's position. */
+let talentMoveT = null, talentMoving = false;
+function queueTalentMove() { clearTimeout(talentMoveT); talentMoveT = setTimeout(() => moveTalent().catch(e => console.warn("talent", e)), 1500); }
+window.addEventListener("leadmi-data", queueTalentMove);
+async function moveTalent() {
+  const ready = isAdmin() && !REAL_SESSION && !talentMoving && tree && window.LM && !LM.loadError && Object.keys(LM.people || {}).length && window.LMBench && LMBench.loaded() && TALENT_ORDER.every(c => talentCols[c]);
+  if (!ready) return;
+  const people = {}; Object.values(employees).forEach(e => people[e.id] = e);
+  allPeopleNodes().concat(tree.vp).forEach(n => { const e = personRecord(n); if (e && e.id) people[e.id] = Object.assign({}, e, { pos: n.pos || e.pos }); });
+  Object.values(storeIndex).forEach(n => storeEmployees(n).forEach(e => { if (!e._ghost) people[e.id] = e; }));
+  const now = Date.now(), jobs = [];
+  Object.values(people).forEach(e => {
+    const old = employees[e.id] && (employees[e.id].talent || employees[e.id].notes), d = talentDocs[e.id]; if (!old && !d) return;
+    const rec = talentRec(e), home = talentHome(e), empty = !(rec.notes || []).length && !Object.keys(rec.talent || {}).length;
+    const at = d && d.in.length === 1 && d.in[0] === home.col && String((talentCols[home.col][e.id] || {}).storeNum || "") === home.store;
+    if (old || !at) jobs.push({ id: e.id, home, rec, old, skip: empty && !d, moved: d && !at });
+  });
+  if (!jobs.length) return;
+  talentMoving = true;
+  try {
+    const gone = {}, moved = new Set();
+    for (let i = 0; i < jobs.length; i += 100) {
+      const b = FS.writeBatch(FS.db);
+      jobs.slice(i, i + 100).forEach(j => {
+        if (!j.skip) putTalent(b, j.id, j.home, j.rec, now).forEach(c => (gone[c] = gone[c] || []).push(j.id));
+        if (j.moved) moved.add(j.home.col);
+        if (j.old) b.set(FS.doc(FS.db, "employees", j.id), { talent: FS.deleteField(), notes: FS.deleteField(), updatedAt: now }, { merge: true });
+      });
+      await b.commit();
+    }
+    for (const c in gone) await FSync.markDeleted(c, gone[c]);
+    for (const c of moved) await FSync.markMoved(c);
+    console.info("LeadMi: put " + jobs.length + " talent records in their place");
+  } finally { talentMoving = false; }
+}
+// after a person's record is deleted, or replaced by record `to`
+async function dropTalent(id, to) {
+  const d = talentDocs[id]; if (!d) return;
+  const b = FS.writeBatch(FS.db);
+  if (to) { const c = d.in[0]; b.set(FS.doc(FS.db, c, to), Object.assign({ storeNum: (talentCols[c][id] || {}).storeNum || "", updatedAt: Date.now() }, mergeTalent(talentDocs[to], d))); }
+  d.in.forEach(c => b.delete(FS.doc(FS.db, c, id)));
+  await b.commit(); for (const c of d.in) await FSync.markDeleted(c, [id]);
+}
 function hipoFlag(e) {
   const d = e && e.eid ? benchDocs()[e.eid] : null;
   if (d && window.LMBench && LMBench.isHipo) return !!LMBench.isHipo(d);
   if (d && (d.hipo === true || d.section === "hipo")) return true;
   if (d && d.hipo === false) return false;
-  return !!(e && e.talent && e.talent.level === "high");
+  return !!e && (talentRec(e).talent || {}).level === "high";
 }
-function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (e.talent || {}).level || ""; return l === "high" ? "" : l; }
-function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = e.talent || {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
+function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (talentRec(e).talent || {}).level || ""; return l === "high" ? "" : l; }
+function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = talentRec(e).talent || {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
 function talentCount(n) {
   const list = nodeEmployees(n).filter(e => canSeeTalent(e) && talentLevel(e) === "high");
   return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(e => esc(e.name)).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
@@ -2054,7 +2151,7 @@ function hrKv(e) {
 function talentSection(e) {
   if (!canSeeTalent(e)) return "";
   if (e._ghost) return `<div class="sect">Talent &amp; notes</div><div class="empty" style="padding:6px;">Add this person to the roster to track potential and notes.</div>`;
-  const t = e.talent || {}, notes = (e.notes || []).slice().sort((a, b) => b.at - a.at);
+  const rec = talentRec(e), t = rec.talent || {}, notes = (rec.notes || []).slice().sort((a, b) => b.at - a.at);
   const opt = (obj, cur, blank) => `<option value="">${blank}</option>` + Object.entries(obj).map(([k, v]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
   let h = `<div class="sect">Talent &amp; notes</div><div class="talent">`;
   h += `<div class="row">${talentPill(e) || '<span class="pill na">Not assessed</span>'}${t.ready ? `<span>${esc(READY[t.ready])}</span>` : ""}${t.next ? `<span>· next role <b>${esc(posLabel(t.next))}</b></span>` : ""}${t.by ? `<span class="sub">· set by ${esc(t.by)}${t.at ? " " + new Date(t.at).toLocaleDateString() : ""}</span>` : ""}</div>`;
@@ -2072,13 +2169,18 @@ function talentTarget(id) {
   return e;
 }
 async function saveTalentDoc(e, data) {
-  const base = employees[e.id] ? {} : newEmpDoc(e);
-  await saveEmp(e.id, Object.assign(base, data));
+  if (!employees[e.id]) await saveEmp(e.id, newEmpDoc(e));
+  const home = talentHome(e), d = talentDocs[e.id];
+  if (d && (d.in.length > 1 || d.in[0] !== home.col)) {   // it was filed under another position: move all of it first
+    const b = FS.writeBatch(FS.db), gone = putTalent(b, e.id, home, d, Date.now()); await b.commit();
+    for (const c of gone) await FSync.markDeleted(c, [e.id]);
+  }
+  await FS.setDoc(FS.doc(FS.db, home.col, e.id), Object.assign({ storeNum: home.store, updatedAt: Date.now() }, data), { merge: true });
 }
 window.setTalent = async function (id, field, val) {
   if (!unlocked) { toast("Your role can't edit"); return; }
   const e = talentTarget(id); if (!e) return;
-  const t = Object.assign({}, e.talent || {}, { [field]: val, by: sessionName(), at: Date.now() });
+  const t = Object.assign({}, talentRec(e).talent || {}, { [field]: val, by: sessionName(), at: Date.now() });
   if (field === "level" && !val) { t.ready = ""; t.next = ""; }
   if (field === "level" && e.eid && window.LMBench) {   // high potential lives on the Bench plan; keep it in step
     const d = benchDocs()[e.eid] || {}, hp = val === "high";
@@ -2100,11 +2202,11 @@ window.addNote = async function (id) {
 };
 window.deleteNote = async function (id, at) {
   if (!unlocked) { toast("Your role can't edit"); return; }
-  const e = employees[id]; if (!e) return;
+  const e = talentTarget(id); if (!e) return;
   if (!confirm("Delete this note?")) return;
-  const gone = (e.notes || []).filter(n => n.at === at);
+  const gone = (talentRec(e).notes || []).filter(n => n.at === at);
   if (!gone.length) return;
-  try { await saveEmp(id, { notes: FS.arrayRemove(...gone) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
+  try { await saveTalentDoc(e, { notes: FS.arrayRemove(...gone) }); toast("Note deleted"); } catch (x) { alert("Couldn't delete: " + x.message); }
 };
 
 /* ============================================================
@@ -2717,13 +2819,14 @@ window.applySync = async function () {
     picked.forEach(a => {
       if (a.type === "move" || a.type === "promote" || a.type === "demote") { b.set(FS.doc(FS.db, "employees", a.id), Object.assign({}, a.data, { updatedAt: now, syncedAt: now, syncedBy: who }), { merge: true }); log.push((a.type === "move" ? "Moved " : a.type === "promote" ? "Promoted " : "Changed ") + a.name + ": " + (a.from === undefined ? "" : (a.type === "move" ? a.from : posLabel(a.from)) + " → ") + (a.type === "move" ? a.to : posLabel(a.to))); }
       else if (a.type === "missing") { const id = "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); b.set(FS.doc(FS.db, "employees", id), { name: a.name, pos: a.pos, train: false, storeNum: a.store.num, storeDesc: a.store.fullName, phone: fmtPhone(a.phone), status: "A", source: "findmi", createdAt: now, updatedAt: now, syncedBy: who, certs: {} }); log.push("Added " + a.name + " (" + a.pos + " at " + a.store.name + ")"); }
-      else if (a.type === "migrate") { const old = employees[a.id]; const d = Object.assign({}, old, a.data, { updatedAt: now, syncedAt: now, migratedFrom: a.id }); delete d.id; b.set(FS.doc(FS.db, "employees", a.toId), d); b.delete(FS.doc(FS.db, "employees", a.id)); log.push("Migrated " + a.name + " → " + posLabel(a.to)); }
+      else if (a.type === "migrate") { const old = employees[a.id]; const d = Object.assign({}, old, a.data, { updatedAt: now, syncedAt: now, migratedFrom: a.id }); delete d.id; delete d.talent; delete d.notes; b.set(FS.doc(FS.db, "employees", a.toId), d); b.delete(FS.doc(FS.db, "employees", a.id)); log.push("Migrated " + a.name + " → " + posLabel(a.to)); }
     });
     const snap = Object.assign({}, syncPlan.cur, { syncedBy: who, applied: log, hierarchyChanges: syncPlan.hier.map(x => x.text) });
     b.set(FS.doc(FS.db, "config", "findmi_snapshot"), snap);
     await b.commit();
     const migrated = picked.filter(a => a.type === "migrate").map(a => a.id);
     if (migrated.length) await FSync.markDeleted("employees", migrated);
+    for (const a of picked) if (a.type === "migrate") await dropTalent(a.id, a.toId);
     if (picked.some(a => a.type === "move")) await FSync.markMoved("employees");
     fmSnapshot = snap;
     toast(picked.length ? picked.length + " roster update" + (picked.length === 1 ? "" : "s") + " applied" : "Snapshot saved");
@@ -2780,11 +2883,12 @@ window.LeadMiReadScope = readScope;
 let empStop = null, empKey = null;
 function gotEmployees(docs) {
   const next = {}; Object.entries(docs).forEach(([id, d]) => next[id] = Object.assign({ id }, d));
-  employees = next; autoAlias = {}; render(); renderSelf(); if (searchQ) renderSearch();
+  employees = next; autoAlias = {}; leaderIds = null; render(); renderSelf(); if (searchQ) renderSearch();
 }
 function syncEmployeeWatch() {
   if (!window.FS || !FS.db || !window.FSync) return;
   const sc = readScope();
+  syncTalentWatch();
   // directors and District Managers also read records with no store (their own certificates); a store login doesn't
   const spec = sc ? { field: "storeNum", values: CODE_MODE && !(CLAIMS && CLAIMS.lmStores || []).includes("") ? sc : sc.concat([""]) } : null;
   const key = sc === undefined ? (selfId ? "self:" + selfId : "none") : sc === null ? "all" : "stores:" + spec.values.join(",");
@@ -2814,15 +2918,15 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261221d"></script>
-<script src="labor.js?v=20261222a"></script>
+<script src="labor.js?v=20261222b"></script>
 <script src="uploads.js?v=20261221b"></script>
-<script src="staffing.js?v=20261222a" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261222b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221g"></script>
 <script src="home.js?v=20261221r"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "69";
+window.LEADMI_VERSION = "70";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
