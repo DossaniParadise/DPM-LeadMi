@@ -81,7 +81,7 @@
   // look like it has one to spare (or a seat open) when it doesn't, so nothing is worked out until then.
   const goalSettled = s => { const a = s.T.src.shift, b = s.T.src.team;
     if (a === "loading" || b === "loading" || s.T.counting) return false;
-    return a === "set" && b === "set" || typeof root.LMPeopleGoalReady !== "function" || LMPeopleGoalReady(s.num); };
+    return true; };   // staffing.js marks a goal "loading" until its store's sales have loaded (LMPeopleGoal)
   function liveRows() {
     if (!root.LMBench || !LMBench.loaded() || !root.LeadMiStaffing || !LeadMiStaffing.promoOf) return null;
     const M = LeadMiStaffing.benchModel(LM), bench = {}; M.stores.forEach(s => bench[s.num] = s);
@@ -223,7 +223,7 @@
     const rank = r => r.k === "grow" ? 0 : 1;
     return H.rows.filter(r => S.has(r.from)).sort((a, b) => rank(a) - rank(b) || (a.d2 - a.d1) - (b.d2 - b.d1) || a.n.localeCompare(b.n));
   }
-  root.LMHome = { MIN, MILES, GROW, growLines, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
+  root.LMHome = { MIN, MILES, GROW, FAR, growLines, badgeText, who, refresh, personRow, personBadge, personTip, seatPill, seatRows, listFrom, sfull, toName, fromName, WORD, ready: () => H.src !== "" && !H.loading, rows: () => (refresh(), H.rows) };
 
   /* ---------- Settings → Home ZIPs (admins): addresses to check and people with no home ZIP ---------- */
   const job = e => `<span class="sub">${esc(posLabel(e.pos))}</span>`;

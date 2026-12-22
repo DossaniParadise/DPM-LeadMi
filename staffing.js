@@ -829,7 +829,10 @@
       if (!lmS && !fmS && !pool.length) return;
       const take = name => { const i = pool.findIndex(p => samePerson(p.name, name)); return i >= 0 ? pool.splice(i, 1)[0] : null; };
       const gm = [], agm = [], shift = [], hipo = [], tm = [];
+      const fmSeen = [];
       (fmS ? fmS.managers : []).forEach(m => {
+        if (fmSeen.some(n => samePerson(n, m.name))) return;   // FindMi lists the same manager twice (e.g. as GM and AGM): one tile
+        fmSeen.push(m.name);
         const t = String(m.title || "").toUpperCase(), hit = take(m.name);
         const rec = hit ? Object.assign({}, hit, { fmName: m.name }) : { eid: ghostId(num, m.name), name: titleName(m.name), role: "Mgmt Salary", ghost: true };
         rec.title = /AGM|ASSIST/.test(t) ? "AGM" : "GM"; if (/train/i.test(m.title || "")) rec.train = true;
@@ -855,7 +858,9 @@
       all.forEach(p => { p.doc = BENCH.docs[p.eid] || {}; });
       // Managers count as high potential only when someone flags them; team members also by the older section / code rule.
       const hord = p => typeof p.doc.hipoOrder === "number" ? p.doc.hipoOrder : Infinity;
-      all.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc))).forEach(p => hipo.push(p));
+      // once per person, even if they show up twice (two punch IDs, or FindMi and the punches spell them differently)
+      all.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc)))
+        .forEach(p => { if (!hipo.some(q => q.eid === p.eid || samePerson(q.name, p.name))) hipo.push(p); });
       hipo.sort((a, b) => hord(a) - hord(b) || 0);
       // A store login doesn't see whether its GM is flagged (that's for their DM and up).
       if (viewer() === "gm" && !(typeof isAdmin === "function" && isAdmin())) { for (let i = hipo.length - 1; i >= 0; i--) if (gm.includes(hipo[i])) hipo.splice(i, 1); }
@@ -1153,6 +1158,8 @@
       if (!(v > 0)) return `\nNo open ${seat} seat here, and ${s.name} can't spare a ${w} right now (has ${Math.round((goal + v) * 10) / 10}, needs ${goal}).`;
       const hr = global.LMHR && LMHR.loaded() ? LMHR.find(p.eid, p.name, s.num) : undefined;
       if (hr !== undefined && !(hr && hr.z && typeof zipLL === "function" && zipLL(hr.z))) return `\nNo open ${seat} seat here. We don't have a usable home ZIP for them, so we can't look nearby.`;
+      const far = hr && typeof milesLL === "function" && typeof storeLL === "function" && storeIndex[s.num] && storeLL(storeIndex[s.num]) ? milesLL(zipLL(hr.z), storeLL(storeIndex[s.num])) : 0;
+      if (far >= LMHome.FAR && !(global.LMAddr && LMAddr.ok(p.eid, hr.z, s.num))) return `\nNo open ${seat} seat here. Their home ZIP is ${Math.round(far)} miles away, so we wait for someone to confirm the address (Settings → Home ZIPs).`;
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
     const tile = (p, sec) => {
