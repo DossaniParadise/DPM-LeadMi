@@ -655,15 +655,13 @@
   }
   window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
   const idealFmt = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
-  // Words, not just color: "5% over", "4% under", "on Ideal".
+  // Words, not just color: "5% over", "4% under", "on Ideal". The color is LMTone's (org.js), as on the Sales tab.
   function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
     const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
-    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}${p > 3 ? "\nCut hours where sales are slow." : p < -3 ? "\nUnder Ideal can mean short shifts. Check that each shift was covered." : ""}`;
+    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
     const a = ` class="stf-tp" tabindex="0" data-tip="${esc(t)}"`;
-    if (p > 3) return `<b style="color:var(--bad,#b91c1c)"${a}>▲ ${p}% over</b>`;
-    if (p < -3) return `<b${a}>▼ ${-p}% under</b>`;
-    return `<b style="color:var(--ok,#15803d)"${a}>✓ on Ideal</b>`;
+    return `<b style="color:var(${LMTone.ideal(w.pct) === "bad" ? "--bad,#b91c1c" : "--ok,#15803d"})"${a}>${p > 3 ? `▲ ${p}% over` : p < -3 ? `▼ ${-p}% under` : "✓ on Ideal"}</b>`;
   }
   function idealSum(list) {
     const ws = list.map(s => IDEAL.data[s.num]).filter(Boolean);
