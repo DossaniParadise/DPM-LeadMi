@@ -397,6 +397,7 @@
   .stf .stf-heat .c.gap{outline:2px solid var(--red,#e8091b);outline-offset:-2px}
   .stf .stf-heat .hd{color:var(--muted,#64748b);text-align:center;align-self:end}
   .stf .stf-heat .rl{color:var(--ink-2,#334155);font-weight:700;align-self:center}
+  .stf .stf-drawer input.from-hr{color:var(--muted,#64748b);background:var(--surface-2,#f7f8fb)}
   .stf .stf-covtile{margin:0 14px 12px;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm)}
   .stf .stf-covtile>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px}
   .stf .stf-covtile>summary::-webkit-details-marker{display:none}
@@ -951,6 +952,7 @@
     function secOf(p) { return ["gm", "agm", "shift", "tm"].find(k => s[k].includes(p)); }
     const drawer = p => {
       const d = p.doc, sec = secOf(p), box = { gm: "GM", agm: "AGM", shift: "Shift", tm: "Team" };
+      const hrD = !d.hired && hrRec(p);   // the HR report date shows in the box until someone types over it (it's only saved when edited)
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
         <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
@@ -958,8 +960,8 @@
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>
           ${p.moved ? `<div class="stf-note" style="margin-top:6px">Moved here from ${esc(SLOT_NAME[p.moved])}. <button type="button" class="btn xs" data-unslot="${esc(p.eid)}">Put back</button></div>` : ""}` : ""}
         <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
-          <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || "")}">` : hireCell(p, M.trackFrom)}</div></div>
-        ${edit && !d.hired && p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : ""}
+          <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || (hrD && hrD.n) || "")}"${!d.hired && hrD && hrD.n ? ' class="from-hr"' : ""}>` : hireCell(p, M.trackFrom)}</div></div>
+        ${edit && !d.hired ? (hrD && hrD.n ? `<div class="stf-note"><span tabindex="0" data-tip="${esc(LMHR.tip(hrD))}">From HR report</span>. Type over it to correct it here; clear it to go back to the HR date.</div>` : p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : "") : ""}
         <span class="lbl">Mentor</span>${val("mentor", `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor">`)}
         <span class="lbl">Comments</span>${val("comments", `<textarea rows="3" data-bf="comments" data-eid="${esc(p.eid)}" placeholder="Comments">${esc(d.comments || "")}</textarea>`)}
         ${d.at ? `<div class="stf-note" style="margin-top:8px">Last edit: ${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}
