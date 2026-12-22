@@ -26,8 +26,8 @@
  * The service account bypasses the database rules, so the rules should deny
  * login_codes to browsers.
  *
- * Who may sign in is decided here from the FindMi alignment master, in the same
- * order LeadMi checks roles: viewer, support, admin, FindMi support staff,
+ * Who may sign in is decided here from the FindMi alignment master, plus the
+ * Admins list in LeadMi Settings (Firestore config/admins), in this order: that list, viewer, support, admin, FindMi support staff,
  * director, district manager, store. Unknown emails get no code.
  *
  * No dependencies: the Google OAuth and Firebase custom-token JWTs are signed
@@ -61,6 +61,10 @@ const ACCESS_TTL_S = 24 * 3600;
 
 // Kept in step with LeadMi's index.html (ADMIN_EMAILS, SUPPORT_STAFF, VIEWER_STAFF).
 const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com"];
+// Always an admin: can't be switched off in Settings, so nobody can lock everyone out. firestore.rules names it too.
+const OWNER_EMAIL = "itsupport@dossaniparadise.com";
+// Admins until someone unticks them in Settings, as long as FindMi still lists them.
+const ADDED_ADMINS = ["claudia@dossaniparadise.com"];
 const SUPPORT_STAFF = ["karim@dossaniparadise.com"];
 const VIEWER_STAFF = ["armaan@dossaniparadise.com"];
 
@@ -76,15 +80,23 @@ function isRestaurant(r) {
   if (d) return d === "bk" || d === "subway";
   return /burger\s*king|\bbk\b|subway/i.test(r.storeName || "");
 }
-/** The LeadMi role for an email, or null if FindMi doesn't know it. */
-function roleFor(master, email) {
-  const e = lc(email), M = master || {};
+/** The LeadMi role for an email, or null if it may not sign in. ticks = config/admins "on": { email: true | false }.
+    A tick makes someone an admin only while FindMi still lists them, so removing a leaver from FindMi is enough. */
+function roleFor(master, email, ticks) {
+  const e = lc(email), t = Object.prototype.hasOwnProperty.call(ticks || {}, e) ? ticks[e] : undefined;
+  if (e === OWNER_EMAIL) return "admin";
+  if (t === false) return findMiRole(master, e, true);
+  const role = findMiRole(master, e, false);
+  return role && (t === true || ADDED_ADMINS.includes(e)) ? "admin" : role;
+}
+function findMiRole(master, e, notAdmin) {
+  const M = master || {};
   if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return null;
   const me = o => lc(o.email) === e;
   const tier = t => vals(M.admins).filter(a => lc(a.tier) === t);
   if (vals(M.viewers).concat(tier("viewer")).some(me) || VIEWER_STAFF.includes(e)) return "viewer";
   if (vals(M.supportStaff || M.support).concat(tier("support")).some(me) || SUPPORT_STAFF.includes(e)) return "support";
-  if (ADMIN_EMAILS.includes(e) || vals(M.admins).some(me)) return "admin";
+  if (!notAdmin && (ADMIN_EMAILS.includes(e) || vals(M.admins).some(me))) return "admin";
   if (vals(M.vps).some(me)) return "support";   // FindMi's Support Staff list (admins listed there stay admins)
   if (vals(M.directors).some(me)) return "director";
   if (vals(M.areaCoaches).some(me)) return "coach";
@@ -227,6 +239,8 @@ async function readDoc(sa, path) {
   if (!r.ok) throw new Error("Couldn't read the database (" + r.status + ")");
   return fieldsOf(await r.json());
 }
+/** Who is ticked on or off in Settings → Admins. A failed read throws: guessing could hand admin back to someone switched off. */
+async function adminTicks(sa) { return (await readDoc(sa, "config/admins") || {}).on || {}; }
 /** A custom token with the stores FindMi and the Settings aliases give this person right now. */
 async function grant(sa, master, email, role) {
   const scoped = storesFor(master, email, role, {});
@@ -313,12 +327,12 @@ module.exports = async (req, res) => {
       if (!mail) return res.status(401).json({ error: "signin", message: "Sign in again." });
       const m = await (await fetch(cfg.masterUrl, { cache: "no-store" })).json();
       if (!m || !m.restaurants) throw new Error("Couldn't reach FindMi.");   // an outage must not look like "removed from FindMi"
-      const role = roleFor(m, mail);
+      const role = roleFor(m, mail, await adminTicks(sa));
       if (!role) return res.status(401).json({ error: "unknown", message: "Your email isn't in FindMi any more. Ask IT Support for access." });
       return res.status(200).json(await grant(sa, m, mail, role));
     }
     const master = await (await fetch(cfg.masterUrl, { cache: "no-store" })).json();
-    const role = roleFor(master, email);
+    const role = roleFor(master, email, await adminTicks(sa));
     if (!role) return res.status(404).json({ error: "unknown", message: "We couldn't find that email in FindMi. Check it's the email on file." });
     const id = sha256("leadmi-login:" + email);
     const now = Date.now();

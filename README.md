@@ -21,13 +21,15 @@ One-time setup:
 
 | Who | Sees | Can change |
 |---|---|---|
-| Overwatch admins (itsupport@, rahim@, or an `admins` entry in FindMi) | every store | everything: roster import, FindMi sync, settings, labor imports |
+| Admins (itsupport@, rahim@, claudia@, an `admins` entry in FindMi, or anyone ticked in Settings → **People & access** → Admins) | every store | everything: roster import, FindMi sync, settings, labor imports |
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
 | General Manager (store email) | their store | nothing, unless ticked as an editor |
 
 Talent and notes are only shown for people below your own level.
+
+**Admins list:** ticks are saved at once in `config/admins` as `{ on: { email: true | false } }`. The sign-in server gives the role, `firestore.rules` refuses an unticked admin right away even if their token still says admin, and their open page reloads into their FindMi role. A tick only counts while FindMi still lists the person. itsupport@ can't be unticked, and nobody can untick themselves.
 
 **No passwords are in this repository.** On first run the sign-in card shows *First-time setup*: an Overwatch admin enters each role password and the store-password prefix/suffix. Only a SHA-256 of each role password is saved (Firestore `config/auth`), and the browser remembers only that hash. Change them later in Settings → Sign-in passwords.
 

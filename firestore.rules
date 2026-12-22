@@ -11,8 +11,12 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function claims()    { return request.auth.token; }
     function signedIn()  { return request.auth != null && claims().lmRole is string && claims().lmExp * 1000 > request.time.toMillis(); }
-    function admin()     { return signedIn() && claims().lmRole == 'admin'; }
-    function everyStore(){ return signedIn() && claims().lmRole in ['admin', 'support', 'viewer']; }
+    // Unticking someone in Settings → Admins (config/admins) ends their admin access here at once, even if their token still says admin.
+    // itsupport@ can't be switched off (OWNER_EMAIL in api/leadmi-login.js).
+    function adminDoc()  { return /databases/$(database)/documents/config/admins; }
+    function switchedOff(){ return claims().lmEmail != 'itsupport@dossaniparadise.com' && exists(adminDoc()) && get(adminDoc()).data.on.get(claims().lmEmail, true) == false; }
+    function admin()     { return signedIn() && claims().lmRole == 'admin' && !switchedOff(); }
+    function everyStore(){ return (signedIn() && claims().lmRole in ['support', 'viewer']) || admin(); }
     function myStore(n)  { return signedIn() && n in claims().lmStores; }
     // ticked by an admin in Settings → People & access
     function editor()    { return admin() || (signedIn() && get(/databases/$(database)/documents/config/app).data.editors[claims().lmEmail] == true); }
@@ -61,7 +65,9 @@ service cloud.firestore {
     match /config/auth            { allow read, write: if admin(); }
     match /config/findmi_snapshot { allow read, write: if admin(); }
     match /config/sync            { allow read: if signedIn(); allow create, update: if editor(); }
-    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin(); }
+    // Who is an admin: { on: { email: true | false } }. Nobody can switch themselves off, and it can't be deleted.
+    match /config/admins          { allow read: if signedIn(); allow create, update: if admin() && request.resource.data.on is map && request.resource.data.on.get(claims().lmEmail, true) == true; }
+    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin() && doc != 'admins'; }
 
     // Labor, one store per document. Only admins import. Nothing here may hold what a person earns: a store's GM, DM and
     // DO can read all of it. v is LeadMi's COPY_V; older versions wrote copies with pay in them, so those are refused.

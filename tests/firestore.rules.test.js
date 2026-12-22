@@ -178,3 +178,22 @@ test("talent and notes can't go back on the roster record, only come off it", as
   }
   await assertSucceeds(updateDoc(doc(admin(), "employees", "old"), { notes: deleteField(), talent: deleteField() }));
 });
+
+test("Settings → Admins: unticking ends access at once; nobody can lock everyone out", async () => {
+  const ref = db => doc(db, "config", "admins"), off = e => ({ on: { [e]: false } }), owner = as("admin", null, { lmEmail: "itsupport@dossaniparadise.com" });
+  const roster = db => getDoc(doc(db, "labor_hr", "roster"));
+  await assertSucceeds(roster(admin()));                                     // no list yet
+  for (const db of [gm(), dm(), support()]) await assertFails(setDoc(ref(db), { on: { "coach@x.com": true } }, { merge: true }));
+  await assertFails(setDoc(ref(admin()), off("admin@x.com"), { merge: true }));   // not yourself
+  await assertSucceeds(setDoc(ref(owner), { on: { "someone@x.com": true } }, { merge: true }));
+  await assertSucceeds(roster(admin()));                                     // not in the list: unchanged
+  await assertSucceeds(setDoc(ref(owner), off("admin@x.com"), { merge: true }));
+  await assertFails(roster(admin()));                                        // token still says admin
+  await assertFails(getDocs(collection(admin(), "employees")));
+  await assertFails(setDoc(ref(admin()), { on: { "admin@x.com": true } }, { merge: true }));   // can't tick themselves back on
+  await assertSucceeds(getDoc(ref(admin())));                                // but their page can see it happened
+  await assertSucceeds(getDocs(collection(support(), "employees")));
+  await assertFails(deleteDoc(ref(owner)));
+  await env.withSecurityRulesDisabled(c => setDoc(ref(c.firestore()), off("itsupport@dossaniparadise.com")));
+  await assertSucceeds(roster(owner));
+});
