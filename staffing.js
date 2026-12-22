@@ -1131,7 +1131,7 @@
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to move." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
@@ -1189,6 +1189,7 @@
         ${bucket("shift", "Shift Managers", s.shift, s.shift.length, "shift")}
         ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
+      ${global.LMFloat ? LMFloat.alsoHere(s, num => M.stores.some(x => x.num === num)) : ""}
       ${targetPanel}
       ${covTile(s)}
       ${pick ? drawer(pick) : ""}
@@ -1406,6 +1407,7 @@
     // Two lists of names (the stores at this level): who to consider promoting, who could work closer to home
     const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !s.agm.length ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
       .sort((a, b) => a.s.name.localeCompare(b.s.name) || tenureMo(b.p) - tenureMo(a.p));
+    const fl = global.LMFloat ? LMFloat.summary(scoped.map(s => s.num)) : null;   // people who work at more than one store (floaters.js)
     const nearL = nearOf(scoped);
     if (state.blist === "near" && !homeOn()) state.blist = "";
     const lcard = (k, cls, l, v, sub, t) => `<button type="button" class="stat stf-fcard ${v ? cls : ""} ${state.blist === k ? "on" : ""}" data-blist="${k}" aria-pressed="${state.blist === k}" aria-expanded="${state.blist === k}" data-tip="${esc(t + (state.blist === k ? "\nClick again to hide them." : ""))}"><div class="l">${l}${state.blist === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
@@ -1422,9 +1424,11 @@
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
         ${homeOn() ? lcard("near", "lmhome", "📍 Could work closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, and their own store has more than it needs.\nClick for the names.`) : ""}
+        ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach person is counted only at their own store.\nClick for the names.`) : ""}
       </div>`}
       ${!solo && state.blist === "clock" ? LMClock.listHtml(scoped) : ""}
       ${!solo && (state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}
+      ${!solo && state.blist === "float" && fl ? LMFloat.listHtml(scoped.map(s => s.num), num => M.stores.some(x => x.num === num)) : ""}
       ${state.bf ? `<div class="stf-filt" role="status"><b>Showing only stores with ${esc(BF[state.bf].txt)}</b><button type="button" class="btn xs" data-bfil="">✕ Show all stores</button></div>` : ""}
       <div class="stf-bar">
         ${solo || P ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>

@@ -507,6 +507,10 @@
   // Only the signed-in person's stores are downloaded (index.html readScope): admins get every store,
   // a GM their store, a DM or DO theirs. Nothing is read before sign-in.
   let loadScope = null, loadedKey = null;
+  // For floaters.js: who also works at another store. It works them out from every store's punches when this person has them (scope null),
+  // and an all-stores admin's browser saves each store's own floaters on that store's newest labor_days document ("fl").
+  LM.dayScope = () => loadScope;
+  LM.dayDocs = () => dayDocs;
   function scopeNow() {
     const sc = window.LeadMiReadScope ? window.LeadMiReadScope() : undefined;
     return sc === undefined ? undefined : sc === null ? null : { field: "store", values: sc };
