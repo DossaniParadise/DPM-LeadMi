@@ -700,7 +700,7 @@
   <div class="modal">
     <div class="mh"><h3>View as…</h3><button class="x" onclick="closeModal('vaModal')">×</button></div>
     <div class="mb">
-      <p style="font-size:.78rem;color:var(--muted);margin:0 0 8px;">See LeadMi exactly as a director, District Manager or store sees it. Editing is off while you're viewing as someone.</p>
+      <p style="font-size:.78rem;color:var(--muted);margin:0 0 8px;">See LeadMi exactly as an office person, Director, District Manager or store sees it. Editing is off while you're viewing as someone.</p>
       <input type="search" id="vaSearch" placeholder="Search store #, store name or person…" oninput="filterViewAs(this.value)" style="width:100%;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font:inherit;">
       <div class="va-list" id="vaList"></div>
     </div>
@@ -1679,6 +1679,10 @@ function viewAsSession(kind, id) {
   const M = findmi || {}, rests = Object.values(M.restaurants || {}).filter(isRestaurant);
   const numOf = r => digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
   const em = o => (o && o.email || "").toLowerCase();
+  if (kind === "office") {   // support and viewers: every store, view only
+    const p = officePeople().find(x => x.email === id); if (!p) return null;
+    return { email: p.email, role: p.role, name: p.name, scope: "all", _sim: true };
+  }
   if (kind === "director") {
     const d = (M.directors || {})[id]; if (!d) return null;
     const dms = new Set(Object.keys(M.areaCoaches || {}).filter(c => M.areaCoaches[c].assignedDirectorId === id));
@@ -1694,8 +1698,13 @@ function viewAsSession(kind, id) {
   }
   return null;
 }
+function officePeople() {   // support and viewers, with the name FindMi has for them
+  const vps = Object.values((findmi || {}).vps || {});
+  return loginDirectory().filter(p => p.role === "support" || p.role === "viewer").map(p => { const v = vps.find(o => o && String(o.email || "").trim().toLowerCase() === p.email); return { email: p.email, role: p.role, name: (v && v.name) || p.name, title: (v && v.jobTitle) || "" }; });
+}
 function viewAsRoster() {
   const M = findmi || {}, list = [];
+  officePeople().forEach(p => list.push({ kind: "office", id: p.email, main: ROLE_NAME[p.role] + " · " + p.name, sub: [p.title, "every store"].filter(Boolean).join(" · "), k: "0" + p.name }));
   Object.entries(M.directors || {}).forEach(([id, d]) => list.push({ kind: "director", id, main: "Director · " + d.name, sub: "", k: "1" + d.name }));
   Object.entries(M.areaCoaches || {}).forEach(([id, c]) => list.push({ kind: "coach", id, main: "District Manager · " + c.name, sub: "", k: "2" + c.name }));
   Object.entries(M.restaurants || {}).filter(([, r]) => isRestaurant(r)).forEach(([id, r]) => {
@@ -1736,7 +1745,7 @@ window.returnToMyAccount = function () {
 function renderSimBanner() {
   let b = $("simBanner");
   if (!b) { b = document.createElement("div"); b.id = "simBanner"; document.querySelector("header").after(b); }
-  b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : ""} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
+  b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : "every store"} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2867,7 +2876,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "78";
+window.LEADMI_VERSION = "79";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
