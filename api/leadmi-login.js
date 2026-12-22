@@ -64,6 +64,10 @@ const ACCESS_TTL_S = 24 * 3600;
 const ADMIN_EMAILS = ["itsupport@dossaniparadise.com", "rahim@dossaniparadise.com", "claudia@dossaniparadise.com"];
 // Codes go only to company addresses: FindMi can be edited by people outside IT, so an address there isn't enough.
 const COMPANY_EMAIL = /^[a-z0-9._%+'-]+@dossaniparadise\.com$/;
+// The stores each admin works with: "all", "bk" or "cstore". Settings → Admins saves changes to config/admins "scope".
+// Someone ticked with no scope saved gets the Burger Kings, so a gap in the list never opens every store.
+const ADMIN_SCOPES = { "claudia@dossaniparadise.com": "bk", "rahim@dossaniparadise.com": "cstore" };
+const SCOPE_NAMES = ["all", "bk", "cstore"];
 // Always an admin: can't be switched off in Settings, so nobody can lock everyone out. firestore.rules names it too.
 const OWNER_EMAIL = "itsupport@dossaniparadise.com";
 const SUPPORT_STAFF = ["karim@dossaniparadise.com"];
@@ -91,6 +95,11 @@ function roleFor(master, email, ticks) {
   const role = findMiRole(master, e);
   return role && t === true ? "admin" : role;
 }
+/** Which stores an admin works with. scopes = config/admins "scope": { email: "all" | "bk" | "cstore" }. */
+function adminScope(email, scopes) {
+  const e = lc(email), s = Object.prototype.hasOwnProperty.call(scopes || {}, e) ? scopes[e] : ADMIN_SCOPES[e];
+  return e === OWNER_EMAIL ? "all" : SCOPE_NAMES.includes(s) ? s : "bk";
+}
 function findMiRole(master, e) {
   const M = master || {}, me = o => lc(o.email) === e;
   const tier = t => vals(M.admins).filter(a => lc(a.tier) === t);
@@ -110,6 +119,21 @@ function coachIds(r) {
   else if (r.assignedAreaCoachId) ids = [r.assignedAreaCoachId];
   return ids.filter(Boolean);
 }
+const divisionOf = r => String(r.division || "").trim() || (/burger\s*king|\bbk\b/i.test(r.storeName || "") ? "bk" : "");
+/** Store numbers an admin limited to one kind of store may read, or null for every store. C-stores and car washes
+    are both numbered from 1, so a number that also belongs to another kind of store is left out. */
+function scopeStores(master, scope, aliases) {
+  if (scope === "all") return null;
+  const all = vals((master || {}).restaurants), other = new Set(all.filter(r => divisionOf(r) !== scope).map(storeNo));
+  const out = withAliases(all.filter(r => divisionOf(r) === scope).map(storeNo).filter(n => !other.has(n)), aliases);
+  return scope === "bk" ? out.concat("") : out;   // "" = the District Managers' and Directors' own records
+}
+function withAliases(list, aliases) {
+  const nums = new Set(list.filter(Boolean));
+  Object.entries(aliases || {}).forEach(([k, v]) => { if (nums.has(digits(v))) { nums.add(String(k)); nums.add(digits(k)); } });
+  nums.delete("");
+  return [...nums].sort();
+}
 /** Store numbers a director, District Manager or store login may read, or null for roles that read every store.
     aliases (Settings → Stores): payroll numbers that stand for a FindMi store. */
 function storesFor(master, email, role, aliases) {
@@ -124,10 +148,7 @@ function storesFor(master, email, role, aliases) {
     const id = idOf(M.areaCoaches);
     mine = rests.filter(r => coachIds(r).includes(id));
   } else mine = rests.filter(r => lc(r.email) === e).slice(0, 1);
-  const nums = new Set(mine.map(storeNo).filter(Boolean));
-  Object.entries(aliases || {}).forEach(([k, v]) => { if (nums.has(digits(v))) { nums.add(String(k)); nums.add(digits(k)); } });
-  nums.delete("");
-  const out = [...nums].sort();
+  const out = withAliases(mine.map(storeNo), aliases);
   return role === "manager" ? out : out.concat("");
 }
 function nameFor(master, email) {
@@ -183,10 +204,11 @@ async function accessToken(sa) {
   cachedToken = { token: j.access_token, exp: now + (j.expires_in || 3600) };
   return cachedToken.token;
 }
-function customToken(sa, email, role, stores) {
+function customToken(sa, email, role, stores, scope) {
   const now = Math.floor(Date.now() / 1000);
   const claims = { lmEmail: email, lmRole: role, lmExp: now + ACCESS_TTL_S };
   if (stores) claims.lmStores = stores;
+  if (scope) claims.lmScope = scope;
   if (JSON.stringify(claims).length > 1000) throw new Error("This login covers too many stores for one sign-in token.");   // Firebase's limit
   return signJwt(sa, {
     iss: sa.client_email, sub: sa.client_email,
@@ -238,13 +260,14 @@ async function readDoc(sa, path) {
   if (!r.ok) throw new Error("Couldn't read the database (" + r.status + ")");
   return fieldsOf(await r.json());
 }
-/** Who is ticked on or off in Settings → Admins. A failed read throws: guessing could hand admin back to someone switched off. */
-async function adminTicks(sa) { return (await readDoc(sa, "config/admins") || {}).on || {}; }
+/** Settings → Admins: { on: who is ticked on or off, scope: which stores each works with }. A failed read throws: guessing could hand admin back to someone switched off. */
+async function adminList(sa) { const d = await readDoc(sa, "config/admins") || {}; return { on: d.on || {}, scope: d.scope || {} }; }
 /** A custom token with the stores FindMi and the Settings aliases give this person right now. */
-async function grant(sa, master, email, role) {
-  const scoped = storesFor(master, email, role, {});
-  const stores = scoped && storesFor(master, email, role, (await readDoc(sa, "config/app") || {}).storeAliases);
-  return { token: customToken(sa, email, role, stores), role, email };
+async function grant(sa, master, email, role, list) {
+  const scope = role === "admin" ? adminScope(email, list.scope) : "";
+  const find = aliases => scope ? scopeStores(master, scope, aliases) : storesFor(master, email, role, aliases);
+  const stores = find({}) && find((await readDoc(sa, "config/app") || {}).storeAliases);
+  return { token: customToken(sa, email, role, stores, scope), role, email };
 }
 
 /* ---------- login_codes/{id} in Firestore (REST) ---------- */
@@ -326,13 +349,13 @@ module.exports = async (req, res) => {
       if (!mail) return res.status(401).json({ error: "signin", message: "Sign in again." });
       const m = await (await fetch(cfg.masterUrl, { cache: "no-store" })).json();
       if (!m || !m.restaurants) throw new Error("Couldn't reach FindMi.");   // an outage must not look like "removed from FindMi"
-      const role = roleFor(m, mail, await adminTicks(sa));
+      const list = await adminList(sa), role = roleFor(m, mail, list.on);
       if (!role) return res.status(401).json({ error: "unknown", message: "Your email isn't in FindMi any more. Ask IT Support for access." });
-      return res.status(200).json(await grant(sa, m, mail, role));
+      return res.status(200).json(await grant(sa, m, mail, role, list));
     }
     if (!COMPANY_EMAIL.test(email)) return res.status(404).json({ error: "unknown", message: "Use your @dossaniparadise.com email." });
     const master = await (await fetch(cfg.masterUrl, { cache: "no-store" })).json();
-    const role = roleFor(master, email, await adminTicks(sa));
+    const list = await adminList(sa), role = roleFor(master, email, list.on);
     if (!role) return res.status(404).json({ error: "unknown", message: "We couldn't find that email in FindMi. Check it's the email on file." });
     const id = sha256("leadmi-login:" + email);
     const now = Date.now();
@@ -361,7 +384,7 @@ module.exports = async (req, res) => {
         return res.status(400).json({ error: "wrong", message: left > 0 ? `That code isn't right. ${left} ${left === 1 ? "try" : "tries"} left.` : "That code isn't right. Send a new code." });
       }
       await writeCode(sa, id, Object.assign({}, d, { hash: "", exp: 0, tries: 0 }));   // one use
-      return res.status(200).json(await grant(sa, master, email, role));
+      return res.status(200).json(await grant(sa, master, email, role, list));
     }
 
     return res.status(400).json({ error: "action must be status, send, verify or refresh" });
@@ -371,4 +394,4 @@ module.exports = async (req, res) => {
   }
 };
 
-module.exports._t = { roleFor, storesFor, readIdToken, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };
+module.exports._t = { roleFor, adminScope, scopeStores, storesFor, readIdToken, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };

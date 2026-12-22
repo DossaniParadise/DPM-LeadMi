@@ -4,7 +4,8 @@ rules_version = '2';
 //
 // Everyone signs in with an emailed code. api/leadmi-login.js checks FindMi and signs a token that says who they are:
 //   lmRole    admin | support | viewer | director | coach (District Manager) | manager (store login)
-//   lmStores  the store numbers a director, District Manager or store login may read ("" = records with no store)
+//   lmScope   admins only: all | bk | cstore, the stores they are admin for (Settings → Admins)
+//   lmStores  the store numbers a director, District Manager, store login or bk/cstore admin may read ("" = records with no store)
 //   lmExp     when that access lapses; LeadMi renews it while the person is still in FindMi
 // The browser can't change any of these. People not signed in can't read or write anything.
 service cloud.firestore {
@@ -12,12 +13,18 @@ service cloud.firestore {
     function claims()    { return request.auth.token; }
     function signedIn()  { return request.auth != null && claims().lmRole is string && claims().lmExp * 1000 > request.time.toMillis(); }
     // Unticking someone in Settings → Admins (config/admins) ends their admin access here at once, even if their token still says admin.
-    // itsupport@ can't be switched off (OWNER_EMAIL in api/leadmi-login.js).
+    // Changing which stores they are admin for ends the old access the same way, until the page gets a new token.
+    // itsupport@ can't be switched off or limited (OWNER_EMAIL in api/leadmi-login.js).
     function adminDoc()  { return /databases/$(database)/documents/config/admins; }
-    function switchedOff(){ return claims().lmEmail != 'itsupport@dossaniparadise.com' && exists(adminDoc()) && get(adminDoc()).data.on.get(claims().lmEmail, true) == false; }
+    function owner()     { return claims().lmEmail == 'itsupport@dossaniparadise.com'; }
+    function adminList() { return get(adminDoc()).data; }
+    function switchedOff(){ return !owner() && exists(adminDoc()) && (adminList().get('on', {}).get(claims().lmEmail, true) == false
+                                   || adminList().get('scope', {}).get(claims().lmEmail, claims().lmScope) != claims().lmScope); }
     function admin()     { return signedIn() && claims().lmRole == 'admin' && !switchedOff(); }
-    function everyStore(){ return (signedIn() && claims().lmRole in ['support', 'viewer']) || admin(); }
-    function myStore(n)  { return signedIn() && n in claims().lmStores; }
+    function allAdmin()  { return admin() && (owner() || claims().lmScope == 'all'); }     // admin for every store
+    function adminOf(n)  { return allAdmin() || (admin() && n in claims().lmStores); }     // admin for store n
+    function everyStore(){ return (signedIn() && claims().lmRole in ['support', 'viewer']) || allAdmin(); }
+    function myStore(n)  { return signedIn() && n in claims().lmStores && (claims().lmRole != 'admin' || !switchedOff()); }
     // ticked by an admin in Settings → People & access
     function editor()    { return admin() || (signedIn() && get(/databases/$(database)/documents/config/app).data.editors[claims().lmEmail] == true); }
 
@@ -25,15 +32,15 @@ service cloud.firestore {
     // person's own store login would read them. (Clearing them is how an admin's browser moves the old ones.)
     function noTalent()  { return !('talent' in request.resource.data) && !('notes' in request.resource.data); }
     function sameTalent(){ return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['talent', 'notes']); }
-    // Phones and emails likewise moved to employee_contacts, for admins only.
+    // Phones and emails likewise moved to employee_contacts, for all-stores admins only.
     function noContact() { return !request.resource.data.keys().hasAny(['phone', 'email', 'persEmail']); }
     function sameContact() { return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone', 'email', 'persEmail']); }
     // Paycom codes: no longer used, so none can be added, and no record can be named after one (ee_A8G3)
     function noCode() { return !('eeCode' in request.resource.data) || (resource != null && 'eeCode' in resource.data && request.resource.data.eeCode == resource.data.eeCode); }
     function contactsOff() { return exists(/databases/$(database)/documents/config/privacy) && get(/databases/$(database)/documents/config/privacy).data.contactsOff == true; }
     match /employee_contacts/{id} {
-      allow read, delete:   if admin();
-      allow create, update: if admin() && !contactsOff();   // deleted for good in Settings
+      allow read, delete:   if allAdmin();
+      allow create, update: if allAdmin() && !contactsOff();   // deleted for good in Settings
     }
     match /employees/{id} {
       allow read:   if (everyStore() || myStore(resource.data.storeNum));
@@ -43,7 +50,7 @@ service cloud.firestore {
     }
     // Talent and notes, one collection per level, each named for the lowest role that may read it.
     // Nobody but an admin or the office reads notes about their own level or above.
-    function talent(roles, n) { return everyStore() || (signedIn() && claims().lmRole in roles && n != '' && n in claims().lmStores); }
+    function talent(roles, n) { return everyStore() || adminOf(n) || (signedIn() && claims().lmRole in roles && n != '' && n in claims().lmStores); }
     match /talent_manager/{id} {   // about team members, shift leads and AGMs
       allow read:           if talent(['manager', 'coach', 'director'], resource.data.storeNum);
       allow create, update: if talent(['manager', 'coach', 'director'], request.resource.data.storeNum) && editor() && (resource == null || talent(['manager', 'coach', 'director'], resource.data.storeNum));
@@ -60,8 +67,9 @@ service cloud.firestore {
       allow delete:         if talent(['director'], resource.data.storeNum) && editor();
     }
     match /talent_admin/{id} {     // about Directors and the VP
-      allow read:  if everyStore();
-      allow write: if everyStore() && editor();
+      allow read:           if talent([], resource.data.storeNum);
+      allow create, update: if talent([], request.resource.data.storeNum) && editor() && (resource == null || talent([], resource.data.storeNum));
+      allow delete:         if talent([], resource.data.storeNum) && editor();
     }
     // Bench plan
     // GMs, DMs and Directors who aren't editors may set or clear the high potential flag at their own stores, and nothing else.
@@ -82,43 +90,45 @@ service cloud.firestore {
     }
 
     // Settings. app: certificates, store aliases, editors. sync: "reload this list" stamps, also set by editors.
-    match /config/auth            { allow read, write: if admin(); }
-    match /config/findmi_snapshot { allow read, write: if admin(); }
+    match /config/auth            { allow read, write: if allAdmin(); }
+    match /config/findmi_snapshot { allow read, write: if allAdmin(); }
     match /config/sync            { allow read: if signedIn(); allow create, update: if editor(); }
-    // Who is an admin: { on: { email: true | false } }. Nobody can switch themselves off, and it can't be deleted.
-    match /config/admins          { allow read: if signedIn(); allow create, update: if admin() && request.resource.data.on is map && request.resource.data.on.get(claims().lmEmail, true) == true; }
-    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if admin() && !(doc in ['admins', 'labor_guide', 'tuners', 'crew_avg']); }
+    // Who is an admin, and for which stores: { on: { email: true | false }, scope: { email: "all" | "bk" | "cstore" } }.
+    // Only an all-stores admin changes it. Nobody can switch themselves off, and it can't be deleted.
+    match /config/admins          { allow read: if signedIn(); allow create, update: if allAdmin() && request.resource.data.on is map && request.resource.data.on.get(claims().lmEmail, true) == true; }
+    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if allAdmin() && !(doc in ['admins', 'labor_guide', 'tuners', 'crew_avg']); }
     // Sales-per-man-hour tuning. labor_guide holds the company default at the top and each store's own tune under
     // stores.{store number}; the latest save for a store wins. An all-stores admin may write all of it. An admin limited
     // to some stores (their token carries lmStores), or a Director ticked in config/tuners, may change only their own
     // stores' entries and nothing at the top. Only an all-stores admin changes who is ticked.
-    function allTune()   { return admin() && !('lmStores' in claims()); }   // the same as allAdmin() once admin scopes ship
     function tuner()     { return signedIn() && claims().lmRole == 'director' && exists(/databases/$(database)/documents/config/tuners) && get(/databases/$(database)/documents/config/tuners).data.on.get(claims().lmEmail, false) == true; }
     function ownTunes()  { return (admin() || tuner()) && 'lmStores' in claims() && resource != null
                                   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stores'])
                                   && request.resource.data.stores.diff(resource.data.get('stores', {})).affectedKeys().hasOnly(claims().lmStores); }
-    match /config/labor_guide     { allow read: if signedIn(); allow create, delete: if allTune(); allow update: if allTune() || ownTunes(); }
-    match /config/crew_avg        { allow read: if signedIn(); allow write: if allTune() && request.resource.data.co is map; }   // company crew-experience averages, no names
-    match /config/tuners          { allow read: if signedIn(); allow write: if allTune() && request.resource.data.on is map; }
+    match /config/labor_guide     { allow read: if signedIn(); allow create, delete: if allAdmin(); allow update: if allAdmin() || ownTunes(); }
+    match /config/crew_avg        { allow read: if signedIn(); allow write: if allAdmin() && request.resource.data.co is map; }   // company crew-experience averages, no names
+    match /config/tuners          { allow read: if signedIn(); allow write: if allAdmin() && request.resource.data.on is map; }
 
-    // Labor, one store per document. Only admins import. Nothing here may hold what a person earns: a store's GM, DM and
+    // Labor, one store per document. Only an all-stores admin imports: the files cover every store. Nothing here may hold what a person earns: a store's GM, DM and
     // DO can read all of it. v is LeadMi's COPY_V; older versions wrote copies with pay in them, so those are refused.
-    match /labor_days/{id}       { allow read: if everyStore() || myStore(resource.data.store); allow write: if admin(); }
-    match /labor_people/{id}     { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && !('rate' in request.resource.data); }
-    match /labor_pay_store/{id}  { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
-    match /labor_hr_store/{id}   { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
-    match /labor_roster_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if allTune() && request.resource.data.v == 2; }   // store averages only, from an all-stores admin's browser
-    match /labor_cost_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if admin(); allow create, update: if admin() && request.resource.data.v == 2; }
-    // Labor, every store in one document, with pay: admins only
-    match /labor_payroll/{id}    { allow read, write: if admin(); }      // hourly rates
-    match /labor_hr/{id}         { allow read, write: if admin(); }      // start dates, salaries, home ZIPs, old rates
-    match /labor_imports/{id}   { allow read: if signedIn(); allow write: if admin(); }   // dates and counts only
+    match /labor_days/{id}       { allow read: if everyStore() || myStore(resource.data.store); allow write: if allAdmin(); }
+    match /labor_people/{id}     { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if adminOf(request.resource.data.store) && (resource == null || adminOf(resource.data.store)) && !('rate' in request.resource.data); }
+    match /labor_pay_store/{id}  { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
+    match /labor_hr_store/{id}   { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
+    match /labor_cost_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
+    match /labor_roster_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }   // store averages only, from an all-stores admin's browser
+    // One store's pay rates, salaries and home ZIPs, for the admin of that store. Copied out of the documents below.
+    match /labor_admin_store/{id} { allow read: if adminOf(resource.data.store); allow write: if allAdmin(); }
+    // Labor, every store in one document, with pay: all-stores admins only
+    match /labor_payroll/{id}    { allow read, write: if allAdmin(); }      // hourly rates
+    match /labor_hr/{id}         { allow read, write: if allAdmin(); }      // start dates, salaries, home ZIPs, old rates
+    match /labor_imports/{id}   { allow read: if signedIn(); allow write: if allAdmin(); }   // dates and counts only
 
     // Sales and BK Labor Variance: the id starts with the store number
-    match /sales_hourly/{id}    { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
-    match /sales_daily/{id}     { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
-    match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if admin(); }
-    match /sales_imports/{id}   { allow read, write: if admin(); }
+    match /sales_hourly/{id}    { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
+    match /sales_daily/{id}     { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
+    match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
+    match /sales_imports/{id}   { allow read, write: if allAdmin(); }
 
     // Sign-in codes: only the server touches these. Never open to browsers.
     match /login_codes/{id}     { allow read, write: if false; }

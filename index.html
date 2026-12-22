@@ -212,6 +212,7 @@
   .ed-group { position: sticky; top: 0; background: var(--tint, #f3f2fb); font-size: .66rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 10px; }
   .ed-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: .8rem; cursor: pointer; }
   .ed-row input { width: 16px; height: 16px; flex: none; } .ed-row .edw { flex: 1; min-width: 0; } .ed-row .edw span { display: block; font-size: .7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .ed-row select { flex: none; width: auto; font-size: .74rem; padding: 4px 6px; }
   .ed-row .tagx { font-size: .68rem; font-weight: 700; color: var(--muted); } .ed-row input:checked ~ .tagx { color: var(--ok, #047857); }
   .fg { margin-bottom: 10px; } .fg label { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
   .fg input, .fg select { width: 100%; }
@@ -225,7 +226,9 @@
   .gate input, .gate select { width: 100%; font-size: 1rem; margin: 10px 0 0; }
   .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; color: #fff; font-size: .76rem; font-weight: 700; }
   .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-  .admin-only { display: none !important; } body.is-admin .admin-only { display: inline-flex !important; }
+  .admin-only, .all-admin-only { display: none !important; } body.is-admin .admin-only, body.is-all-admin .all-admin-only { display: inline-flex !important; }
+  .no-stores { display: none; } body.nothing-yet .no-stores { display: block; }
+  body.nothing-yet #peopleView, body.nothing-yet #laborView, body.nothing-yet #staffingView, body.nothing-yet #homeView, body.nothing-yet #tabs, body.nothing-yet #viewAsBtn, body.nothing-yet .search-wrap { display: none !important; }
   /* View as (admins): banner + framed app while viewing as someone else */
   .va-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
   .va-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--bg, #f6f7fb); border: 1px solid var(--line, #e2e8f0); border-radius: 9px; text-align: left; cursor: pointer; font: inherit; }
@@ -330,9 +333,9 @@
     header.menu-open .hdr-actions { display: flex; }
     .hdr-actions .conn { order: 9; justify-content: center; padding-top: 6px; }
     .hdr-actions .who { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15); margin-bottom: 4px; font-size: .9rem; }
-    .hdr-actions .hbtn, body.is-admin .hdr-actions .admin-only { display: flex !important; justify-content: flex-start; width: 100%; padding: 11px 14px; font-size: .9rem; border-radius: 10px; text-align: left; }
+    .hdr-actions .hbtn, body.is-admin .hdr-actions .admin-only, body.is-all-admin .hdr-actions .all-admin-only { display: flex !important; justify-content: flex-start; width: 100%; padding: 11px 14px; font-size: .9rem; border-radius: 10px; text-align: left; }
     .hdr-actions .hbtn[onclick^="signOut"]::after { content: "Sign out"; margin-left: 8px; }
-    body:not(.is-admin) .hdr-actions .admin-only { display: none !important; }
+    body:not(.is-admin) .hdr-actions .admin-only, body:not(.is-all-admin) .hdr-actions .all-admin-only { display: none !important; }
     body:not(.tab-people) .search-wrap { display: none; }
     .search-wrap input { padding-top: 10px; padding-bottom: 10px; }
     #simBanner { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; font-size: .76rem; }
@@ -377,12 +380,12 @@
 
     /* ---- Labor tab ---- */
     body .lab .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: end; }
-    body .lab .filters .fg:has(#labAll) label, body .lab .filters .fg:has(.admin-only) label { display: none; }
+    body .lab .filters .fg:has(#labAll) label, body .lab .filters .fg:has(.all-admin-only) label { display: none; }
     body .lab .filters .fg:has(#labAll) .btn { min-height: 42px; }
     body .lab .filters .fg input, body .lab .filters .fg select, body .lab .filters .fg .btn { width: 100% !important; }
     body .lab .filters .fg:has(#labPeriod), body .lab .filters .fg:has(#labQ), body .lab .src-note { grid-column: 1 / -1; }
-    body .lab .filters .fg:has(.admin-only) { display: none; }
-    body.is-admin .lab .filters .fg:has(.admin-only) { display: flex; }
+    body .lab .filters .fg:has(.all-admin-only) { display: none; }
+    body.is-all-admin .lab .filters .fg:has(.all-admin-only) { display: flex; }
     body .lab .filters input[type=date] { min-height: 40px; }
     body .lab .card { padding: 10px 10px; border-radius: 10px; }
     body .lab .card h2 .r { margin-left: 0; flex-basis: 100%; }
@@ -566,14 +569,15 @@
   <div class="hdr-actions" id="hdrActions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
     <span class="who" id="whoChip"></span>
-    <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
+    <button class="hbtn all-admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
-    <button class="hbtn admin-only" onclick="openSettings()">⚙ Settings</button>
+    <button class="hbtn all-admin-only" onclick="openSettings()">⚙ Settings</button>
     <button class="hbtn" onclick="signOut()" title="Sign out">⏻</button>
   </div>
 </header>
 
 <main>
+  <section class="no-stores" id="noStores"><div class="card empty empty-card" style="padding:40px 20px;"><h3>No c-store data yet</h3><p>You're the admin for the c-stores. LeadMi only has Burger King schedules, people and sales so far, so there's nothing to show here yet.</p></div></section>
   <section id="peopleView">
   <div class="strip" id="strip"></div>
   <div class="toolbar">
@@ -601,7 +605,7 @@
       <div class="fg"><label>&nbsp;</label><button class="btn xs" id="labAll">Latest</button></div>
       <div class="fg"><label for="labDm">District Manager</label><select id="labDm"><option value="">All District Managers</option></select></div>
       <div class="fg"><label for="labQ">Store</label><input type="search" id="labQ" placeholder="Store # or name" style="width:150px;"></div>
-      <div class="fg"><label>&nbsp;</label><button class="btn xs primary admin-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
+      <div class="fg"><label>&nbsp;</label><button class="btn xs primary all-admin-only" onclick="openLaborImport()">⬆ Import labor CSVs</button></div>
       <div class="src-note" id="labNote"></div>
     </div>
     <div id="labBody"></div>
@@ -712,7 +716,7 @@
     <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
     <div class="set-tabs seg" id="setTabs">
       <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
-      <button data-pane="uploads" onclick="setPane('uploads')" class="admin-only">Uploads</button>
+      <button data-pane="uploads" onclick="setPane('uploads')" class="all-admin-only">Uploads</button>
       <button data-pane="certs" onclick="setPane('certs')">Certificates</button>
       <button data-pane="stores" onclick="setPane('stores')">Stores</button>
       <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
@@ -746,9 +750,9 @@
       <div class="set-pane" data-pane="access">
       <input type="hidden" id="sView"><input type="hidden" id="sEdit">
       <div class="sect" style="margin-top:0;">Admins</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Admins see every store, pay rates, home ZIPs, phones and emails, and can import files and change settings. Untick someone to end their admin access; they go back to their FindMi role. Ticks here save <b>right away</b>.</p>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Admins see pay rates and home ZIPs and can edit, for the stores you pick here. Only admins for <b>all stores</b> can upload files, sync FindMi or open Settings. Untick someone to end their admin access; they go back to their FindMi role. Changes here save <b>right away</b>.</p>
       <div id="admList" class="ed-list"></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><select id="admPick" aria-label="Person to make an admin" style="flex:1;min-width:0;"></select><button class="btn xs" id="admAdd" onclick="addAdmin()">+ Make admin</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><select id="admPick" aria-label="Person to make an admin" style="flex:1 1 210px;min-width:0;"></select><select id="admScope" aria-label="Stores they are admin for"></select><button class="btn xs" id="admAdd" onclick="addAdmin()">+ Make admin</button></div>
       <div class="err" id="admErr"></div>
       <div class="sect">Who can edit</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Everyone is view only unless you tick them here. Admins can always edit. Editors can change certificates, talent notes and bench plans for the stores they can see. Changes apply when you click <b>Save settings</b>.</p>
@@ -1367,8 +1371,8 @@ function newEmpDoc(e) { return { name: e.name, pos: e.pos || "", storeNum: e.sto
    (ee_A8G3); the same button gives those records a new id and drops the code. */
 const CONTACT = ["phone", "email", "persEmail"];
 let rawEmployees = {}, contactDocs = null, contactsOff = null, contactStops = [], contactKey = null, contactMoving = false, contactMoveT = null;   // null = not loaded
-const contactAdmin = () => ((REAL_SESSION || SESSION) || {}).role === "admin";
-const canSaveContact = () => isAdmin() && contactsOff === false;
+const contactAdmin = () => { const s = REAL_SESSION || SESSION; return !!s && s.role === "admin" && s.scope === "all"; };   // the records don't say which store, so only an all-stores admin
+const canSaveContact = () => isAllAdmin() && contactsOff === false;
 const pickContact = o => { const c = {}; CONTACT.forEach(k => { if (o && o[k]) c[k] = o[k]; }); return c; };
 const noContact = o => { const d = Object.assign({}, o); CONTACT.forEach(k => delete d[k]); return d; };
 function joinContacts(docs) {
@@ -1393,7 +1397,7 @@ let contactsBy = {};
 // An admin's browser takes contact details still on employees docs off them, keeping them in employee_contacts unless they were deleted
 function queueContactMove() { clearTimeout(contactMoveT); contactMoveT = setTimeout(() => moveContacts().catch(e => console.warn("contacts", e)), 1000); }
 async function moveContacts() {
-  if (!isAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs || contactsOff === null) return;
+  if (!isAllAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs || contactsOff === null) return;
   const list = Object.entries(rawEmployees).filter(([, d]) => CONTACT.some(k => k in d)); if (!list.length) return;
   contactMoving = true;
   try {
@@ -1447,8 +1451,8 @@ async function scrubCodes() {
 function contactIds() { return Object.entries(contactDocs || {}).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id); }
 function renderContactPane() {
   const box = $("contactPane"); if (!box) return;
-  $("contactSect").style.display = isAdmin() ? "" : "none";
-  if (!isAdmin()) { box.innerHTML = ""; return; }
+  $("contactSect").style.display = isAllAdmin() ? "" : "none";
+  if (!isAllAdmin()) { box.innerHTML = ""; return; }
   if (!contactDocs || contactsOff === null) { box.innerHTML = `<p class="sub">Loading…</p>`; return; }
   const { n, codes } = personalCounts();
   const p = t => `<p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">${t}</p>`, ppl = k => `${k.toLocaleString()} ${k === 1 ? "person" : "people"}`;
@@ -1461,7 +1465,7 @@ function personalCounts() {
   return { n, codes: Object.entries(rawEmployees).filter(hasCode).length };
 }
 window.deleteAllContacts = async function () {
-  if (!isAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs) return;
+  if (!isAllAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs) return;
   const { n, codes } = personalCounts();
   const ans = prompt(`Delete the phone numbers and emails of ${n.toLocaleString()} ${n === 1 ? "person" : "people"}, and the Paycom codes of ${codes.toLocaleString()}?\n\nThis can't be undone, and LeadMi won't save them again. Names, stores, certificates and notes stay.\n\nType DELETE to confirm.`);
   if (ans !== "DELETE") return;
@@ -1601,6 +1605,12 @@ const COMPANY_EMAIL = /^[a-z0-9._%+'-]+@dossaniparadise\.com$/;   // the server 
    config/admins "on": { email: true | false }; someone not in it keeps their usual role. FindMi's own admins list doesn't count. */
 const OWNER_EMAIL = "itsupport@dossaniparadise.com";        // always an admin, so nobody can lock everyone out
 let ADMIN_TICKS = {};
+/* Which stores each admin works with: config/admins "scope", also kept in step with the server. The database rules hold
+   a limited admin to those stores; the page only has to not ask for more. */
+const ADMIN_SCOPES = { "claudia@dossaniparadise.com": "bk", "rahim@dossaniparadise.com": "cstore" };
+const SCOPE_NAME = { all: "All stores", bk: "Burger Kings", cstore: "C-stores" };
+let ADMIN_SCOPE_SAVED = {};
+function scopeOf(email) { const own = Object.prototype.hasOwnProperty, s = own.call(ADMIN_SCOPE_SAVED, email) ? ADMIN_SCOPE_SAVED[email] : ADMIN_SCOPES[email]; return email === OWNER_EMAIL ? "all" : own.call(SCOPE_NAME, String(s)) ? s : "bk"; }
 const adminTick = e => e === OWNER_EMAIL ? true : Object.prototype.hasOwnProperty.call(ADMIN_TICKS, e) ? ADMIN_TICKS[e] : ADMIN_EMAILS.includes(e) ? true : undefined;
 const SUPPORT_STAFF = { "karim@dossaniparadise.com": "Karim" };
 const VIEWER_STAFF = { "armaan@dossaniparadise.com": "Armaan" };
@@ -1609,6 +1619,9 @@ const ROLE_RANK = { admin: -1, support: -1, viewer: -1, director: 1, coach: 2, m
 let SESSION = null;
 function seesAll() { return !SESSION || SESSION.scope === "all"; }
 function isAdmin() { return !!SESSION && SESSION.role === "admin"; }
+function adminScope() { return isAdmin() ? SESSION.adminScope || "all" : null; }          // "all" | "bk" | "cstore"
+function isAllAdmin() { return adminScope() === "all"; }                                  // uploads, Settings and anything that covers every store
+function adminStores() { return isAdmin() && !isAllAdmin() ? SESSION.stores : null; }     // null = every store, else a Set of store numbers
 function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return talentRank(e) > ROLE_RANK[SESSION.role]; }
 window.SESSION_SCOPED = () => !seesAll();
 function storePassword(r) {
@@ -1630,7 +1643,10 @@ function resolveSession(email, cred) {
   const tier = t => Object.values(M.admins || {}).find(a => a && me(a) && String(a.tier || "").toLowerCase() === t);
   // With emailed codes the server has already decided who is an admin and signed it into the token.
   const signed = cred.code && CLAIMS && String(CLAIMS.lmEmail || "").toLowerCase() === lc ? CLAIMS.lmRole === "admin" : undefined;
-  if (signed) { const p = loginDirectory().find(x => x.email === lc); return { email: lc, role: "admin", name: fullName(lc) || (p && p.name) || "Administrator", scope: "all" }; }
+  if (signed) {
+    const p = loginDirectory().find(x => x.email === lc), s = { email: lc, role: "admin", name: fullName(lc) || (p && p.name) || "Administrator", scope: "all", adminScope: CLAIMS.lmScope || scopeOf(lc) };
+    return s.adminScope === "all" ? s : Object.assign(s, { scope: "stores", stores: new Set((CLAIMS.lmStores || []).filter(Boolean)) });   // the server worked out the stores
+  }
   const vw = Object.values(M.viewers || {}).find(me) || tier("viewer") || (VIEWER_STAFF[lc] && { name: VIEWER_STAFF[lc] });
   if (vw) return okRole("viewer") ? { email: lc, role: "viewer", name: fullName(lc) || vw.name || "Viewer", scope: "all" } : { error: "That password doesn't match the viewer role." };
   const sup = Object.values(M.supportStaff || M.support || {}).find(me) || tier("support") || (SUPPORT_STAFF[lc] && { name: SUPPORT_STAFF[lc] });
@@ -1677,7 +1693,8 @@ function pruneTree() {
 let REAL_SESSION = null;
 function viewAsSession(kind, id) {
   const M = findmi || {}, rests = Object.values(M.restaurants || {}).filter(isRestaurant);
-  const numOf = r => digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || "");
+  const mine = REAL_SESSION || SESSION, only = mine && mine.stores;   // an admin for some stores sees only those, whoever they view as
+  const numOf = r => { const n = digits(r.storeNumber) || ((String(r.storeName || "").match(/\b(\d{3,6})\b/) || [])[1] || ""); return only && !only.has(n) ? "" : n; };
   const em = o => (o && o.email || "").toLowerCase();
   if (kind === "office") {   // support and viewers: every store, view only
     const p = officePeople().find(x => x.email === id); if (!p) return null;
@@ -1704,6 +1721,7 @@ function officePeople() {   // support and viewers
 }
 function viewAsRoster() {
   const M = findmi || {}, list = [];
+  const only = (REAL_SESSION || SESSION || {}).stores, may = (kind, id) => { if (!only) return true; const s = viewAsSession(kind, id); return !!s && s.scope === "stores" && [...s.stores].some(Boolean); };
   officePeople().forEach(p => list.push({ kind: "office", id: p.email, main: ROLE_NAME[p.role] + " · " + p.name, sub: [p.title, "every store"].filter(Boolean).join(" · "), k: "0" + p.name }));
   Object.entries(M.directors || {}).forEach(([id, d]) => list.push({ kind: "director", id, main: "Director · " + d.name, sub: "", k: "1" + d.name }));
   Object.entries(M.areaCoaches || {}).forEach(([id, c]) => list.push({ kind: "coach", id, main: "District Manager · " + c.name, sub: "", k: "2" + c.name }));
@@ -1714,7 +1732,7 @@ function viewAsRoster() {
     const sub = [full, gm && gm.name ? cleanName(gm.name) : "", dm ? "DM " + dm : ""].filter(Boolean).join(" · ");
     list.push({ kind: "manager", id, main: "Manager · #" + (n ? n.padStart(5, "0") : "?"), sub, k: "3" + (n || "").padStart(6, "0") });
   });
-  return list.sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
+  return list.filter(r => may(r.kind, r.id)).sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
 }
 window.openViewAs = function () {
   if (!isAdmin() && !REAL_SESSION) return;   // while viewing as someone, the admin can switch straight to someone else
@@ -1763,9 +1781,10 @@ function syncAdminTabs() {
 function applySession(sess) {
   SESSION = sess;
   if (CODE_MODE) startConfig();
-  document.body.classList.toggle("is-admin", isAdmin()); syncAdminTabs();
-  $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}</small>`;
+  document.body.classList.toggle("is-admin", isAdmin()); document.body.classList.toggle("is-all-admin", isAllAdmin()); syncAdminTabs();
+  $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}${adminStores() ? " · " + esc(SCOPE_NAME[adminScope()]) : ""}</small>`;
   buildTree();
+  document.body.classList.toggle("nothing-yet", adminScope() === "cstore" && !Object.keys(storeIndex).length);
   focusId = seesAll() ? null : (findNode(sess.refId) ? sess.refId : null);
   if (!focusId && !seesAll()) { const first = Object.values(storeIndex)[0]; if (first && SESSION.stores.size === 1) focusId = first.id; }
   setLock(!canEditSession(sess));
@@ -1778,7 +1797,7 @@ function applySession(sess) {
 }
 window.saveAuthSetup = async function (px) {
   const fromSettings = px === "sp"; px = px || "su";
-  if (fromSettings && !isAdmin()) return;
+  if (fromSettings && !isAllAdmin()) return;
   const g = id => ($(id.replace(/^su/, px)) ? $(id.replace(/^su/, px)).value || "" : "").trim();
   const err = m => $(px + "Err").textContent = m;
   const email = fromSettings ? SESSION.email : g("suEmail").toLowerCase();
@@ -1933,7 +1952,7 @@ function restoreCodeSession() {
   if (!fbUser || !findmi || SESSION) return false;
   fbUser.getIdTokenResult().then(async t => {
     CLAIMS = t.claims;
-    if (accessAge() > ACCESS_RENEW_S || !CLAIMS.lmRole) {
+    if (accessAge() > ACCESS_RENEW_S || !CLAIMS.lmRole || (CLAIMS.lmRole === "admin" && !CLAIMS.lmScope)) {   // lmScope: signed in before admins had stores
       try { await renewAccess(); }
       catch (e) {
         if (e.gone) { FA.signOut(FA.auth).catch(() => {}); $("gateErr").textContent = e.message; return; }
@@ -1986,9 +2005,9 @@ function syncTalentWatch() {
   if (key === talentKey) return;
   talentKey = key; talentStops.forEach(f => f()); talentStops = []; talentCols = {}; talentDocs = {};
   if (sc === undefined) return;
-  const spec = sc ? { field: "storeNum", values: sc } : null;
+  const admin = sc && role === "admin", spec = sc ? { field: "storeNum", values: admin && ((CLAIMS || {}).lmStores || []).includes("") ? sc.concat([""]) : sc } : null;
   TALENT_ORDER.forEach(col => {
-    const may = !sc || TALENT_COLS[col].includes(role);
+    const may = !sc || admin || TALENT_COLS[col].includes(role);
     if (sc) FSync.keepOnly(col, may ? spec : { field: "none", values: [] });   // drop what someone else left on this computer
     if (may) talentStops.push(FSync.watch(col, docs => { talentCols[col] = docs; gotTalent(); }, e => console.warn(col, e), spec));
   });
@@ -2024,7 +2043,7 @@ let talentMoveT = null, talentMoving = false;
 function queueTalentMove() { clearTimeout(talentMoveT); talentMoveT = setTimeout(() => moveTalent().catch(e => console.warn("talent", e)), 1500); }
 window.addEventListener("leadmi-data", queueTalentMove);
 async function moveTalent() {
-  const ready = isAdmin() && !REAL_SESSION && !talentMoving && tree && window.LM && !LM.loadError && Object.keys(LM.people || {}).length && window.LMBench && LMBench.loaded() && TALENT_ORDER.every(c => talentCols[c]);
+  const ready = isAllAdmin() && !REAL_SESSION && !talentMoving && tree && window.LM && !LM.loadError && Object.keys(LM.people || {}).length && window.LMBench && LMBench.loaded() && TALENT_ORDER.every(c => talentCols[c]);
   if (!ready) return;
   const people = {}; Object.values(employees).forEach(e => people[e.id] = e);
   allPeopleNodes().concat(tree.vp).forEach(n => { const e = personRecord(n); if (e && e.id) people[e.id] = Object.assign({}, e, { pos: n.pos || e.pos }); });
@@ -2404,6 +2423,7 @@ window.jumpToEmp = function (id) {
    SETTINGS
    ============================================================ */
 window.openSettings = function () {
+  if (!isAllAdmin()) return;
   if (!unlocked) { openPw(); return; }
   renderContactPane();
   $("certRows").innerHTML = "";
@@ -2620,45 +2640,50 @@ function adminRows() {
 function renderAdmins() {
   const me = String((REAL_SESSION || SESSION || {}).email || "").toLowerCase(), rows = adminRows(), listed = new Set(rows.map(r => r.email));
   $("admList").innerHTML = rows.map(r => {
-    const fixed = r.email === OWNER_EMAIL ? "Always admin" : r.email === me ? "You" : "";
-    const tag = fixed || (r.on ? "Admin" : r.role ? "Off, now " + ROLE_NAME[r.role] : "Off, can't sign in");
-    return `<label class="ed-row"><input type="checkbox" data-email="${esc(r.email)}" ${r.on ? "checked" : ""} ${fixed ? "disabled" : ""} onchange="toggleAdmin(this)"><span class="edw">${esc(r.name)}<span>${esc(r.email)}</span></span><span class="tagx">${esc(tag)}</span></label>`;
+    const fixed = r.email === OWNER_EMAIL ? "All stores · always admin" : r.email === me ? SCOPE_NAME[scopeOf(r.email)] + " · you" : "";
+    const pick = r.on && !fixed ? `<select data-email="${esc(r.email)}" aria-label="Stores ${esc(r.name)} is admin for" onchange="setAdminScope(this)">${scopeOptions(scopeOf(r.email))}</select>` : "";
+    const tag = fixed || (r.role ? "Off, now " + ROLE_NAME[r.role] : "Off, can't sign in");
+    return `<label class="ed-row"><input type="checkbox" data-email="${esc(r.email)}" ${r.on ? "checked" : ""} ${fixed ? "disabled" : ""} onchange="toggleAdmin(this)"><span class="edw">${esc(r.name)}<span>${esc(r.email)}</span></span>${pick || `<span class="tagx">${esc(tag)}</span>`}</label>`;
   }).join("");
+  if (!$("admScope").options.length) $("admScope").innerHTML = scopeOptions("bk");
   const people = loginDirectory().filter(p => p.role !== "admin" && p.role !== "manager" && !listed.has(p.email));   // not store logins: a whole store shares those
   $("admPick").innerHTML = `<option value="">Pick someone from FindMi</option>` + people.map(p => `<option value="${esc(p.email)}">${esc(p.name)} · ${esc(ROLE_NAME[p.role])}</option>`).join("");
 }
-async function saveAdmin(email, on) {
+const scopeOptions = on => Object.entries(SCOPE_NAME).map(([k, n]) => `<option value="${k}"${k === on ? " selected" : ""}>${esc(n)}</option>`).join("");
+async function saveAdmin(email, on, scope) {   // the stores are always written out, so the list says what each tick gives
   $("admErr").textContent = "";
   try {
-    await FS.setDoc(FS.doc(FS.db, "config", "admins"), { on: { [email]: on }, updatedAt: Date.now(), updatedBy: sessionName() }, { merge: true });
+    await FS.setDoc(FS.doc(FS.db, "config", "admins"), { on: { [email]: on }, scope: { [email]: scope }, updatedAt: Date.now(), updatedBy: sessionName() }, { merge: true });
     ADMIN_TICKS = Object.assign({}, ADMIN_TICKS, { [email]: on });
-    toast(on ? "Admin access is on" : "Admin access is off");
+    ADMIN_SCOPE_SAVED = Object.assign({}, ADMIN_SCOPE_SAVED, { [email]: scope });
+    toast(on ? "Admin for " + (scope === "all" ? "all stores" : "the " + SCOPE_NAME[scope]) : "Admin access is off");
   } catch (e) { $("admErr").textContent = "Couldn't save: " + e.message; }
   renderAdmins(); renderEditors(edDraft); if (!$("lgWho").value) renderLoginPicker();
 }
-window.toggleAdmin = function (cb) { cb.disabled = true; return saveAdmin(cb.dataset.email, cb.checked); };
+window.toggleAdmin = function (cb) { cb.disabled = true; return saveAdmin(cb.dataset.email, cb.checked, scopeOf(cb.dataset.email)); };
+window.setAdminScope = function (el) { el.disabled = true; return saveAdmin(el.dataset.email, true, el.value); };
 window.addAdmin = async function () {
   const e = $("admPick").value;
   if (!e) { $("admErr").textContent = "Pick someone first."; return; }
   $("admAdd").disabled = true;
-  try { await saveAdmin(e, true); } finally { $("admAdd").disabled = false; }
+  try { await saveAdmin(e, true, $("admScope").value); } finally { $("admAdd").disabled = false; }
 };
-/* Live copy of the list. When this person's own tick changes, get a token with the new role and start the page again,
+/* Live copy of the list. When this person's own tick or stores change, get a token with the new role and start the page again,
    so nothing an admin had loaded stays on screen. */
 let adminStop = null;
 function watchAdmins() {
   if (adminStop || !window.FS || !FS.db) return;
   adminStop = FS.onSnapshot(FS.doc(FS.db, "config", "admins"), snap => {
-    ADMIN_TICKS = (snap.exists() && snap.data().on) || {};
+    ADMIN_TICKS = (snap.exists() && snap.data().on) || {}; ADMIN_SCOPE_SAVED = (snap.exists() && snap.data().scope) || {};
     if ($("setModal").classList.contains("active")) renderAdmins();
     checkOwnRole();
   }, e => { console.warn("admins", e); adminStop = null; });
 }
 async function checkOwnRole() {
   if (!CODE_MODE || !fbUser || !CLAIMS) return;
-  const was = CLAIMS.lmRole, tick = adminTick(String(CLAIMS.lmEmail || "").toLowerCase());
-  if (tick === undefined || tick === (was === "admin")) return;
-  try { await renewAccess(); if (CLAIMS.lmRole !== was) location.reload(); }
+  const me = String(CLAIMS.lmEmail || "").toLowerCase(), was = CLAIMS.lmRole, wasFor = CLAIMS.lmScope, tick = adminTick(me);
+  if (tick === undefined || (tick === (was === "admin") && !(tick && wasFor && wasFor !== scopeOf(me)))) return;
+  try { await renewAccess(); if (CLAIMS.lmRole !== was || CLAIMS.lmScope !== wasFor) location.reload(); }
   catch (e) { if (e.gone) { signOut(); $("gateErr").textContent = e.message; } else console.warn("role change", e); }
 }
 let edDraft = null;
@@ -2702,10 +2727,10 @@ function setLock(locked) {
 window.signOut = function () {
   forgetPlace();
   try { localStorage.removeItem("leadmi_session"); } catch (e) {}
-  CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } ADMIN_TICKS = {};
+  CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } ADMIN_TICKS = {}; ADMIN_SCOPE_SAVED = {};
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
-  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); syncAdminTabs(); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin", "is-all-admin", "nothing-yet"); syncAdminTabs(); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; focusId = null; clearSearch();
@@ -2953,12 +2978,12 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261222a"></script>
-<script src="labor.js?v=20261222d"></script>
-<script src="uploads.js?v=20261222a"></script>
+<script src="labor.js?v=20261222e"></script>
+<script src="uploads.js?v=20261222b"></script>
 <script src="staffing.js?v=20261222g" onerror="this.remove()"></script>
-<script src="sales.js?v=20261221g"></script>
-<script src="home.js?v=20261222m"></script>
-<script src="closer.js?v=20261222b"></script>
+<script src="sales.js?v=20261222a"></script>
+<script src="home.js?v=20261222n"></script>
+<script src="closer.js?v=20261222c"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
