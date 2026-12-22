@@ -180,6 +180,29 @@
   .edit-only { display: none !important; } body.unlocked .edit-only { display: inline-flex !important; }
   body.unlocked .edit-only.block { display: block !important; }
 
+  /* ---- the same frame on Bench Plan, Certifications and Sales: a title row, one slim summary row and a tools row, each a
+     fixed height, so switching tabs or levels (or waiting on data) never moves the "Up one level" bar or anything above it ---- */
+  .lm-thead { height: 36px; display: flex; align-items: center; gap: 10px; margin: 0 0 12px; overflow: hidden; flex-wrap: nowrap; }
+  .lm-thead h2, .lm-title { font-family: var(--font-display); color: var(--navy); font-size: 1rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; margin: 0; }
+  .lm-thead .lm-sub { color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-sum { display: flex !important; gap: 8px; height: 58px; margin: 0 0 12px !important; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; grid-template-columns: none !important; }
+  .lm-sum > .stat, .lm-sum > .hvt { flex: 1 1 0; min-width: 118px; height: 56px; box-sizing: border-box; padding: 6px 10px !important; margin: 0; border-radius: 9px; border-top-width: 1px !important; border-left: 4px solid var(--line-2, #cbd5e1);
+    display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 8px; align-items: baseline; overflow: hidden; text-align: left; }
+  .lm-sum > * > .l, .lm-sum > * > .hk { grid-column: 1 / -1; font-size: .6rem !important; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-sum > * > .v, .lm-sum > * > .hv { font-size: 1.15rem !important; line-height: 1.25; margin: 0 !important; white-space: nowrap; }
+  .lm-sum > * > .s, .lm-sum > * > .hs { display: block !important; font-size: .7rem !important; margin: 0 !important; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lm-sum > .bad, .lm-sum > .hvt.bad { border-left-color: var(--red); border-top-color: var(--line) !important; }
+  .lm-sum > .warn, .lm-sum > .hvt.warn { border-left-color: #f59e0b; border-top-color: var(--line) !important; }
+  .lm-sum > .ok, .lm-sum > .hvt.ok, .lm-sum > .stat { border-top-color: var(--line) !important; }
+  .lm-sum > .ok, .lm-sum > .hvt.ok { border-left-color: var(--ok); }
+  .lm-sum > .hvt { border-top-color: var(--line) !important; }
+  .lm-sum > .quiet { flex-grow: .6; }
+  /* nothing to act on: quieter, so the ones that need someone stand out */
+  .lm-sum > .quiet { background: transparent !important; box-shadow: none !important; border-left-color: var(--line) !important; }
+  .lm-sum > .quiet > .v, .lm-sum > .quiet > .l, .lm-sum > .quiet > .s { color: var(--muted) !important; opacity: .8; }
+  .lm-sum:empty::before { content: ""; flex: 1; height: 56px; border-radius: 9px; background: linear-gradient(90deg, var(--line) 0, transparent 60%); opacity: .35; }
+  .lm-tools { height: 34px; display: flex; gap: 8px; align-items: center; margin: 0 0 12px !important; overflow: hidden; flex-wrap: nowrap !important; }
+
   /* ---- toolbar ---- */
   .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
   .toolbar .sp { flex: 1; }
@@ -613,8 +636,9 @@
 <main>
   <section class="no-stores" id="noStores"><div class="card empty empty-card" style="padding:40px 20px;"><h3>No c-store data yet</h3><p>You're the admin for the c-stores. LeadMi only has Burger King schedules, people and sales so far, so there's nothing to show here yet.</p></div></section>
   <section id="peopleView">
-  <div class="strip" id="strip"></div>
-  <div class="toolbar">
+  <div class="lm-thead"><h2 class="lm-title">Certifications</h2></div>
+  <div class="strip lm-sum" id="strip"></div>
+  <div class="toolbar lm-tools">
     <div class="crumbs" id="crumbs"></div>
     <div class="sp"></div>
     <div class="seg" id="viewSeg">
@@ -1221,11 +1245,11 @@ function renderStrip() {
   $("strip").innerHTML = `
     <div class="stat ${t}"><div class="l">Compliance</div><div class="v c-${t}">${a.pct == null ? "—" : a.pct + "%"}</div><div class="s">${a.compliant} of ${a.tracked} fully certified</div></div>
     <div class="stat"><div class="l tmtip" tabindex="0" data-tip="${Object.keys(storeIndex).length} restaurants · ${window.LM && LM.people && Object.keys(LM.people).length ? "from RTI time punches" : Object.values(employees).filter(e => e.status !== "T" && (seesAll() || resolveStore(e))).length + " on roster"}">People</div><div class="v">${a.total}</div><div class="s">${nRest} restaurant${nRest === 1 ? "" : "s"}</div></div>
-    <div class="stat bad"><div class="l tmtip" tabindex="0" data-tip="Required certificates that aren&#39;t on file.
+    <div class="stat ${a.missing ? "bad" : "quiet"}"><div class="l tmtip" tabindex="0" data-tip="Required certificates that aren&#39;t on file.
 Collect them from these people.">Missing</div><div class="v c-bad">${a.missing}</div><div class="s">${a.missing ? `<b class="c-bad">Collect ${a.missing}</b>` : ""}</div></div>
-    <div class="stat bad"><div class="l tmtip" tabindex="0" data-tip="Certificates past their expiry date.
+    <div class="stat ${a.expired ? "bad" : "quiet"}"><div class="l tmtip" tabindex="0" data-tip="Certificates past their expiry date.
 Have these people renew them.">Expired</div><div class="v c-bad">${a.expired}</div><div class="s">${a.expired ? `<b class="c-bad">Renew ${a.expired}</b>` : ""}</div></div>
-    <div class="stat warn"><div class="l tmtip" tabindex="0" data-tip="Certificates that expire within ${config.warnDays || 30} days.
+    <div class="stat ${a.expiring ? "warn" : "quiet"}"><div class="l tmtip" tabindex="0" data-tip="Certificates that expire within ${config.warnDays || 30} days.
 Renew them before they lapse.">Expiring</div><div class="v c-warn">${a.expiring}</div><div class="s">${a.expiring ? `<b class="c-warn">Renew soon</b>` : ""}</div></div>
     <div class="stat"><div class="l">High potential</div><div class="v" style="color:#9d174d">${all.filter(e => canSeeTalent(e) && talentLevel(e) === "high").length}</div><div class="s"><a href="#" onclick="setView('hipo');return false;"><b>Show them</b></a></div></div>
     ${orphans ? `<div class="stat warn" style="cursor:pointer" onclick="setFocus('orphans')"><div class="l tmtip" tabindex="0" data-tip="People at store numbers that aren't in FindMi.
@@ -3091,11 +3115,11 @@ function syncEmployeeWatch() {
 <script src="labor.js?v=20261223c"></script>
 <script src="uploads.js?v=20261223a"></script>
 <script src="org.js?v=20261223a"></script>
-<script src="staffing.js?v=20261223m" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261223n" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261222a" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261223j"></script>
+<script src="home.js?v=20261223k"></script>
 <script src="closer.js?v=20261223g"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
