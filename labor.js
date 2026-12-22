@@ -98,10 +98,8 @@
   .modal.full .mb { flex: 1 1 auto; }
   .hrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 0 18px; font-size: .74rem; }
   .hrgrid .r { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr); gap: 6px; align-items: baseline; padding: 2px 4px; border-bottom: 1px solid var(--line); line-height: 1.25; }
-  .hrgrid.mis .r { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, 1fr) 112px; }
   .hrgrid .r > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hrgrid .r .why { grid-column: 2 / -1; font-size: .66rem; color: var(--muted); margin-top: -2px; }
-  .hrgrid.mis .r .why { grid-column: 1 / -1; }
   .hrgrid .h { font-weight: 800; color: var(--navy); font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--line); }
   .hrgrid .pill { font-size: .6rem; padding: 0 6px; }
   .hrgrid.one { grid-template-columns: 1fr; }
@@ -110,6 +108,16 @@
   .hrdm h4 { font-family: var(--font-display); color: var(--navy); font-size: .82rem; letter-spacing: .03em; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 2px solid var(--navy); }
   .hrdm h4 span { font-family: inherit; font-weight: 500; color: var(--muted); font-size: .7rem; letter-spacing: 0; margin-left: 6px; }
   @media (max-width: 700px) { .hrdm { grid-template-columns: 1fr; } }
+  .fixbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .9rem; color: var(--navy); } .fixbar .r { margin-left: auto; }
+  .fixdo { margin: 8px 0 18px; } .fixdo > h3 { font-size: .95rem; color: var(--navy); margin: 0 0 6px; } .fixdo > h3 span { font-weight: 500; font-size: .78rem; color: var(--muted); margin-left: 6px; }
+  .fixdo .hrdm { grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); } .fixdo section { padding: 8px 12px 6px; }
+  .fixr { display: grid; gap: 1px 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: .82rem; line-height: 1.3; } .fixr:last-child { border-bottom: 0; }
+  .fixr > * { min-width: 0; overflow-wrap: anywhere; }
+  .fixr.sp { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) minmax(0, .95fr); } .fixr.no { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .fixr.zip { grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1.2fr); } .fixr .sub { white-space: nowrap; }
+  .fixr.h { font-size: .68rem; font-weight: 800; color: var(--muted); padding: 2px 0; } .fixr .why { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); } .fixr .why:empty { display: none; }
+  .fixr .who { display: inline; background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; } .fixr .who:hover { text-decoration: underline; }
+  .fixmore summary { cursor: pointer; font-weight: 700; color: var(--navy); font-size: .85rem; }
+  @media (max-width: 700px) { .fixr { font-size: .78rem; gap: 1px 6px; } }
   @media (max-width: 700px) { .hrgrid { grid-template-columns: 1fr; } }
   @media (max-width: 700px) { .lab .src-note { text-align: left; margin-left: 0; } }`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
@@ -884,39 +892,61 @@
         <div style="margin-top:6px;font-size:.76rem;">Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath. ${sg.some(x => x.strong) ? `<button type="button" class="btn xs" data-hrtick="strong">Tick the ${sg.filter(x => x.strong).length} close spellings</button> ` : ""}<button type="button" class="btn xs" data-hrtick="none">Untick all</button></div>
         <div class="hrdm" style="margin-top:6px;">${groupByDm(sg, x => x.p.store).map(([d, xs]) => `<section><h4>${esc(d)} <span>${xs.length} ${xs.length === 1 ? "person" : "people"} · ${new Set(xs.map(x => x.p.store)).size} ${new Set(xs.map(x => x.p.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid one">${xs.map(x => `<label class="r" title="${esc(x.p.name + " ↔ " + hrName(x.row) + " · " + storeInfo(x.p.store).name + " · " + x.why)}"><input type="checkbox" class="hr-link" data-eid="${esc(x.eid)}" data-key="${esc(x.key)}" data-strong="${x.strong ? 1 : 0}">
           <b>${esc(x.p.name)}</b><span class="muted">↔</span><b>${esc(hrName(x.row))}</b><span>${esc(storeInfo(x.p.store).name)}</span><span class="why">${esc(x.why)}${x.row.d ? " · " + esc(x.row.d) : ""}</span></label>`).join("")}</div></section>`).join("")}</div>
-        <div class="muted" style="font-size:.72rem;margin-top:4px;">Nothing here is ticked for you. Ticked pairs are saved as the same person. Unticked ones are left alone: they get no start date and will be suggested again next time. After saving, Settings → Uploads → <b>Name mismatches for HR</b> lists them for HR to fix.</div></details>` : ""}
+        <div class="muted" style="font-size:.72rem;margin-top:4px;">Nothing here is ticked for you. Ticked pairs are saved as the same person. Unticked ones are left alone: they get no start date and will be suggested again next time. After saving, <b>Settings → Name spelling</b> lists them to fix.</div></details>` : ""}
       ${miss.length ? `<details style="margin-top:6px;"><summary><b>${miss.length}</b> ${miss.length === 1 ? "person" : "people"} in the punches with no match in the HR report (no start date)</summary><div style="max-height:180px;overflow:auto;font-size:.76rem;padding:4px 0 0 14px;">${miss.sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<b>${esc(p.name)}</b> · ${esc(storeInfo(p.store).name)}`).join("<br>")}</div><div class="muted" style="font-size:.72rem;padding-left:14px;">Usually hired after the HR report was run, or a suggested match you said was a different person.</div></details>` : ""}`;
   }
-  /* ---------- Name mismatches for HR: RTI vs HR report names, to fix at the source ---------- */
+  /* ---------- Settings → Name spelling and Home ZIPs: lists to fix, one card per District Manager under their Director ----------
+     Each card is made to be screenshotted into an email on its own, so it says whose it is and what the columns are. */
+  const nPeople = n => `${n} ${n === 1 ? "person" : "people"}`, nStores = n => `${n} ${n === 1 ? "store" : "stores"}`;
+  // items: [{ num: store number, name: person, … }]; card(items) draws the rows of one District Manager's card
+  function fixBoard(items, card) {
+    const NODO = "No Director", tree = new Map();
+    items.forEach(x => { const s = storeInfo(x.num), o = s.doName || NODO, d = s.dmName || "No District Manager"; x.store = s.name || "#" + x.num;
+      if (!tree.has(o)) tree.set(o, new Map()); const g = tree.get(o); if (!g.has(d)) g.set(d, []); g.get(d).push(x); });
+    const last = (a, b) => (a === NODO) - (b === NODO) || (a === "No District Manager") - (b === "No District Manager") || a.localeCompare(b);
+    const count = xs => `${nPeople(xs.length)} · ${nStores(new Set(xs.map(x => x.store)).size)}`;
+    return [...tree.keys()].sort(last).map(o => { const g = tree.get(o), all = [].concat(...g.values());
+      return `<div class="fixdo"><h3>${o === NODO ? NODO : `Director ${esc(o)}`} <span>${count(all)}</span></h3><div class="hrdm">${[...g.keys()].sort(last).map(d => { const xs = g.get(d).sort((a, b) => a.store.localeCompare(b.store) || String(a.name).localeCompare(b.name));
+        return `<section><h4>${esc(d)} <span>${count(xs)}</span></h4>${card(xs)}</section>`; }).join("")}</div></div>`; }).join("");
+  }
+  // Everyone whose RTI name doesn't match the HR report (Paycom): k "spell" (same person, two spellings) or "none" (not found there).
+  // null until the HR report is loaded. sure: false = only a guess, someone should check it's the same person.
   function hrMismatchRows() {
     if (!(LM.hrRows || []).length) return null;
     const links = (LM.hrLinks || {}).links || {}, byKey = {}; LM.hrRows.forEach(r => byKey[hrKey(r)] = r);
-    const { sugg, miss } = hrPlan(LM.hrRows), out = [];
-    const hrName = r => cleanName(r.f + " " + r.l), st = n => storeInfo(n).name || ("#" + n), dm = n => storeInfo(n).dmName || "No District Manager";
-    Object.entries(links).forEach(([eid, k]) => { const p = LM.people[eid], r = byKey[k]; if (p && r && p.status !== "inactive") out.push({ rti: p.name, hr: hrName(r), store: st(p.store), dm: dm(p.store), status: "Spelled differently (confirmed)", o: 0 }); });
-    sugg.forEach(x => out.push({ rti: x.p.name, hr: hrName(x.row), store: st(x.p.store), dm: dm(x.p.store), status: "Possible match, not confirmed yet", o: 1 }));
-    miss.forEach(p => out.push({ rti: p.name, hr: "", store: st(p.store), dm: dm(p.store), status: "Not found in HR report", o: 2 }));
-    return out.sort((a, b) => a.dm.localeCompare(b.dm) || a.store.localeCompare(b.store) || a.o - b.o || String(a.rti).localeCompare(b.rti));
+    const { sugg, miss } = hrPlan(LM.hrRows), I = hrIndex(LM.hrRows), out = [];
+    const hrName = r => cleanName(r.f + " " + r.l);
+    const spell = (eid, p, r, why, sure) => out.push({ k: "spell", eid, num: p.store, name: p.name, hr: hrName(r), why, job: r.d || "", sure });
+    Object.entries(links).forEach(([eid, key]) => { const p = LM.people[eid], r = byKey[key]; if (!p || !r || p.status === "inactive") return;
+      const now = hrMatch(I, p.name, p.store); if (now && hrKey(now) === key) return;   // fixed since it was confirmed
+      const g = hrSuggest([r], p.name, p.store, new Set()); spell(eid, p, r, g ? g.why : "", true); });
+    sugg.forEach(x => spell(x.eid, x.p, x.row, x.why, x.strong));
+    miss.forEach(p => out.push({ k: "none", eid: p._id, num: p.store, name: p.name }));
+    const mine = typeof adminStores === "function" ? adminStores() : null;   // an admin for some stores only sees those
+    return mine ? out.filter(x => mine.has(String((storeInfo(x.num).node || {}).num || x.num))) : out;
   }
-  function openHrMismatches() {
-    let m = $("hrMisModal");
-    if (!m) { m = document.createElement("div"); m.className = "backdrop"; m.id = "hrMisModal"; document.body.appendChild(m); }
+  function renderSpellPane() {
+    const el = $("setPaneSpell"); if (!el) return;
+    if (!(typeof isAdmin === "function" && isAdmin())) { el.innerHTML = ""; return; }
     const rows = hrMismatchRows();
-    const tsv = rows ? ["District Manager\tStore\tRTI name\tHR report name\tStatus"].concat(rows.map(r => [r.dm, r.store, r.rti, r.hr, r.status].join("\t"))).join("\n") : "";
-    const n = k => rows ? rows.filter(r => r.o === k).length : 0;
-    m.innerHTML = `<div class="modal full"><div class="mh"><h3>Name mismatches for HR</h3><button class="x" onclick="closeModal('hrMisModal')">×</button></div><div class="mb">
-      ${!rows ? `<p class="muted">Import the HR report first (Labor → Import).</p>` : `
-      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">People whose name in the RTI time punches doesn't match the HR report (Paycom). Send this to HR so the names can be fixed at the source. <b>${n(0)}</b> confirmed spelling differences · <b>${n(1)}</b> possible matches still to confirm (re-import the HR report to review them) · <b>${n(2)}</b> not found in the HR report. Grouped by District Manager so each section can be snipped and sent. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store · status.</p>
-      <div style="display:flex;gap:6px;margin-bottom:8px;"><button class="btn xs primary" id="hrMisCopy">Copy for Excel / email</button><button class="btn xs" id="hrMisCsv">⬇ Download CSV</button></div>
-      <div class="hrdm">${[...new Set(rows.map(r => r.dm))].map(d => { const rs = rows.filter(r => r.dm === d);
-        return `<section><h4>${esc(d)} <span>${rs.length} ${rs.length === 1 ? "person" : "people"} · ${new Set(rs.map(r => r.store)).size} ${new Set(rs.map(r => r.store)).size === 1 ? "store" : "stores"}</span></h4><div class="hrgrid mis one">${rs.map(r => `<div class="r" title="${esc(r.rti + (r.hr ? " ↔ " + r.hr : "") + " · " + r.store + " · " + r.status)}"><b>${esc(r.rti)}</b><span class="muted">${r.hr ? "↔" : ""}</span><span>${r.hr ? `<b>${esc(r.hr)}</b>` : '<span class="muted">—</span>'}</span><span>${esc(r.store)}</span><span class="pill ${r.o === 0 ? "warn" : r.o === 1 ? "info" : "bad"}">${esc(r.o === 0 ? "Spelled differently" : r.o === 1 ? "Possible, not confirmed" : "Not in HR report")}</span></div>`).join("")}</div></section>`; }).join("")}</div>`}</div></div>`;
-    m.classList.add("active");
-    if (!rows) return;
-    $("hrMisCopy").onclick = () => navigator.clipboard.writeText(tsv).then(() => toast("Copied: paste into Excel or an email"), () => toast("Couldn't copy"));
-    $("hrMisCsv").onclick = () => { const q = v => `"${String(v).replace(/"/g, '""')}"`, csv = tsv.split("\n").map(l => l.split("\t").map(q).join(",")).join("\r\n");
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "name-mismatches-for-HR.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    if (!rows) { el.innerHTML = `<div class="empty">Import the HR report in Uploads first.</div>`; return; }
+    const sp = rows.filter(r => r.k === "spell"), none = rows.filter(r => r.k === "none");
+    const upFirst = v => v.charAt(0).toUpperCase() + v.slice(1);
+    const spellCard = xs => `<div class="fixr sp h"><span>RTI</span><span></span><span>Paycom</span><span>Store</span></div>${xs.map(x => `<div class="fixr sp"><b>${esc(x.name)}</b><span class="muted">↔</span><b>${esc(x.hr)}</b><span>${esc(x.store)}</span><span class="why">${x.sure ? "" : `<span class="pill warn">Same person?</span> `}${esc([upFirst(x.why), x.job].filter(Boolean).join(" · "))}</span></div>`).join("")}`;
+    const noneCard = xs => `<div class="fixr no h"><span>RTI</span><span>Store</span></div>${xs.map(x => `<div class="fixr no"><b>${esc(x.name)}</b><span>${esc(x.store)}</span></div>`).join("")}`;
+    el.innerHTML = `<div class="fixbar"><b>Make the names match in RTI and Paycom.</b><span class="r"><button class="btn xs" id="spCopy">Copy for Excel</button> <button class="btn xs" id="spCsv">⬇ CSV</button></span></div>
+      <div class="sect">Spelled differently (${sp.length})</div>${sp.length ? fixBoard(sp, spellCard) : `<div class="empty">Every name matches.</div>`}
+      ${none.length ? `<details class="fixmore"${ui.spellNone ? " open" : ""}><summary>Not found in Paycom (${none.length})</summary>${fixBoard(none, noneCard)}</details>` : ""}`;
+    const det = el.querySelector(".fixmore"); if (det) det.addEventListener("toggle", () => { ui.spellNone = det.open; });
+    const lines = () => [["Director", "District Manager", "Store", "RTI name", "Paycom name", "Status"]].concat(rows.map(r => { const s = storeInfo(r.num); return [s.doName || "", s.dmName || "", s.name || "#" + r.num, r.name, r.hr || "", r.k === "none" ? "Not found in Paycom" : r.sure ? "Spelled differently" : "Check if same person"]; })
+      .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[5].localeCompare(b[5]) * -1 || a[2].localeCompare(b[2])));
+    $("spCopy").onclick = () => navigator.clipboard.writeText(lines().map(l => l.join("\t")).join("\n")).then(() => toast("Copied: paste into Excel or an email"), () => toast("Couldn't copy"));
+    $("spCsv").onclick = () => { const csv = lines().map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = "name-spelling.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   }
-  window.openHrMismatches = openHrMismatches;
+  window.renderSpellPane = renderSpellPane;
+  window.LMFix = { board: fixBoard, rows: hrMismatchRows };
+  ["leadmi-data", "leadmi-scope"].forEach(ev => window.addEventListener(ev, () => { const p = $("setPaneSpell"), m = $("setModal"); if (p && p.classList.contains("on") && m && m.classList.contains("active")) renderSpellPane(); }));
   async function applyImport() {
     if (!plan) return;
     if (!fsReady()) { toast("Database not connected"); return; }

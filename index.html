@@ -482,7 +482,7 @@
     body .lab .filters .fg:has(#labPeriod) .btn { width: 44px !important; min-height: 40px; flex: none; font-size: 1.1rem; }
     .modal.wide { height: 94dvh; } .modal.wide .mb { flex: 1 1 auto; }
     .set-tabs { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 10px 2px; align-self: stretch; border-radius: 12px; overflow: hidden; }
-    .set-tabs button { text-align: center; }
+    .set-tabs button { text-align: center; justify-content: center; }
     .cert-row > * { min-width: 0; }
     .cert-row[style*="150px"] { grid-template-columns: 110px minmax(0, 1fr) 36px !important; }
   }
@@ -756,6 +756,7 @@ Roster, certificates, talent notes, bench plans and labor history are saved in L
       <button data-pane="stores" onclick="setPane('stores')">Stores</button>
       <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
       <button data-pane="homes" onclick="setPane('homes')" class="admin-only">Home ZIPs</button>
+      <button data-pane="spell" onclick="setPane('spell')" class="admin-only">Name spelling</button>
     </div>
     <div class="mb">
       <div class="set-pane" data-pane="certs">
@@ -836,6 +837,7 @@ Then it opens the message in your email app, or copies it.">i</span></div>
       </div>
       <div class="set-pane" data-pane="sales" id="setPaneSales"></div>
       <div class="set-pane" data-pane="homes" id="setPaneHomes"></div>
+      <div class="set-pane" data-pane="spell" id="setPaneSpell"></div>
       <div class="set-pane" data-pane="uploads" id="setPaneUploads"></div>
       <div class="err" id="setErr"></div>
     </div>
@@ -1892,6 +1894,7 @@ function syncAdminTabs() {
     if (!ok() && currentTab === t) setTab("staffing");
   });
   if (!isAdmin() && window.renderHomePane) renderHomePane();   // clears it
+  if (!isAdmin() && window.renderSpellPane) renderSpellPane();
 }
 function applySession(sess) {
   SESSION = sess;
@@ -2727,9 +2730,12 @@ window.setPane = function (k) {
   document.querySelectorAll("#setModal .set-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
   document.querySelectorAll("#setTabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === k));
   // Save/Cancel only matter for panes with saved fields
-  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" || k === "homes" ? "none" : "";
+  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" || k === "homes" || k === "spell" ? "none" : "";
   if (k === "uploads" && window.LMUploads) LMUploads.pane();
+  // the two fix lists get the whole screen, so one District Manager's card fits in one screenshot
+  document.querySelector("#setModal .modal").classList.toggle("full", k === "homes" || k === "spell");
   if (k === "homes" && window.renderHomePane) renderHomePane();
+  if (k === "spell" && window.renderSpellPane) renderSpellPane();
 };
 /* ---------- Admins (Settings → People & access) ----------
    Each tick saves at once to config/admins. The sign-in server, firestore.rules and watchAdmins all read it. */
@@ -3082,15 +3088,15 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261222a"></script>
-<script src="labor.js?v=20261223a"></script>
-<script src="uploads.js?v=20261222c"></script>
+<script src="labor.js?v=20261223b"></script>
+<script src="uploads.js?v=20261223a"></script>
 <script src="org.js?v=20261222c"></script>
 <script src="staffing.js?v=20261223h" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261222a" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
 <script src="home.js?v=20261223f"></script>
-<script src="closer.js?v=20261223d"></script>
+<script src="closer.js?v=20261223e"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
