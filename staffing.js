@@ -831,14 +831,11 @@
       });
       const byName = (a, b) => a.name.localeCompare(b.name);
       shift.sort((a, b) => (a.salaried === b.salaried ? 0 : a.salaried ? -1 : 1) || byName(a, b)); tm.sort(byName);
-      // Spots someone dragged a person into on the bench sheet ("slot", "slotOrder") win over the FindMi / roster placement.
-      // Everyone has one position box; High Potential is a flag that also lists them in the HiPo box (older "hipo" slots count as Team Members).
+      // Everyone's box comes from FindMi and the punches only. A "slot" saved by an old drag is ignored (jobs change in the
+      // HR system, not here), so a later promotion in the punches still moves them. "slotOrder" still sorts each box.
+      // High Potential is a flag that also lists them in the HiPo box.
       const secs = { gm, agm, shift, tm }, placed = { gm: [], agm: [], shift: [], tm: [] };
-      Object.entries(secs).forEach(([k, list]) => list.forEach(p => {
-        const sl = (BENCH.docs[p.eid] || {}).slot, to = placed[sl] ? sl : sl === "hipo" ? "tm" : k;
-        if (to !== k) { p.moved = k; p.title = SLOT_TITLE[to]; }
-        placed[to].push(p);
-      }));
+      Object.entries(secs).forEach(([k, list]) => list.forEach(p => placed[k].push(p)));
       const ord = p => { const o = (BENCH.docs[p.eid] || {}).slotOrder; return typeof o === "number" ? o : Infinity; };
       Object.values(placed).forEach(list => list.sort((a, b) => ord(a) === ord(b) ? 0 : ord(a) - ord(b)));
       gm.length = agm.length = shift.length = tm.length = 0;
