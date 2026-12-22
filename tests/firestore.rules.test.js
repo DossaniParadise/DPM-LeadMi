@@ -174,7 +174,7 @@ test("talent and notes can't go back on the roster record, only come off it", as
     await assertFails(setDoc(doc(db, "employees", "d101"), { notes: [{ at: 2 }] }, { merge: true }));
     await assertFails(setDoc(doc(db, "employees", "n2"), { storeNum: "101", talent: {} }));
     await assertFails(updateDoc(doc(db, "employees", "old"), { notes: arrayUnion({ at: 3 }) }));
-    await assertSucceeds(updateDoc(doc(db, "employees", "old"), { phone: "1" }));       // certificates still save before the move
+    await assertSucceeds(updateDoc(doc(db, "employees", "old"), { name: "x" }));       // the rest still saves before the move
   }
   await assertSucceeds(updateDoc(doc(admin(), "employees", "old"), { notes: deleteField(), talent: deleteField() }));
 });
@@ -196,4 +196,45 @@ test("Settings → Admins: unticking ends access at once; nobody can lock everyo
   await assertFails(deleteDoc(ref(owner)));
   await env.withSecurityRulesDisabled(c => setDoc(ref(c.firestore()), off("itsupport@dossaniparadise.com")));
   await assertSucceeds(roster(owner));
+});
+
+test("phones and emails: admins only, and gone for good once deleted", async () => {
+  const c = { phone: "1", email: "a@x.com" };
+  await env.withSecurityRulesDisabled(async x => {
+    const db = x.firestore();   // once: asking twice fails in some library versions
+    await setDoc(doc(db, "employee_contacts", "d101"), c);
+    await setDoc(doc(db, "employees", "old"), Object.assign({ storeNum: "101", notes: [], persEmail: "" }, c));
+  });
+  for (const db of [nobody(), gm(), dm(), DO(), support(), as("viewer")]) {
+    await assertFails(getDoc(doc(db, "employee_contacts", "d101")));
+    await assertFails(getDocs(collection(db, "employee_contacts")));
+    await assertFails(setDoc(doc(db, "employee_contacts", "d101"), c));
+    await assertFails(deleteDoc(doc(db, "employee_contacts", "d101")));
+  }
+  for (const db of [dm(), admin()]) {   // can't go back on the roster record
+    for (const k of ["phone", "email", "persEmail"]) await assertFails(setDoc(doc(db, "employees", "d101"), { [k]: "1" }, { merge: true }));
+    await assertFails(setDoc(doc(db, "employees", "n3"), { storeNum: "101", phone: "1" }));
+    await assertSucceeds(updateDoc(doc(db, "employees", "old"), { name: "x" }));   // records not moved yet still save
+  }
+  await assertSucceeds(updateDoc(doc(admin(), "employees", "old"), { talent: deleteField(), notes: deleteField() }));
+  await assertSucceeds(updateDoc(doc(admin(), "employees", "old"), { phone: deleteField(), email: deleteField(), persEmail: deleteField() }));
+  await assertSucceeds(getDocs(collection(admin(), "employee_contacts")));
+  await assertSucceeds(setDoc(doc(admin(), "employee_contacts", "d102"), c));
+  await assertFails(setDoc(doc(support(), "config", "privacy"), { contactsOff: false }));
+  await assertSucceeds(setDoc(doc(admin(), "config", "privacy"), { contactsOff: true }));
+  await assertFails(setDoc(doc(admin(), "employee_contacts", "d102"), c));
+  await assertSucceeds(deleteDoc(doc(admin(), "employee_contacts", "d102")));
+});
+
+test("Paycom codes can come off a record but never go on", async () => {
+  await env.withSecurityRulesDisabled(x => setDoc(doc(x.firestore(), "employees", "ee_A8G3"), { storeNum: "101", eeCode: "A8G3" }));
+  for (const db of [dm(), admin()]) {
+    await assertFails(setDoc(doc(db, "employees", "p_1"), { storeNum: "101", eeCode: "A8G3" }));
+    await assertFails(setDoc(doc(db, "employees", "ee_B1C2"), { storeNum: "101" }));
+    await assertFails(updateDoc(doc(db, "employees", "d101"), { eeCode: "A8G3" }));
+    await assertFails(updateDoc(doc(db, "employees", "ee_A8G3"), { eeCode: "ZZZZ" }));
+    await assertSucceeds(updateDoc(doc(db, "employees", "ee_A8G3"), { name: "x" }));   // still editable until scrubbed
+  }
+  const db = admin(), b = writeBatch(db); b.set(doc(db, "employees", "p_2"), { storeNum: "101", name: "x" }); b.delete(doc(db, "employees", "ee_A8G3"));
+  await assertSucceeds(b.commit());
 });

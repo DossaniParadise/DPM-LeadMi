@@ -250,10 +250,6 @@
 
   .gate .btn { width: 100%; }
 
-  /* import table */
-  .imp-table { width: 100%; border-collapse: collapse; font-size: .76rem; }
-  .imp-table th, .imp-table td { padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-  .imp-table th { background: var(--surface-2); position: sticky; top: 0; font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   tr.new { background: #f0fdf4; } tr.upd { background: #fffbeb; } tr.rem { background: #fef2f2; } tr.same { color: var(--faint); }
   .was { color: var(--bad); text-decoration: line-through; font-size: .68rem; }
   .drop { border: 2px dashed var(--line-2); border-radius: 10px; padding: 26px 14px; text-align: center; color: var(--muted); background: var(--surface-2); cursor: pointer; }
@@ -563,14 +559,13 @@
     <button class="tab" data-tab="labor" onclick="setTab('labor')" style="display:none"><i aria-hidden="true">⏱</i>Labor</button><button class="tab" data-tab="home" onclick="setTab('home')" title="Sales forecast and suggested hours by store" style="display:none"><i aria-hidden="true">📈</i>Sales</button></nav>
   <div class="search-wrap">
     <span class="ico">🔍</span>
-    <input type="search" id="q" placeholder="Search people, EE codes, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
+    <input type="search" id="q" placeholder="Search people, stores, DMs, positions…" autocomplete="off" oninput="onSearch(this.value)" data-1p-ignore data-lpignore="true">
     <button class="clr" id="qClr" onclick="clearSearch()" aria-label="Clear">×</button>
   </div>
   <button class="hbtn menu-btn" id="hdrMenuBtn" onclick="toggleHdrMenu()" aria-label="Menu" aria-expanded="false" aria-controls="hdrActions">☰</button>
   <div class="hdr-actions" id="hdrActions">
     <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
     <span class="who" id="whoChip"></span>
-    <!-- Roster now comes from the RTI time punches; the HR roster import stays in the code but is off. -->
     <button class="hbtn admin-only" onclick="syncFindMi()" title="Re-read FindMi and show what changed">🔄 Sync FindMi</button>
     <button class="hbtn admin-only" id="viewAsBtn" onclick="openViewAs()" title="See LeadMi the way someone else sees it">👁 View as</button>
     <button class="hbtn admin-only" onclick="openSettings()">⚙ Settings</button>
@@ -661,14 +656,15 @@
     <div class="mh"><h3 id="empModalTitle">Add person</h3><button class="x" onclick="closeModal('empModal')">×</button></div>
     <div class="mb">
       <input type="hidden" id="eId">
-      <div class="fg"><label>EE Code <span style="font-weight:400">(HR employee code — the import matches on this)</span></label><input id="eCode" placeholder="e.g. A8G3"></div>
       <div class="fg"><label>Full name</label><input id="eName" placeholder="First Last"></div>
       <div class="fg"><label>Position</label><select id="ePos"></select></div>
       <div class="fg"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="eTrain" style="width:auto;"> In training</label></div>
       <div class="fg"><label>Store</label><select id="eStore"></select></div>
-      <div class="fg"><label>Phone</label><input id="ePhone"></div>
-      <div class="fg"><label>Work email</label><input id="eEmail"></div>
-      <div class="fg"><label>Personal email</label><input id="ePers"></div>
+      <div id="eContact">
+        <div class="fg"><label>Phone <span style="font-weight:400">(only admins see contact details)</span></label><input id="ePhone"></div>
+        <div class="fg"><label>Work email</label><input id="eEmail"></div>
+        <div class="fg"><label>Personal email</label><input id="ePers"></div>
+      </div>
       <div class="fg"><label>Status</label><select id="eStatus"><option value="A">Active</option><option value="T">Terminated</option></select></div>
       <div class="err" id="empErr"></div>
     </div>
@@ -710,23 +706,6 @@
     </div>
   </div>
 </div>
-<div class="backdrop" id="impModal">
-  <div class="modal wide">
-    <div class="mh"><h3>Import roster from Excel</h3><button class="x" onclick="closeModal('impModal')">×</button></div>
-    <div class="mb">
-      <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-        Drop the HR Employee Directory export (.xlsx). It reads <b>EECode, EE Name, Nickname, Status, Department Desc, Store, Store Desc, Work Email, Pers. Email, Phone #</b>, matches on EECode, and previews every change. Certificates already uploaded are never touched. <b>Nothing is written until you press Apply.</b>
-      </p>
-      <div class="drop" id="dropZone"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .xlsx here, or click to choose</div><div style="font-size:.72rem;" id="impFile">No file selected</div><input type="file" id="impInput" accept=".xlsx,.xls,.csv" style="display:none;"></div>
-      <div id="impSummary" style="margin:10px 0 6px;font-size:.82rem;font-weight:700;"></div>
-      <label id="impRemoveWrap" style="display:none;font-size:.76rem;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="impRemove" onchange="renderImportPreview()" style="width:auto;"> Mark people <b>not in this sheet</b> as terminated (treat the sheet as the current roster). They stay in the database with their certificates, hidden from store lists.</label>
-      <div style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px;" id="impPreview"></div>
-    </div>
-    <div class="mf"><button class="btn" onclick="closeModal('impModal')">Cancel</button><button class="btn ok" id="impApply" onclick="applyImport()" disabled>Apply to database</button></div>
-  </div>
-</div>
-
-<!-- Settings modal -->
 <div class="backdrop" id="setModal">
   <div class="modal wide">
     <div class="mh"><h3>Settings</h3><button class="x" onclick="closeModal('setModal')">×</button></div>
@@ -766,7 +745,7 @@
       <div class="set-pane" data-pane="access">
       <input type="hidden" id="sView"><input type="hidden" id="sEdit">
       <div class="sect" style="margin-top:0;">Admins</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Admins see every store, pay rates and home ZIPs, and can import files and change settings. Untick someone to end their admin access; they go back to their FindMi role. Ticks here save <b>right away</b>.</p>
+      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Admins see every store, pay rates, home ZIPs, phones and emails, and can import files and change settings. Untick someone to end their admin access; they go back to their FindMi role. Ticks here save <b>right away</b>.</p>
       <div id="admList" class="ed-list"></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><select id="admPick" aria-label="Person to make an admin" style="flex:1;min-width:0;"></select><button class="btn xs" id="admAdd" onclick="addAdmin()">+ Make admin</button></div>
       <div class="err" id="admErr"></div>
@@ -786,6 +765,9 @@
       </div>
       <div class="err" id="spErr"></div>
       <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button></div>
+
+      <div id="contactSect" style="display:none;"><div class="sect">Employee phones, emails and Paycom codes</div>
+      <div id="contactPane"></div></div>
 
       <div class="sect">Email someone their login</div>
       <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Pick anyone in FindMi. LeadMi fills in the app link and how they sign in, then opens the message in your email app or copies it.</p>
@@ -1061,7 +1043,7 @@ function _buildTree() {
    ============================================================ */
 // Everyone at a store: active employees whose storeNum matches (FindMi managers get merged in as badges).
 /* People come from the RTI time punches (labor_people): whoever is punching at a store is on its roster.
-   A saved employees/{id} doc only adds certifications and contact info to that person (talent notes: talent_* below).
+   A saved employees/{id} doc only adds certifications to that person (contact details: employee_contacts, talent notes: talent_*, both below).
    Seats (GM / AGM / shift manager / team member) come from the Bench plan when it has placed someone. */
 function punchPeopleAt(num) {
   const P = window.LM && LM.people;
@@ -1099,7 +1081,7 @@ function storeEmployees(node) {
 function personRecord(node) {
   const byId = employees[node.id];
   if (byId) return Object.assign({}, byId, { pos: node.pos, name: byId.name || node.name });
-  const match = Object.values(employees).find(e => (node.email && (e.email || "").toLowerCase() === node.email.toLowerCase()) || samePerson(e.name, node.name));
+  const match = Object.values(employees).find(e => e.fmId === node.id || (node.email && (e.email || "").toLowerCase() === node.email.toLowerCase()) || samePerson(e.name, node.name));
   if (match) return match;
   return { id: node.id, name: node.name, pos: node.pos, train: false, email: node.email || "", phone: node.phone || "", storeNum: "", certs: {}, _virtual: true };
 }
@@ -1270,7 +1252,7 @@ function renderTree() {
     const all = nodeEmployees(f);
     const list = all.filter(matchesView);
     const onRoster = all.some(e => !e._ghost);
-    if (!onRoster) h += `<div class="notice">Only FindMi's GM/AGM are known here — no roster rows are matched to this store (import the HR sheet, or add a store alias in Settings if payroll uses a different number). ${unlocked ? `<button class="btn xs primary" onclick="openImport()" style="margin-left:6px;">⬆ Import roster</button>` : "Unlock editing, then use ⬆ Import roster."}</div>`;
+    if (!onRoster) h += `<div class="notice">Only FindMi's GM/AGM are known here — no roster rows are matched to this store (import a punch file, or add a store alias in Settings if payroll uses a different number). ${unlocked ? `<button class="btn xs primary" onclick="openImport()" style="margin-left:6px;">⬆ Import roster</button>` : "Unlock editing, then use ⬆ Import roster."}</div>`;
     h += `<div class="stem"></div><div class="roots-wrap"><div class="roots">`;
     if (!list.length) h += `<div class="empty">${view === "all" ? "Nobody on the roster for this store." : "Nobody matches this filter here."}</div>`;
     let lastPos = null;
@@ -1309,7 +1291,7 @@ function empLeaf(e, showStore) {
   const pills = ev.items.map(i => `<span class="pill ${i.status === "ok" ? "ok" : i.status === "expiring" ? "warn" : "bad"}" title="${esc(i.label)}: ${i.status}${i.cert && i.cert.expiresAt ? " · exp " + fmtDate(i.cert.expiresAt) : ""}">${esc(i.label)}${i.status === "ok" ? " ✓" : i.status === "expiring" ? " ⏳" : i.status === "expired" ? " ✗ exp" : " ✗"}</span>`).join("");
   return `<div class="leaf emp ${selectedId === e.id ? "sel" : ""} ${e._ghost ? "ghost" : ""}" onclick="selectEmp(${jsq(e.id)})">
     <div class="nm">${esc(e.name)}</div>
-    <div class="pos">${esc(e.eeCode || "")}${e.eeCode ? " · " : ""}${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
+    <div class="pos">${esc(posLabel(e.pos))}${showStore && e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div>
     <div class="certs">${talentPill(e)}${yearsTag(e)}${e.train ? '<span class="pill train">In training</span>' : ""}${e._fm ? `<span class="pill fm">FindMi ${esc(e._fm)}</span>` : ""}${e._ghost ? `<span class="pill info" title="FindMi lists this manager, but they have no time punches at this store">No punches</span>` : ""}${pills || '<span class="pill na">no certs required</span>'}</div>
   </div>`;
 }
@@ -1340,21 +1322,21 @@ function renderDetail() {
   const st = resolveStore(e);
   const otherCerts = Object.keys(e.certs || {}).filter(k => !ev.items.some(i => i.key === k) && (e.certs[k] || {}).fileUrl);
   const kv = (k, v, copy) => v ? `<dt>${k}</dt><dd class="${copy ? "cp" : ""}" ${copy ? `onclick="copyText(${jsq(v)})"` : ""}>${esc(v)}</dd>` : "";
-  const persisted = !e._virtual && !e._ghost;
+  const persisted = !e._virtual && !e._ghost, ct = contactShown(e);
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
       <div><h2>${esc(e.name)}</h2><div class="meta">${esc(posLabel(e.pos))}${e.train ? " · In training" : ""}${st ? " · " + esc(st.name) : e.storeDesc ? " · " + esc(e.storeDesc) : ""}</div></div>
       <div style="display:flex;gap:6px;">${persisted ? `<button class="btn xs edit-only" onclick="openEmpEditor(${jsq(e.id)})">✎ Edit</button>` : e._ghost ? `<button class="btn xs edit-only" onclick="adoptGhost(${jsq(e.id)})">+ Add to roster</button>` : ""}<button class="x" onclick="closeDetail()">×</button></div>
     </div>
     <div style="margin-top:10px;">${ev.required ? meterHtml({ pct: Math.round(ev.counts.ok / ev.required * 100), compliant: ev.counts.ok, tracked: ev.required, expired: ev.counts.expired, expiring: ev.counts.expiring, missing: ev.counts.missing }) : '<span class="pill na">No certificates required for this position</span>'}</div>
-    <dl class="kv">${kv("EE Code", e.eeCode, true)}${kv("Phone", fmtPhone(e.phone), true)}${kv("Work email", e.email, true)}${kv("Personal", e.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}${hrKv(e)}</dl>
+    <dl class="kv">${kv("Phone", fmtPhone(ct.phone), true)}${kv("Work email", ct.email, true)}${kv("Personal", ct.persEmail, true)}${kv("Entity", e.entity)}${e.hireDate ? kv("Hired", fmtDate(e.hireDate)) : ""}${hrKv(e)}</dl>
     ${talentSection(e)}
     <div class="sect">Required certificates</div>
     ${ev.items.length ? ev.items.map(i => certCard(e, i.key, i.cert, i.status, true)).join("") : `<div class="empty">Nothing required for ${esc(posLabel(e.pos))}s. Set requirements in Settings.</div>`}
     <div class="sect">Other certificates</div>
     ${otherCerts.map(k => certCard(e, k, e.certs[k], certStatus(e.certs[k]), false)).join("") || `<div class="empty" style="padding:6px;">None</div>`}
     <div class="edit-only block" style="margin-top:8px;"><select id="otherCertSel" style="width:auto;max-width:60%;">${Object.keys(config.certs).filter(k => !ev.items.some(i => i.key === k) && !otherCerts.includes(k)).map(k => `<option value="${k}">${esc(config.certs[k].label)}</option>`).join("")}</select> <button class="btn xs" onclick="uploadCert(${jsq(e.id)}, document.getElementById('otherCertSel').value)">⬆ Upload another cert</button></div>
-    ${e._ghost ? `<p style="font-size:.74rem;color:var(--warn);margin-top:12px;">FindMi lists this person as ${esc(e.pos)} here, but there's no HR roster row. Add them to the roster (or import the sheet) before uploading certificates.</p>` : ""}`;
+    ${e._ghost ? `<p style="font-size:.74rem;color:var(--warn);margin-top:12px;">FindMi lists this person as ${esc(e.pos)} here, but they aren't on the roster yet. Add them before uploading certificates.</p>` : ""}`;
 }
 function certCard(e, key, c, status, required) {
   const label = (config.certs[key] || {}).label || key;
@@ -1375,7 +1357,127 @@ window.copyText = function (t) { navigator.clipboard && navigator.clipboard.writ
 /* ============================================================
    FIRESTORE WRITES
    ============================================================ */
-function newEmpDoc(e) { return { name: e.name, pos: e.pos || "", storeNum: e.storeNum || "", eid: e.eid || "", email: e.email || "", phone: e.phone || "", status: "A", certs: {}, source: e._rti ? "rti" : "findmi", createdAt: Date.now() }; }
+function newEmpDoc(e) { return { name: e.name, pos: e.pos || "", storeNum: e.storeNum || "", eid: e.eid || "", status: "A", certs: {}, source: e._rti ? "rti" : "findmi", createdAt: Date.now() }; }
+/* Phone, work email and personal email live in employee_contacts/{employees id}, which only admins can read: the rest of
+   a person's record downloads to everyone at their store. For an admin they are joined onto the person in `employees`;
+   for anyone else they are simply not there. firestore.rules refuses these fields on employees docs.
+   config/privacy { contactsOff } is set by the delete button in Settings: from then on nothing saves them.
+   Paycom employee codes are no longer used. Records from the old roster import carry one, in eeCode and in their id
+   (ee_A8G3); the same button gives those records a new id and drops the code. */
+const CONTACT = ["phone", "email", "persEmail"];
+let rawEmployees = {}, contactDocs = null, contactsOff = null, contactStops = [], contactKey = null, contactMoving = false, contactMoveT = null;   // null = not loaded
+const contactAdmin = () => ((REAL_SESSION || SESSION) || {}).role === "admin";
+const canSaveContact = () => isAdmin() && contactsOff === false;
+const pickContact = o => { const c = {}; CONTACT.forEach(k => { if (o && o[k]) c[k] = o[k]; }); return c; };
+const noContact = o => { const d = Object.assign({}, o); CONTACT.forEach(k => delete d[k]); return d; };
+function joinContacts(docs) {
+  const out = {};
+  Object.entries(docs).forEach(([id, d]) => out[id] = Object.assign({ id }, contactAdmin() ? Object.assign({}, d, pickContact((contactDocs || {})[id])) : noContact(d)));
+  return out;
+}
+// What a card may show. Directors' and District Managers' contacts come from FindMi and stay visible to everyone.
+function contactShown(e) {
+  const n = leaderNode(e.id), own = isAdmin() ? pickContact(e) : {};
+  return n ? Object.assign(own, pickContact({ phone: n.phone, email: n.email })) : own;
+}
+function syncContactWatch() {
+  if (!window.FS || !FS.db || !window.FSync) return;
+  const key = contactAdmin() ? "admin" : SESSION ? "other" : "none"; if (key === contactKey) return;
+  contactKey = key; contactStops.forEach(f => f()); contactStops = []; contactDocs = null; contactsOff = null;
+  if (key !== "admin") { if (key === "other") FSync.keepOnly("employee_contacts", { field: "none", values: [] }); return; }
+  contactStops.push(FS.onSnapshot(FS.doc(FS.db, "config", "privacy"), x => { contactsOff = !!(x.exists() && x.data().contactsOff); contactsBy = x.exists() ? x.data() : {}; renderContactPane(); queueContactMove(); }, e => console.warn("privacy", e)));
+  contactStops.push(FSync.watch("employee_contacts", d => { contactDocs = d; gotEmployees(rawEmployees); renderContactPane(); queueContactMove(); }, e => console.warn("contacts", e)));
+}
+let contactsBy = {};
+// An admin's browser takes contact details still on employees docs off them, keeping them in employee_contacts unless they were deleted
+function queueContactMove() { clearTimeout(contactMoveT); contactMoveT = setTimeout(() => moveContacts().catch(e => console.warn("contacts", e)), 1000); }
+async function moveContacts() {
+  if (!isAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs || contactsOff === null) return;
+  const list = Object.entries(rawEmployees).filter(([, d]) => CONTACT.some(k => k in d)); if (!list.length) return;
+  contactMoving = true;
+  try {
+    const now = Date.now(), keep = canSaveContact();
+    for (let i = 0; i < list.length; i += 200) {
+      const b = FS.writeBatch(FS.db);
+      list.slice(i, i + 200).forEach(([id, d]) => {
+        const c = Object.assign(pickContact(d), pickContact(contactDocs[id]));
+        if (keep && Object.keys(c).length) b.set(FS.doc(FS.db, "employee_contacts", id), Object.assign(c, { updatedAt: now }));
+        b.set(FS.doc(FS.db, "employees", id), Object.assign({ updatedAt: now }, leaderLink(id), ...CONTACT.map(k => ({ [k]: FS.deleteField() }))), { merge: true });
+      });
+      await b.commit();
+    }
+    console.info("LeadMi: took contact details off " + list.length + " roster records");
+  } finally { contactMoving = false; }
+}
+async function saveContact(id, c) { if (canSaveContact()) await FS.setDoc(FS.doc(FS.db, "employee_contacts", id), Object.assign({}, c, { updatedAt: Date.now() }), { merge: true }); }
+// after a person's record is deleted, or replaced by record `to`
+async function dropContact(id, to) {
+  if (!contactAdmin()) return;   // an admin's browser is the only one that can see it
+  const c = pickContact((contactDocs || {})[id]);
+  if (to && Object.keys(c).length) await saveContact(to, Object.assign(c, pickContact((contactDocs || {})[to])));
+  await FS.deleteDoc(FS.doc(FS.db, "employee_contacts", id)); await FSync.markDeleted("employee_contacts", [id]);
+}
+// A Director's or District Manager's certificate record may be tied to them only by email. Before the email goes, note who it is.
+function leaderLink(id) {
+  const n = leaderNode(id), e = employees[id];
+  return n && e && n.id !== id && n.email && (e.email || "").toLowerCase() === n.email.toLowerCase() ? { fmId: n.id } : {};
+}
+const hasCode = ([id, d]) => id.startsWith("ee_") || "eeCode" in d;
+async function scrubCodes() {
+  const list = Object.entries(rawEmployees).filter(hasCode), gone = [], goneTalent = {}; if (!list.length) return 0;
+  try {
+    for (let i = 0; i < list.length; i += 100) {
+      const b = FS.writeBatch(FS.db), now = Date.now(), old = [], oldT = [];
+      list.slice(i, i + 100).forEach(([id, d]) => {
+        const next = noContact(d); delete next.eeCode; next.updatedAt = now; Object.assign(next, leaderLink(id));
+        ["linkedFrom", "migratedFrom"].forEach(k => { if (String(next[k] || "").startsWith("ee_")) delete next[k]; });
+        if (!id.startsWith("ee_")) { b.set(FS.doc(FS.db, "employees", id), next); return; }
+        const to = newId(); b.set(FS.doc(FS.db, "employees", to), next); b.delete(FS.doc(FS.db, "employees", id)); old.push(id);
+        ((talentDocs[id] || {}).in || []).forEach(c => { b.set(FS.doc(FS.db, c, to), Object.assign({}, talentCols[c][id], { updatedAt: now })); b.delete(FS.doc(FS.db, c, id)); oldT.push([c, id]); });
+      });
+      await b.commit(); gone.push(...old); oldT.forEach(([c, id]) => (goneTalent[c] = goneTalent[c] || []).push(id));
+    }
+  } finally {   // also after a failure part way: other browsers must drop the records already replaced
+    if (gone.length) await FSync.markDeleted("employees", gone);
+    for (const c in goneTalent) await FSync.markDeleted(c, goneTalent[c]);
+  }
+  return list.length;
+}
+function contactIds() { return Object.entries(contactDocs || {}).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id); }
+function renderContactPane() {
+  const box = $("contactPane"); if (!box) return;
+  $("contactSect").style.display = isAdmin() ? "" : "none";
+  if (!isAdmin()) { box.innerHTML = ""; return; }
+  if (!contactDocs || contactsOff === null) { box.innerHTML = `<p class="sub">Loading…</p>`; return; }
+  const { n, codes } = personalCounts();
+  const p = t => `<p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">${t}</p>`, ppl = k => `${k.toLocaleString()} ${k === 1 ? "person" : "people"}`;
+  if (contactsOff && !n && !codes && !Object.keys(contactDocs).length) box.innerHTML = p(`Deleted${contactsBy.at ? " on " + new Date(contactsBy.at).toLocaleDateString() : ""}${contactsBy.by ? " by " + esc(contactsBy.by) : ""}. LeadMi doesn't store employee phone numbers, emails or Paycom codes.`);
+  else box.innerHTML = p(`Saved now: phone numbers or emails for ${ppl(n)}, which only admins can see, and Paycom codes for ${ppl(codes)}. Deleting removes them for good, and LeadMi won't save them again. Names, stores, certificates and notes stay. Sign-in isn't affected: it uses FindMi, which keeps its own contacts for stores, managers, District Managers and Directors.`)
+    + `<button class="btn xs danger" id="contactDel" onclick="deleteAllContacts()">Delete phones, emails and Paycom codes</button><div class="err" id="contactErr"></div>`;
+}
+function personalCounts() {
+  const n = new Set(contactIds().concat(Object.entries(rawEmployees).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id))).size;
+  return { n, codes: Object.entries(rawEmployees).filter(hasCode).length };
+}
+window.deleteAllContacts = async function () {
+  if (!isAdmin() || REAL_SESSION || contactMoving || !tree || !contactDocs) return;
+  const { n, codes } = personalCounts();
+  const ans = prompt(`Delete the phone numbers and emails of ${n.toLocaleString()} ${n === 1 ? "person" : "people"}, and the Paycom codes of ${codes.toLocaleString()}?\n\nThis can't be undone, and LeadMi won't save them again. Names, stores, certificates and notes stay.\n\nType DELETE to confirm.`);
+  if (ans !== "DELETE") return;
+  const btn = $("contactDel"); if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
+  try {
+    await FS.setDoc(FS.doc(FS.db, "config", "privacy"), { contactsOff: true, by: sessionName(), at: Date.now() });   // first, so nothing saves new ones meanwhile
+    contactsOff = true;
+    contactMoving = talentMoving = true;   // hold the background moves while records change id
+    try { await scrubCodes(); } finally { contactMoving = talentMoving = false; }
+    await moveContacts();
+    const ids = []; (await FS.getDocs(FS.collection(FS.db, "employee_contacts"))).forEach(d => ids.push(d.id));
+    for (let i = 0; i < ids.length; i += 400) { const b = FS.writeBatch(FS.db); ids.slice(i, i + 400).forEach(id => b.delete(FS.doc(FS.db, "employee_contacts", id))); await b.commit(); }
+    await FSync.markDeleted("employee_contacts", ids);
+    contactDocs = {}; gotEmployees(rawEmployees); renderContactPane();
+    toast("Phones, emails and Paycom codes deleted");
+  } catch (e) { renderContactPane(); if ($("contactErr")) $("contactErr").textContent = "Not finished: " + fsErrorText(e) + " Press the button again to delete the rest."; }
+};
 async function saveEmp(id, data) {
   await FS.setDoc(FS.doc(FS.db, "employees", id), Object.assign({}, data, { updatedAt: Date.now() }), { merge: true });
 }
@@ -1403,7 +1505,7 @@ window.uploadCert = function (id, key) {
   fsClient.picker({
     accept: ["application/pdf", "image/*"], maxFiles: 1,
     fromSources: ["local_file_system", "googledrive", "dropbox", "onedrive"],
-    storeTo: { path: "/trainmi/" + sub + "/" + (emp.eeCode || id) + "/" + key + "/" },
+    storeTo: { path: "/trainmi/" + sub + "/" + id + "/" + key + "/" },
     onUploadDone: async r => {
       const f = r.filesUploaded && r.filesUploaded[0];
       if (!f) return;
@@ -1412,7 +1514,7 @@ window.uploadCert = function (id, key) {
                      uploadedAt: Date.now(), uploadedBy: sessionName(), issuedAt: today(),
                      expiresAt: (config.certs[key] || {}).months ? addMonths(today(), config.certs[key].months) : (prev.expiresAt || "") };
       // Virtual FindMi person (VP/DO/DM) gets a record on first upload.
-      const base = employees[id] ? {} : { name: emp.name, pos: emp.pos, train: !!emp.train, email: emp.email || "", phone: emp.phone || "", storeNum: emp.storeNum || "", status: "A", source: "findmi", createdAt: Date.now() };
+      const base = employees[id] ? {} : { name: emp.name, pos: emp.pos, train: !!emp.train, storeNum: emp.storeNum || "", status: "A", source: "findmi", createdAt: Date.now() };
       await saveEmp(id, Object.assign(base, { ["certs"]: Object.assign({}, emp.certs || {}, { [key]: cert }) }));
       toast("Certificate uploaded — check the issue date");
     },
@@ -1427,7 +1529,6 @@ window.openEmpEditor = function (id) {
   const e = id ? employees[id] : null;
   $("empModalTitle").textContent = e ? "Edit person" : "Add person";
   $("eId").value = e ? e.id : "";
-  $("eCode").value = e ? (e.eeCode || "") : ""; $("eCode").disabled = !!(e && e.eeCode);
   $("eName").value = e ? e.name : "";
   $("ePos").innerHTML = POSITIONS.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
   $("ePos").value = e ? e.pos : "TM";
@@ -1436,6 +1537,7 @@ window.openEmpEditor = function (id) {
   $("eStore").innerHTML = `<option value="">— none (above store) —</option>` + stores.map(s => `<option value="${s.num}">${esc(s.name)}</option>`).join("");
   $("eStore").value = e ? storeNumOf(e) : (focusNode().kind === "store" ? focusNode().num : "");
   $("ePhone").value = e ? (e.phone || "") : ""; $("eEmail").value = e ? (e.email || "") : ""; $("ePers").value = e ? (e.persEmail || "") : "";
+  $("eContact").style.display = canSaveContact() ? "" : "none";
   $("eStatus").value = e ? (e.status || "A") : "A";
   $("empDel").style.display = e ? "" : "none";
   $("empErr").textContent = "";
@@ -1446,18 +1548,20 @@ window.adoptGhost = function (ghostId) {
   openEmpEditor(null);
   $("eName").value = g.name; $("ePos").value = g.pos; $("eTrain").checked = !!g.train; $("eStore").value = g.storeNum; $("ePhone").value = g.phone || "";
 };
+const newId = () => "p_" + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
 window.saveEmployee = async function () {
-  const id0 = $("eId").value, code = $("eCode").value.trim().toUpperCase(), name = $("eName").value.trim();
+  const id0 = $("eId").value, name = $("eName").value.trim();
   if (!name) { $("empErr").textContent = "Name is required."; return; }
-  const id = id0 || (code ? "ee_" + code : "m_" + Date.now().toString(36));
-  if (!id0 && employees[id]) { $("empErr").textContent = "EE code " + code + " already exists (" + employees[id].name + ")."; return; }
+  const id = id0 || newId();
   const st = storeIndex[$("eStore").value];
-  const data = { name, eeCode: code, pos: $("ePos").value, train: $("eTrain").checked, storeNum: $("eStore").value,
-                 storeDesc: st ? st.fullName : (employees[id0] || {}).storeDesc || "", phone: fmtPhone($("ePhone").value), email: $("eEmail").value.trim(),
-                 persEmail: $("ePers").value.trim(), status: $("eStatus").value, source: id0 ? (employees[id0].source || "manual") : "manual" };
+  const data = { name, pos: $("ePos").value, train: $("eTrain").checked, storeNum: $("eStore").value,
+                 storeDesc: st ? st.fullName : (employees[id0] || {}).storeDesc || "",
+                 status: $("eStatus").value, source: id0 ? (employees[id0].source || "manual") : "manual" };
   if (!id0) data.createdAt = Date.now();
   const moved = id0 && digits(employees[id0].storeNum) !== digits(data.storeNum);
   await saveEmp(id, data);
+  const ct = { phone: fmtPhone($("ePhone").value), email: $("eEmail").value.trim(), persEmail: $("ePers").value.trim() };
+  if (canSaveContact() && ((contactDocs || {})[id] || Object.keys(pickContact(ct)).length)) await saveContact(id, ct);
   if (moved) FSync.markMoved("employees");   // the old store's managers drop them
   closeModal("empModal"); selectedId = id; toast("Saved");
 };
@@ -1467,128 +1571,11 @@ window.deleteEmployee = async function () {
   const ans = prompt("Delete " + e.name + " and ALL their certificate records?\n\nThis cannot be undone. Type DELETE to confirm. (To keep their certs but hide them, set Status to Terminated instead.)");
   if (ans !== "DELETE") return;
   await FS.deleteDoc(FS.doc(FS.db, "employees", id));
-  await FSync.markDeleted("employees", [id]); await dropTalent(id);
+  await FSync.markDeleted("employees", [id]); await dropTalent(id); await dropContact(id);
   closeModal("empModal"); if (selectedId === id) selectedId = null; toast("Deleted");
 };
 
-/* ============================================================
-   IMPORT
-   ============================================================ */
-let impRows = null;
-window.openImport = function () {
-  if (!unlocked) { openPw(); return; }
-  impRows = null; $("impFile").textContent = "No file selected"; $("impPreview").innerHTML = ""; $("impSummary").textContent = ""; $("impApply").disabled = true; $("impRemoveWrap").style.display = "none"; $("impRemove").checked = false;
-  $("impModal").classList.add("active");
-};
-(function wireDrop() {
-  const z = $("dropZone"), i = $("impInput");
-  z.addEventListener("click", () => i.click());
-  z.addEventListener("dragover", e => { e.preventDefault(); z.style.borderColor = "#251d7f"; });
-  z.addEventListener("dragleave", () => z.style.borderColor = "");
-  z.addEventListener("drop", e => { e.preventDefault(); z.style.borderColor = ""; if (e.dataTransfer.files[0]) handleImportFile(e.dataTransfer.files[0]); });
-  i.addEventListener("change", () => { if (i.files[0]) handleImportFile(i.files[0]); i.value = ""; });
-})();
-function handleImportFile(file) {
-  $("impFile").textContent = file.name;
-  const rd = new FileReader();
-  rd.onload = ev => {
-    try {
-      const wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
-      parseImport(rows);
-    } catch (err) { $("impPreview").innerHTML = `<div class="err" style="padding:10px;">Couldn't read that file: ${esc(err.message)}</div>`; }
-  };
-  rd.readAsArrayBuffer(file);
-}
-function parseImport(rows) {
-  const get = (row, names) => { for (const n of names) for (const k of Object.keys(row)) if (k.toLowerCase().replace(/[^a-z]/g, "") === n) return String(row[k] ?? "").trim(); return ""; };
-  const seen = new Set();
-  const incoming = [];
-  rows.forEach(row => {
-    const code = get(row, ["eecode", "employeecode", "eeid", "employeeid", "code"]).toUpperCase();
-    const rawName = get(row, ["eename", "employeename", "name", "employee"]);
-    if (!code || !rawName) return;
-    if (seen.has(code)) return; seen.add(code);
-    const dept = get(row, ["departmentdesc", "department", "position", "title", "jobtitle"]);
-    const mp = mapPosition(dept);
-    const status = (get(row, ["status"]) || "A").toUpperCase().charAt(0);
-    incoming.push({
-      id: "ee_" + code, eeCode: code, name: personName(rawName), nickname: get(row, ["nickname"]),
-      pos: mp.pos, train: mp.train, deptDesc: dept,
-      storeNum: digits(get(row, ["store", "storenumber", "storeno", "location"])), storeDesc: get(row, ["storedesc", "storename", "locationdesc"]),
-      email: get(row, ["workemail", "email"]).toLowerCase(), persEmail: get(row, ["persemail", "personalemail"]).toLowerCase(),
-      phone: fmtPhone(get(row, ["phone", "phonenumber", "primaryphone", "cell", "mobile"])),
-      entity: get(row, ["payrollprofiledesc", "entity", "company"]),
-      hireDate: get(row, ["hiredate", "dateofhire", "startdate"]),
-      status: status === "T" || status === "I" ? "T" : "A"
-    });
-  });
-  const FIELDS = ["name", "pos", "train", "storeNum", "storeDesc", "email", "persEmail", "phone", "entity", "status", "nickname", "deptDesc"];
-  impRows = incoming.map(r => {
-    const ex = employees[r.id];
-    if (!ex) {
-      // A record without an EE code (added by FindMi sync or by hand) with the same name → link it, keep its certs
-      const orphan = Object.values(employees).find(e => !e.id.startsWith("ee_") && !e.id.startsWith("fm_") && e.status !== "T" && samePerson(e.name, r.name));
-      if (orphan) return { r, kind: "link", changes: [], linkFrom: orphan };
-      return { r, kind: "new", changes: [] };
-    }
-    const changes = FIELDS.filter(f => String(ex[f] ?? "") !== String(r[f] ?? "") && !(f === "train" && !!ex[f] === !!r[f]) && !(r[f] === "" && f !== "status"));   // never blank a field
-    return { r, kind: changes.length ? "upd" : "same", changes, ex };
-  });
-  const sheetIds = new Set(incoming.map(r => r.id));
-  impAbsent = Object.values(employees).filter(e => e.id.startsWith("ee_") && e.status !== "T" && !sheetIds.has(e.id));
-  $("impRemoveWrap").style.display = "flex";
-  renderImportPreview();
-}
-let impAbsent = [];
-window.renderImportPreview = function () {
-  if (!impRows) return;
-  const n = impRows.filter(x => x.kind === "new" || x.kind === "link").length, u = impRows.filter(x => x.kind === "upd").length, s = impRows.filter(x => x.kind === "same").length, lk = impRows.filter(x => x.kind === "link").length;
-  const rem = $("impRemove").checked ? impAbsent.length : 0;
-  const unknownStores = new Set(impRows.filter(x => x.r.storeNum && !resolveStore(x.r)).map(x => x.r.storeDesc || x.r.storeNum));
-  $("impSummary").innerHTML = `<span class="c-ok">+ ${n} new${lk ? " (" + lk + " linked to existing records, certs kept)" : ""}</span> · <span class="c-warn">↻ ${u} updated</span> · <span class="c-na">✓ ${s} unchanged</span>${rem ? ` · <span class="c-bad">− ${rem} to be marked terminated</span>` : ""}${unknownStores.size ? `<div style="font-weight:500;font-size:.74rem;color:var(--warn);margin-top:4px;">⚠ ${unknownStores.size} store${unknownStores.size === 1 ? "" : "s"} in the sheet couldn't be matched to a FindMi restaurant (${esc([...unknownStores].slice(0, 6).join(", "))}${unknownStores.size > 6 ? "…" : ""}). Those people import anyway and show under "Not matched". If one is a real BK/Subway with a different payroll number, add a store alias in Settings.</div>` : ""}`;
-  $("impApply").disabled = !(n + u + rem);
-  const show = impRows.filter(x => x.kind !== "same");
-  const fl = { name: "Name", pos: "Position", train: "Training", storeNum: "Store", storeDesc: "Store desc", email: "Email", persEmail: "Personal", phone: "Phone", entity: "Entity", status: "Status", nickname: "Nickname", deptDesc: "Dept" };
-  let h = `<table class="imp-table"><thead><tr><th></th><th>EE</th><th>Name</th><th>Position</th><th>Store</th><th>Contact</th><th>Changes</th></tr></thead><tbody>`;
-  show.forEach(x => {
-    const r = x.r;
-    h += `<tr class="${x.kind === "link" ? "new" : x.kind}"><td>${x.kind === "new" ? "+ new" : x.kind === "link" ? "🔗 link" : "↻"}</td><td>${esc(r.eeCode)}</td><td>${esc(r.name)}</td><td>${esc(posLabel(r.pos))}${r.train ? " (T)" : ""}<div class="sub">${esc(r.deptDesc)}</div></td><td>${esc(r.storeDesc || r.storeNum)}${r.storeNum && !resolveStore(r) ? ' <span class="pill warn">not matched</span>' : (r.storeNum && !storeIndex[r.storeNum] ? ` <span class="pill info" title="matched by name/alias">→ #${esc(storeNumOf(r))}</span>` : "")}</td><td class="sub">${esc([r.phone, r.email || r.persEmail].filter(Boolean).join(" · "))}</td><td>${x.kind === "link" ? `<div>Links to existing record <b>${esc(x.linkFrom.name)}</b> (${Object.keys(x.linkFrom.certs || {}).length} certs carried over)</div>` : ""}${x.changes.map(f => `<div><b>${fl[f] || f}:</b> <span class="was">${esc(String(x.ex[f] ?? ""))}</span> → ${esc(String(r[f]))}</div>`).join("")}</td></tr>`;
-  });
-  if ($("impRemove").checked) impAbsent.forEach(e => { h += `<tr class="rem"><td>− term</td><td>${esc(e.eeCode)}</td><td>${esc(e.name)}</td><td>${esc(posLabel(e.pos))}</td><td>${esc(e.storeDesc || e.storeNum)}</td><td></td><td>Not in sheet → marked terminated (certs kept)</td></tr>`; });
-  if (!show.length && !rem) h += `<tr><td colspan="7" class="empty">Everything already matches the database.</td></tr>`;
-  h += `</tbody></table>`;
-  $("impPreview").innerHTML = h;
-};
-window.applyImport = async function () {
-  if (!impRows) return;
-  const todo = impRows.filter(x => x.kind !== "same");
-  const rem = $("impRemove").checked ? impAbsent : [];
-  if (!confirm(`Apply ${todo.filter(x => x.kind === "new" || x.kind === "link").length} new, ${todo.filter(x => x.kind === "upd").length} updated${rem.length ? ", " + rem.length + " terminated" : ""}?`)) return;
-  $("impApply").disabled = true; $("impApply").textContent = "Writing…";
-  try {
-    const ops = [], dels = [];
-    todo.forEach(x => {
-      const d = Object.assign({}, x.r, { source: "import", updatedAt: Date.now(), importedAt: Date.now() });
-      Object.keys(d).forEach(k => { if (d[k] === "" && x.kind === "upd") delete d[k]; });   // keep manual values when the sheet is blank
-      if (x.kind === "new") d.createdAt = Date.now();
-      if (x.kind === "link") { const o = Object.assign({}, employees[x.linkFrom.id] || x.linkFrom); delete o.id; Object.assign(d, { certs: o.certs || {}, createdAt: o.createdAt || Date.now(), linkedFrom: x.linkFrom.id }); if (!d.phone && o.phone) d.phone = o.phone; dels.push(x.linkFrom.id); }
-      ops.push([x.r.id, d]);
-    });
-    rem.forEach(e => ops.push([e.id, { status: "T", terminatedAt: Date.now(), updatedAt: Date.now() }]));
-    for (let i = 0; i < ops.length; i += 400) {
-      const b = FS.writeBatch(FS.db);
-      ops.slice(i, i + 400).forEach(([id, d]) => b.set(FS.doc(FS.db, "employees", id), d, { merge: true }));
-      await b.commit();
-    }
-    if (dels.length) { const b2 = FS.writeBatch(FS.db); dels.forEach(id => b2.delete(FS.doc(FS.db, "employees", id))); await b2.commit(); await FSync.markDeleted("employees", dels); for (const x of todo) if (x.kind === "link") await dropTalent(x.linkFrom.id, x.r.id); }
-    if (ops.length) await FSync.markMoved("employees");
-    toast("Imported " + ops.length + " records");
-    closeModal("impModal");
-  } catch (e) { alert("Import failed: " + e.message); }
-  finally { $("impApply").textContent = "Apply to database"; }
-};
-
+/* The Paycom roster import was removed: it brought in phones, emails and employee codes. People come from the RTI punches. */
 /* The "Report" export (every person with phone and email, as Excel) was removed in PR 75: too much contact data in one file. */
 
 /* ============================================================
@@ -2299,7 +2286,7 @@ function renderSearch() {
   const pool = window.LM && LM.people && Object.keys(LM.people).length
     ? Object.values(storeIndex).flatMap(n => storeEmployees(n).filter(e => !e._ghost)).concat(Object.values(employees).filter(e => e.status !== "T" && !resolveStore(e)))
     : Object.values(employees);
-  const people = pool.filter(e => e.status !== "T" && (seesAll() || resolveStore(e)) && (hit(e.name) || hit(e.eeCode) || hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
+  const people = pool.filter(e => e.status !== "T" && (seesAll() || resolveStore(e)) && (hit(e.name) || (isAdmin() && (hit(e.email) || hit(e.persEmail) || hit(fmtPhone(e.phone)))) || hit(posLabel(e.pos)) || hit(e.storeDesc) || hit(e.deptDesc))).slice(0, 40);
   const nodes = [];
   const walk = (n, path) => {
     if (n.kind !== "vp" && (hit(n.name) || hit(n.fullName) || hit(n.email) || hit(n.address) || (n.managers || []).some(m => hit(m.name)))) nodes.push({ n, path });
@@ -2313,7 +2300,7 @@ function renderSearch() {
     h += `<div class="res" onclick="jumpTo(${JSON.stringify(Object.assign({}, path, n.kind === "store" ? { store: n.id } : n.kind === "dm" ? { dm: n.id } : { do: n.id })).replace(/"/g, "&quot;")})"><span class="kind ${n.kind}">${n.kind === "un" ? "?" : n.kind}</span><div class="grow"><div class="t">${esc(n.name)}</div><div class="d">${esc(n.kind === "store" ? n.address : n.email || "")}</div></div>${meterHtml(a)}</div>`; }); }
   if (people.length) { h += `<div class="rh">People (${people.length}${people.length === 40 ? "+" : ""})</div>`; people.forEach(e => {
     const ev = evalEmp(e); const st = resolveStore(e);
-    h += `<div class="res" onclick="jumpToEmp(${jsq(e.id)})"><div class="grow"><div class="t">${esc(e.name)} <span class="sub">${esc(e.eeCode || "")}</span></div><div class="d">${esc(posLabel(e.pos))}${e.train ? " (training)" : ""} · ${esc(st ? st.name : e.storeDesc || "no store")}</div></div><div class="certs">${ev.required ? `<span class="pill ${ev.compliant ? "ok" : "bad"}">${ev.counts.ok}/${ev.required} certs</span>` : '<span class="pill na">none required</span>'}</div></div>`; }); }
+    h += `<div class="res" onclick="jumpToEmp(${jsq(e.id)})"><div class="grow"><div class="t">${esc(e.name)}</div><div class="d">${esc(posLabel(e.pos))}${e.train ? " (training)" : ""} · ${esc(st ? st.name : e.storeDesc || "no store")}</div></div><div class="certs">${ev.required ? `<span class="pill ${ev.compliant ? "ok" : "bad"}">${ev.counts.ok}/${ev.required} certs</span>` : '<span class="pill na">none required</span>'}</div></div>`; }); }
   if (!h) h = `<div class="empty">No matches for "${esc($("q").value)}".</div>`;
   box.innerHTML = h; box.style.display = "block"; $("tree").style.display = "none";
 }
@@ -2331,6 +2318,7 @@ window.jumpToEmp = function (id) {
    ============================================================ */
 window.openSettings = function () {
   if (!unlocked) { openPw(); return; }
+  renderContactPane();
   $("certRows").innerHTML = "";
   Object.keys(config.certs).forEach(k => addCertRow(k, config.certs[k]));
   renderReqGrid();
@@ -2720,7 +2708,7 @@ function planRosterSync() {
     if (byId[e.id]) { const n = byId[e.id]; if (n.pos && n.pos !== e.pos) acts.push({ type: rankOf(n.pos) < rankOf(e.pos) ? "promote" : "demote", id: e.id, name: e.name, from: e.pos, to: n.pos, data: { pos: n.pos }, certs: Object.keys(e.certs || {}).filter(k => (e.certs[k] || {}).fileUrl).length, newReq: requiredCerts({ pos: n.pos }).filter(k => !((e.certs || {})[k] || {}).fileUrl).map(k => (config.certs[k] || {}).label || k) }); return; }
     const certs = Object.keys(e.certs || {}).filter(k => (e.certs[k] || {}).fileUrl).length;
     const dest = personNodes.find(n => n.pos && samePerson(n.name, e.name) && !employees[n.id]);
-    if (dest) acts.push({ type: "migrate", id: e.id, toId: dest.id, name: e.name, from: e.pos, to: dest.pos, certs, data: { pos: dest.pos, name: dest.name, email: dest.email || e.email || "", phone: dest.phone || e.phone || "" } });
+    if (dest) acts.push({ type: "migrate", id: e.id, toId: dest.id, name: e.name, from: e.pos, to: dest.pos, certs, data: { pos: dest.pos, name: dest.name } });
     else acts.push({ type: "gone", id: e.id, name: e.name, pos: e.pos, certs });
   });
   return acts;
@@ -2777,15 +2765,15 @@ window.applySync = async function () {
     const b = FS.writeBatch(FS.db); const now = Date.now(); const who = sessionName(); const log = [];
     picked.forEach(a => {
       if (a.type === "move" || a.type === "promote" || a.type === "demote") { b.set(FS.doc(FS.db, "employees", a.id), Object.assign({}, a.data, { updatedAt: now, syncedAt: now, syncedBy: who }), { merge: true }); log.push((a.type === "move" ? "Moved " : a.type === "promote" ? "Promoted " : "Changed ") + a.name + ": " + (a.from === undefined ? "" : (a.type === "move" ? a.from : posLabel(a.from)) + " → ") + (a.type === "move" ? a.to : posLabel(a.to))); }
-      else if (a.type === "missing") { const id = "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); b.set(FS.doc(FS.db, "employees", id), { name: a.name, pos: a.pos, train: false, storeNum: a.store.num, storeDesc: a.store.fullName, phone: fmtPhone(a.phone), status: "A", source: "findmi", createdAt: now, updatedAt: now, syncedBy: who, certs: {} }); log.push("Added " + a.name + " (" + a.pos + " at " + a.store.name + ")"); }
-      else if (a.type === "migrate") { const old = employees[a.id]; const d = Object.assign({}, old, a.data, { updatedAt: now, syncedAt: now, migratedFrom: a.id }); delete d.id; delete d.talent; delete d.notes; b.set(FS.doc(FS.db, "employees", a.toId), d); b.delete(FS.doc(FS.db, "employees", a.id)); log.push("Migrated " + a.name + " → " + posLabel(a.to)); }
+      else if (a.type === "missing") { const id = "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); b.set(FS.doc(FS.db, "employees", id), { name: a.name, pos: a.pos, train: false, storeNum: a.store.num, storeDesc: a.store.fullName, status: "A", source: "findmi", createdAt: now, updatedAt: now, syncedBy: who, certs: {} }); if (canSaveContact() && a.phone) b.set(FS.doc(FS.db, "employee_contacts", id), { phone: fmtPhone(a.phone), updatedAt: now }); log.push("Added " + a.name + " (" + a.pos + " at " + a.store.name + ")"); }
+      else if (a.type === "migrate") { const old = employees[a.id]; const d = Object.assign(noContact(old), a.data, { updatedAt: now, syncedAt: now, migratedFrom: a.id }); delete d.id; delete d.talent; delete d.notes; b.set(FS.doc(FS.db, "employees", a.toId), d); b.delete(FS.doc(FS.db, "employees", a.id)); log.push("Migrated " + a.name + " → " + posLabel(a.to)); }
     });
     const snap = Object.assign({}, syncPlan.cur, { syncedBy: who, applied: log, hierarchyChanges: syncPlan.hier.map(x => x.text) });
     b.set(FS.doc(FS.db, "config", "findmi_snapshot"), snap);
     await b.commit();
     const migrated = picked.filter(a => a.type === "migrate").map(a => a.id);
     if (migrated.length) await FSync.markDeleted("employees", migrated);
-    for (const a of picked) if (a.type === "migrate") await dropTalent(a.id, a.toId);
+    for (const a of picked) if (a.type === "migrate") { await dropTalent(a.id, a.toId); await dropContact(a.id, a.toId); }
     if (picked.some(a => a.type === "move")) await FSync.markMoved("employees");
     fmSnapshot = snap;
     toast(picked.length ? picked.length + " roster update" + (picked.length === 1 ? "" : "s") + " applied" : "Snapshot saved");
@@ -2842,13 +2830,13 @@ function readScope() {   // undefined = not signed in, null = every store, else 
 window.LeadMiReadScope = readScope;
 let empStop = null, empKey = null;
 function gotEmployees(docs) {
-  const next = {}; Object.entries(docs).forEach(([id, d]) => next[id] = Object.assign({ id }, d));
-  employees = next; autoAlias = {}; leaderIds = null; render(); if (searchQ) renderSearch();
+  rawEmployees = docs; if (contactDocs) queueContactMove();
+  employees = joinContacts(docs); autoAlias = {}; leaderIds = null; render(); if (searchQ) renderSearch();
 }
 function syncEmployeeWatch() {
   if (!window.FS || !FS.db || !window.FSync) return;
   const sc = readScope();
-  syncTalentWatch();
+  syncTalentWatch(); syncContactWatch();
   // directors and District Managers also read records with no store (their own certificates); a store login doesn't
   const spec = sc ? { field: "storeNum", values: CODE_MODE && !(CLAIMS && CLAIMS.lmStores || []).includes("") ? sc : sc.concat([""]) } : null;
   const key = sc === undefined ? "none" : sc === null ? "all" : "stores:" + spec.values.join(",");

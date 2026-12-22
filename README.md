@@ -21,7 +21,7 @@ One-time setup:
 
 | Who | Sees | Can change |
 |---|---|---|
-| Admins (itsupport@, rahim@, claudia@, an `admins` entry in FindMi, or anyone ticked in Settings → **People & access** → Admins) | every store | everything: roster import, FindMi sync, settings, labor imports |
+| Admins (itsupport@, rahim@, claudia@, an `admins` entry in FindMi, or anyone ticked in Settings → **People & access** → Admins) | every store | everything: FindMi sync, settings, labor imports |
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
@@ -35,7 +35,7 @@ Talent and notes are only shown for people below your own level.
 
 **Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link and how to sign in (with codes on, there's no password to send; before that, their password), then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
 
-The database enforces the store limits (see Database rules). It also enforces two finer limits: talent and notes about someone can't be read by people at or below that person's level, and pay rates and salaries can't be read by anyone but admins.
+The database enforces the store limits (see Database rules). It also enforces two finer limits: talent and notes about someone can't be read by people at or below that person's level, and pay rates, salaries, and employees' phone numbers and emails can't be read by anyone but admins.
 
 ## Tabs
 
@@ -74,7 +74,8 @@ Load the full history once, then add the latest week whenever you like. Days alr
 
 | Collection | What |
 |---|---|
-| `employees` | roster, certificates (shared with TrainMi), no talent or notes |
+| `employees` | roster, certificates (shared with TrainMi), no talent, notes, phones, emails or Paycom codes |
+| `employee_contacts/{employees id}` | phone, work email and personal email, admins only. Settings → People & access → **Delete phones, emails and Paycom codes** empties it, gives records named after a Paycom code (`ee_…`) a new id, and sets `config/privacy.contactsOff`, after which nothing saves them again |
 | `talent_manager`, `talent_coach`, `talent_director`, `talent_admin` | potential, readiness and notes, keyed by the person's `employees` id. Each is named for the lowest role that may read it: about crew and AGMs, about GMs, about District Managers, about Directors and the VP. An admin's browser moves a record when the person changes store or position (`moveTalent` in `index.html`) |
 | `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
 | `labor_payroll/{from}_{to}` | one pay period's hours and pay rates (admins only) |
@@ -105,7 +106,7 @@ Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-train
 |---|---|
 | Not signed in | nothing |
 | GM, District Manager, Director | their own stores' people, certificates, punches, payroll hours, start dates, sales and bench plans, talent and notes about people below their level, plus shared settings |
-| Support, Viewer | every store, except pay rates and the HR report |
+| Support, Viewer | every store, except pay rates, the HR report and employees' phones and emails |
 | Admin | everything except sign-in codes |
 
 Only ticked editors (in their own stores) and admins can change people or bench plans; only admins can import or change settings. The TrainMi page has no sign-in, so it can't read the database under these rules.
