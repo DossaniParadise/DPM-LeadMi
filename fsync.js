@@ -153,7 +153,7 @@
   const live = {};   // col -> {docs, cb, key} for watched collections
   function watch(col, cb, onErr, sc) {
     let stops = [], alive = true;
-    if (sc && !sc.values.length) { cb({}); return () => {}; }
+    if (sc && !sc.values.length) { let on = true; Promise.resolve().then(() => { if (on) cb({}); }); return () => { on = false; }; }   // later, like a real answer: callers set their unsubscribe first
     const key = keyOf(col, sc);
     fresh(col, sc).then(c => {
       if (!alive) return;

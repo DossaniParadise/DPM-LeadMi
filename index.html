@@ -1746,10 +1746,15 @@ function renderSimBanner() {
   if (!b) { b = document.createElement("div"); b.id = "simBanner"; document.querySelector("header").after(b); }
   b.innerHTML = `<span class="tag">VIEWING AS</span><span><b>${esc(SESSION.name)}</b> · ${esc(ROLE_NAME[SESSION.role] || SESSION.role)} · ${SESSION.stores ? SESSION.stores.size + " store" + (SESSION.stores.size === 1 ? "" : "s") : "every store"} · editing is off</span><button class="btn xs" onclick="openViewAs()" title="View as someone else without going back to your account first">👁 Switch person</button><button class="btn xs primary" onclick="returnToMyAccount()">Back to my account</button>`;
 }
+// The Sales tab (forecasts, suggested labor and the SPMH tuning) is for admins only.
+function syncAdminTabs() {
+  const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (b) b.style.display = isAdmin() ? "" : "none";
+  if (!isAdmin() && currentTab === "home") setTab("staffing");
+}
 function applySession(sess) {
   SESSION = sess;
   if (CODE_MODE) startConfig();
-  document.body.classList.toggle("is-admin", isAdmin());
+  document.body.classList.toggle("is-admin", isAdmin()); syncAdminTabs();
   $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}</small>`;
   buildTree();
   focusId = seesAll() ? null : (findNode(sess.refId) ? sess.refId : null);
@@ -2626,7 +2631,7 @@ window.signOut = function () {
   CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } ADMIN_TICKS = {};
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
-  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin"); syncAdminTabs(); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; focusId = null; clearSearch();
@@ -2873,12 +2878,12 @@ function syncEmployeeWatch() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="fsync.js?v=20261221d"></script>
+<script src="fsync.js?v=20261222a"></script>
 <script src="labor.js?v=20261222c"></script>
 <script src="uploads.js?v=20261222a"></script>
 <script src="staffing.js?v=20261222d" onerror="this.remove()"></script>
 <script src="sales.js?v=20261221g"></script>
-<script src="home.js?v=20261221r"></script>
+<script src="home.js?v=20261222a"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
