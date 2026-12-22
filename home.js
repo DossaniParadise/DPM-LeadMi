@@ -517,7 +517,8 @@
   /* ---------- browser: render ---------- */
   const css = `
   .home { width: 100%; }
-  .home .hhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .home .hhead { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; margin: 0 0 12px; }
+  .home .hhead .btn { margin-left: auto; }
   .home .hhead h2 { font-family: var(--font-display); color: var(--navy); font-size: 1.15rem; letter-spacing: .04em; }
   .home .hhead .hsub { color: var(--muted); font-size: .8rem; }
   .home .hhead select { margin-left: auto; padding: 6px 8px; font-size: .85rem; }
@@ -1468,7 +1469,8 @@
     LMOrg.on("home", () => renderHome());
     const P = LMOrg.place(), A = LMOrg.at(P), have = new Set(nums);
     const tuneBtn = (() => { const T = tunePurview(); return T && T.length ? `<button class="btn primary" data-tuner>Tune</button>` : ""; })();   // all-stores admins tune from Settings
-    el.innerHTML = `<div class="home"><div class="hhead"><h2>${esc(A.here.kind === "all" ? "Today" : A.here.name)}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${tuneBtn}</div>
+    el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(A.here.kind === "all" ? "Today" : A.here.name)}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${tuneBtn}</div>
+      <div class="lm-sum" id="homeSum"></div><div class="lm-tools" id="homeTools"></div>
       <div id="homeOrg"><div class="hcard"><div class="hnote hupd">Building forecasts…</div></div></div>${P.level === "store" ? "" : `<details class="hcard hmore" style="margin-top:14px"${ui.more ? " open" : ""}><summary><b>Store table and where to look</b></summary><div id="homeBody" style="margin-top:8px"></div></details>`}</div>`;
     const more = el.querySelector(".hmore"); if (more) more.addEventListener("toggle", () => { ui.more = more.open; });
     // pictures for every store on a card (or in the row above an opened store)
@@ -1518,7 +1520,10 @@
     $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
       chip: n => { const a = agg(n); return a.n && a.lv != null ? `<span class="c-${LMTone.ideal(a.lv)}" data-tip="${attr(`Last full week: hours worked vs BK Ideal hours.\n${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`)}">${pctS(a.lv)}</span>` : ""; } });
     LMOrg.bind($("homeOrg"));
-    if (P.level !== "store") { const list = A.here.stores.map(x => x.num).filter(n => have.has(n)); if (list.length) { await multiView(list, seq); if (seq !== renderSeq) return; const v = $("homeBody") && $("homeBody").querySelector(".hvitals"), o = $("homeOrg"); if (v && o) { v.style.marginBottom = "14px"; o.parentNode.insertBefore(v, o); } } else $("homeBody").innerHTML = ""; }
+    // the numbers go in the fixed summary row at every level: a store's own, or the sum of the stores at this level
+    const toSum = v => { const S = $("homeSum"); if (v && S) { S.replaceChildren(...v.children); v.remove(); } };
+    if (P.level === "store") toSum($("homeOrg").querySelector(".hvitals"));
+    else { const list = A.here.stores.map(x => x.num).filter(n => have.has(n)); if (list.length) { await multiView(list, seq); if (seq !== renderSeq) return; toSum($("homeBody") && $("homeBody").querySelector(".hvitals")); } else $("homeBody").innerHTML = ""; }
   }
   function toggleGrp(t) {
     const dm = t.dataset.grp, open = !ui.open.has(dm);
