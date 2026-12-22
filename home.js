@@ -1552,6 +1552,30 @@
   }
   root.renderHome = renderHome;
   root.LMOpenTuner = () => openTuner(ui.store);   // Settings → Tune people formula
+  /* LeadMi's one people count for a store (the saved blend of weekly sales and hours), for Bench Plan's suggested goals
+     and Hire badges. Returns { crew, shift, label, why } or null while the store's sales load; "leadmi-goals" fires as
+     stores finish loading, so the caller redraws. Goals a manager typed in stay theirs: the caller only uses this
+     where nothing was typed. */
+  const GOALS = { key: "", v: {} }, GOALQ = new Set(); let goalBusy = false;
+  function goalLoad(num) {
+    if (ALLP[num] || TM.pics[num] || GOALQ.has(num) || !fsOK()) return; GOALQ.add(num); if (goalBusy) return; goalBusy = true;
+    const run = async () => { if (!INDEX) await loadMeta(); let k = 0;
+      while (GOALQ.size) { const batch = [...GOALQ].slice(0, 4); await Promise.all(batch.map(n => storePicture(n).then(p => { ALLP[n] = p; }, () => { ALLP[n] = { none: true }; }).then(() => GOALQ.delete(n))));
+        if (++k % 3 === 0 || !GOALQ.size) root.dispatchEvent(new Event("leadmi-goals")); }
+      goalBusy = false; };
+    setTimeout(run, 0);
+  }
+  root.LMPeopleGoal = function (num) {
+    num = String(num || ""); if (!num) return null;
+    const key = JSON.stringify(GUIDE.updatedAt || 0) + "|" + Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(",") + "|" + Object.keys(ALLP).length;
+    if (GOALS.key !== key) GOALS.key = key, GOALS.v = {};
+    if (num in GOALS.v) return GOALS.v[num];
+    const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return null; }
+    let out = null;
+    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G }), M = N && peopleBy(N);
+      if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to }; } catch (e) { out = null; }
+    return (GOALS.v[num] = out);
+  };
   // Where you are, shared with the other tabs (index.html setTab): a store opens that store, a District Manager unfolds their stores.
   root.LMSalesPlace = {
     get org() { return !!(root.LMOrg && LMOrg.stores().length); },   // on the shared ladder, PLACE is already where you are
