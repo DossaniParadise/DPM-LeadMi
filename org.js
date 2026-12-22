@@ -156,7 +156,9 @@
   function bind(el) {
     if (!el) return;
     el.querySelectorAll("[data-orgp]").forEach(t => {
-      const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return; let p = {}; try { p = JSON.parse(t.dataset.orgp); } catch (x) {} go(p); if (p.store) reveal(); };
+      const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
+        if (e && e.type === "click" && e.target.closest("[data-tip]") && e.target.closest("[data-tip]") !== t && matchMedia("(hover: none)").matches) return;   /* phones: a tap on a number shows its tip; tap the card's name to open it */
+        let p = {}; try { p = JSON.parse(t.dataset.orgp); } catch (x) {} go(p); if (p.store) reveal(); };
       t.addEventListener("click", goT);
       if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(); } });
     });
@@ -176,5 +178,25 @@
     return `<div class="org-acts" role="list">${list.length ? list.map(i => `<span role="listitem" class="org-act ${i.tone || "bad"}${i.tip ? " tmtip" : ""}"${tip(i.tip)}>${i.text}</span>`).join("") : `<span class="org-act ok">${esc(empty || "✓ Nothing to do here")}</span>`}</div>`;
   }
 
-  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, NODO, NODM };
+  /* ---------- hover tips on a card ----------
+     A card's number, broken down one level: a District Manager's card by store, a Director's by District Manager,
+     the company's by Director. Only stores already on the card, so nobody sees a store they can't open. */
+  function groups(n) {
+    const L = (n && n.stores) || [];
+    if (!n || n.kind === "dm" || n.kind === "store") return L.map(s => ({ name: `${s.name} #${s.num}`, stores: [s], nums: new Set([s.num]) }));
+    const key = n.kind === "do" ? "dm" : "do";
+    return [...new Set(L.map(s => s[key]))].map(k => { const G = L.filter(s => s[key] === k); return { name: k, stores: G, nums: new Set(G.map(s => s.num)) }; });
+  }
+  /* One line per group, worst first: f(group) -> { v: how bad (bigger first), t: the words } or null to leave it out.
+     head goes on top, foot at the bottom; past max lines the rest is summed up as "and N more". */
+  function tipLines(n, f, head, foot, max) {
+    max = max || 6;
+    const rows = groups(n).map(g => { const r = f(g); return r ? Object.assign({ name: g.name }, r) : null; }).filter(Boolean).sort((a, b) => b.v - a.v || a.name.localeCompare(b.name));
+    const out = [].concat(head || [], rows.slice(0, max).map(r => r.t ? `• ${r.name}: ${r.t}` : `• ${r.name}`));
+    if (rows.length > max) out.push(`• and ${rows.length - max} more`);
+    return out.concat(foot || []).filter(Boolean).join("\n");
+  }
+  const tipAttr = t => t ? ` tabindex="0" data-tip="${esc(t)}"` : "";
+
+  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);

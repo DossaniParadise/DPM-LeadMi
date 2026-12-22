@@ -1306,8 +1306,16 @@ function certOrgCard(n) {
   const a = aggregate(orgEmps(n)), fm = orgFm(n);
   const gm = n.kind === "store" && fm ? (fm.managers || []).find(m => /^gm$/i.test(m.title || "")) : null;
   return `${gm ? `<div class="sub">${esc("GM " + personName(gm.name))}</div>` : ""}${meterHtml(a)}
-    <div class="foot"><span>${n.kind === "store" ? `${a.total} ${a.total === 1 ? "person" : "people"}` : ""}</span><span>${a.tracked ? a.compliant + "/" + a.tracked + " certified" : ""}${a.missing + a.expired ? ` · <span class="c-bad">${a.missing + a.expired} gaps</span>` : ""}${a.expiring ? ` · <span class="c-warn">${a.expiring} expiring</span>` : ""}</span></div>
+    <div class="foot"><span>${n.kind === "store" ? `${a.total} ${a.total === 1 ? "person" : "people"}` : ""}</span><span>${a.tracked ? `<span class="tmtip"${certTipAttr(n, a, "ok")}>${a.compliant}/${a.tracked} certified</span>` : ""}${a.missing + a.expired ? ` · <span class="c-bad tmtip"${certTipAttr(n, a, "gaps")}>${a.missing + a.expired} gaps</span>` : ""}${a.expiring ? ` · <span class="c-warn tmtip"${certTipAttr(n, a, "soon")}>${a.expiring} expiring</span>` : ""}</span></div>
     ${fm && window.laborLine ? laborLine(fm) : ""}${fm ? talentCount(fm) : ""}`;
+}
+/* Hover tips on a card's certificate numbers: broken down one level (by store, District Manager or Director), worst first. */
+function certTipAttr(n, a, k) {
+  const brk = (f, head, foot) => n.kind === "store" ? [head, foot].filter(Boolean).join("\n") : LMOrg.tipLines(n, g => { const b = aggregate(orgEmps({ kind: "group", stores: g.stores })); return f(b); }, head, foot);
+  const t = k === "ok" ? brk(b => b.tracked ? { v: b.tracked - b.compliant, t: `${b.compliant} of ${b.tracked} certified` } : null, n.kind === "store" ? "People with every certificate they need." : "Least certified first:", "")
+    : k === "gaps" ? brk(b => b.missing + b.expired ? { v: b.missing + b.expired, t: [b.missing ? `${b.missing} missing` : "", b.expired ? `${b.expired} expired` : ""].filter(Boolean).join(", ") } : null, n.kind === "store" ? `${[a.missing ? a.missing + " missing" : "", a.expired ? a.expired + " expired" : ""].filter(Boolean).join(", ")}. Click "Gaps only" to see who.` : "Collect these, most first:", "")
+    : brk(b => b.expiring ? { v: b.expiring, t: `${b.expiring} expiring` } : null, `Renew within ${config.warnDays || 30} days${n.kind === "store" ? "." : ":"}`, "");
+  return ` tabindex="0" data-tip="${esc(t)}"`;
 }
 function certPanel(n) {
   const fm = orgFm(n), all = orgEmps(n), a = aggregate(all), list = all.filter(matchesView), onRoster = all.some(e => !e._ghost);
@@ -3070,11 +3078,11 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261222a"></script>
 <script src="labor.js?v=20261222e"></script>
 <script src="uploads.js?v=20261222c"></script>
-<script src="org.js?v=20261222a"></script>
-<script src="staffing.js?v=20261222k" onerror="this.remove()"></script>
+<script src="org.js?v=20261222b"></script>
+<script src="staffing.js?v=20261222l" onerror="this.remove()"></script>
 <script src="sales.js?v=20261222a"></script>
-<script src="home.js?v=20261222x"></script>
-<script src="closer.js?v=20261222g"></script>
+<script src="home.js?v=20261222y"></script>
+<script src="closer.js?v=20261222h"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>

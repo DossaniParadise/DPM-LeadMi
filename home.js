@@ -1381,13 +1381,23 @@
       const short = need.filter(N => N.have).reduce((a, N) => a + Math.max(0, N.crew - N.have.crew) + Math.max(0, N.shift - N.have.shift), 0);
       return { n: L.length, today: S(p => p.days[0].closed ? 0 : p.days[0].total), hrs: S(p => p.staff.hours || 0), week: S(p => p.weekVal), ly: S(p => p.weekLY), cmp: S(p => p.weekCmp), lv: ih ? ah / ih - 1 : null, ppl: need.reduce((a, N) => a + N.crew + N.shift, 0), short, hasNeed: need.length > 0, hasHave: need.some(N => N.have) };
     };
-    const lvPill = v => v == null ? "" : `<span class="pill ${v > 0.03 ? "bad" : v < -0.3 ? "warn" : "ok"}">${pctS(v)} vs Ideal</span>`;
+    const lvPill = (v, t) => v == null ? "" : `<span class="pill ${v > 0.03 ? "bad" : v < -0.3 ? "warn" : "ok"}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)} vs Ideal</span>`;
+    // Hover tips: each number on a District Manager's, Director's or the company's card, broken down one level, worst first.
+    const brk = (n, f, head, foot) => n.kind === "store" ? [head, foot].filter(Boolean).join("\n") : LMOrg.tipLines(n, g => { const a = agg(g); return a.n ? f(a) : null; }, head, foot);
+    const tipA = t => t ? ` tabindex="0" data-tip="${attr(t)}"` : "";
     const body = n => {
       const a = agg(n);
       if (!a.n) return `<div class="foot"><span class="hmuted">No sales history loaded</span></div>`;
-      return `<div class="foot"><span>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip" tabindex="0" data-tip="Suggested labor hours for today.\nFrom the sales forecast and the staffing guide.">${nf0.format(a.hrs)} hrs</span></span></div>
-        <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? `<span class="pill ${a.cmp >= a.ly ? "ok" : "warn"}">${pctS(a.cmp / a.ly - 1)} vs LY</span>` : ""}</span></div>
-        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip" tabindex="0" data-tip="You should have ${a.short} more ${a.short === 1 ? "person" : "people"}. (Need ${a.ppl} crew and shift managers for this week's sales)\nOpen a store to see who to hire.">${a.short} short</b>` : `<span class="c-ok tmtip" tabindex="0" data-tip="You have enough people for this week's sales. (Need ${a.ppl})">✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="This week's sales call for ${a.ppl} crew and shift managers.\nLoad the roster to compare with who you have.">${a.ppl} people needed</span>` : ""}</span><span>${lvPill(a.lv)}</span></div>`;
+      const T = {
+        today: brk(n, b => ({ v: b.today, t: usdK(b.today) }), n.kind === "store" ? "Sales forecast for today." : "Today's sales forecast:", ""),
+        hrs: brk(n, b => ({ v: b.hrs, t: `${nf0.format(b.hrs)} hrs` }), n.kind === "store" ? "Suggested labor hours for today, from the sales forecast." : "Suggested labor hours today:", ""),
+        ly: a.ly ? brk(n, b => b.ly ? { v: b.ly - b.cmp, t: pctS(b.cmp / b.ly - 1) } : null, n.kind === "store" ? "This week so far vs the same days last year." : "Vs last year, furthest behind first:", "") : "",
+        short: brk(n, b => b.hasHave && b.short ? { v: b.short, t: String(b.short) } : null, n.kind === "store" || !a.short ? (a.short ? `You should have ${a.short} more ${a.short === 1 ? "person" : "people"} for this week's sales. (Need ${a.ppl})` : `You have enough people for this week's sales. (Need ${a.ppl})`) : "Short for this week's sales:", ""),
+        lv: a.lv == null ? "" : brk(n, b => b.lv == null ? null : { v: Math.abs(b.lv), t: pctS(b.lv) }, n.kind === "store" ? "Last full week: hours worked vs BK Ideal hours." : "Last full week vs BK Ideal hours, furthest off first:", ""),
+      };
+      return `<div class="foot"><span class="tmtip"${tipA(T.today)}>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip"${tipA(T.hrs)}>${nf0.format(a.hrs)} hrs</span></span></div>
+        <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? `<span class="pill ${a.cmp >= a.ly ? "ok" : "warn"}"${tipA(T.ly)}>${pctS(a.cmp / a.ly - 1)} vs LY</span>` : ""}</span></div>
+        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip"${tipA(T.short)}>${a.short} short</b>` : `<span class="c-ok tmtip"${tipA(T.short)}>✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="This week's sales call for ${a.ppl} crew and shift managers.\nLoad the roster to compare with who you have.">${a.ppl} people needed</span>` : ""}</span><span>${lvPill(a.lv, T.lv)}</span></div>`;
     };
     const panel = n => {
       const p = pics[n.num];
