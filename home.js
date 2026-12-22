@@ -570,8 +570,8 @@
   .tmctl label, .tmcol label { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; }
   .tmbox .htsl input[type=range] { width: 320px; accent-color: var(--navy); } .tmbox .htsl b { font-size: 1.3rem; color: var(--navy); min-width: 3.2em; }
   .tmbox .hnote { font-size: .76rem; color: var(--muted); line-height: 1.5; margin: 4px 0; }
-  .tmcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(8, auto); column-gap: 12px; margin-top: 10px; }
-  .tmcol { grid-row: span 8; display: grid; grid-template-rows: subgrid; row-gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; align-content: start; }
+  .tmcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(9, auto); column-gap: 12px; margin-top: 10px; }
+  .tmcol { grid-row: span 9; display: grid; grid-template-rows: subgrid; row-gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; align-content: start; }
   @media (max-width: 900px) { .tmcols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 12px; } .tmcol { grid-row: auto; grid-template-rows: none; } }
   .tmviews { display: flex; gap: 6px; align-items: center; font-size: .78rem; color: var(--muted); margin-top: 8px; }
   .tmopen { font-size: .78rem; line-height: 1.45; }
@@ -1050,7 +1050,7 @@
     return `<details class="tmadj"><summary>Adjust this store only${own ? ` (${own > 0 ? "+" : "−"}${usd(Math.abs(own))} SPMH)` : ""}</summary>
         <label>SPMH ± $ <input type="number" step="1" data-tmadj="${esc(num)}" value="${own}" style="width:64px"></label>
         ${isAdminNow() ? (() => { const e = GUIDE.stores && GUIDE.stores[num], v = TM.lp[num] !== undefined ? TM.lp[num] : e && e.laborPct != null ? e.laborPct : null;
-          return `<label>Budgeted labor % for BK's formula <input type="number" min="5" max="45" step="0.5" data-tmlp="${esc(num)}" value="${v == null ? "" : v}" placeholder="${GUIDE.laborPct ? GUIDE.laborPct : "actual"}" style="width:64px"></label><span>Blank = ${GUIDE.laborPct ? `the company's ${GUIDE.laborPct}%` : "the store's actual labor %"}.</span>`; })() : ""}
+          return `<label>Budgeted labor % for BK's formula <input type="number" min="5" max="45" step="0.5" data-tmlp="${esc(num)}" value="${v == null ? "" : v}" placeholder="${GUIDE.laborPct ? GUIDE.laborPct : "–"}" style="width:64px"> %</label><div>Blank = ${GUIDE.laborPct ? `the company's ${GUIDE.laborPct}%` : "the store's actual labor %"}.</div>`; })() : ""}
         <button class="btn" data-tmsaveadj="${esc(num)}">Save for this store</button></details>`;
   }
   function tmWords(G) {
