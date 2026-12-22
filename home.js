@@ -1320,6 +1320,7 @@
     if (seq !== renderSeq) return;
     const nums = visibleStores();
     if (!INDEX || !nums.length) { el.innerHTML = `<div class="home"><div class="hcard"><h3>No sales history yet</h3><div class="hnote">${typeof isAllAdmin === "function" && isAllAdmin() ? "Load hourly sales in Settings → Sales history and forecasts will show up here." : "Forecasts show up here once an admin loads sales history."}</div></div></div>`; return; }
+    if (root.LMOrg && LMOrg.stores().length && nums.length > 1) return orgHome(el, nums, seq);
     if (ui.store && !nums.includes(ui.store)) ui.store = null;
     const single = nums.length === 1 ? nums[0] : ui.store;
     const opts = nums.length > 1 ? `<select id="homeStore"><option value="">All my stores (${nums.length})</option>${nums.map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1])).map(([n, nm]) => `<option value="${esc(n)}" ${n === single ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select>` : "";
@@ -1330,6 +1331,56 @@
       else await multiView(nums, seq);
     } catch (e) { console.warn("home", e); $("homeBody").innerHTML = `<div class="hcard"><div class="hnote">Couldn't build the forecast: ${esc(root.fsErrorText ? fsErrorText(e) : e.message)}</div></div>`; }
   }
+  /* Sales on the shared ladder (org.js): the same levels, cards and order as Bench Plan, Certifications and Closer stores.
+     Each card: this week's sales vs last year, last week vs BK Ideal, and people needed (from storePicture and weekNeed,
+     so they match the store's own page). An opened store shows its plan right under the row of stores. */
+  async function orgHome(el, nums, seq) {
+    LMOrg.on("home", () => renderHome());
+    const P = LMOrg.place(), A = LMOrg.at(P), have = new Set(nums);
+    const tuneBtn = (() => { const T = tunePurview(); return T === null || T.length ? `<button class="btn primary" data-tuner>Tune SPMH</button>` : ""; })();
+    el.innerHTML = `<div class="home"><div class="hhead"><h2>${esc(A.here.kind === "all" ? "Today" : A.here.name)}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${tuneBtn}</div>
+      <div id="homeOrg"><div class="hcard"><div class="hnote hupd">Building forecasts…</div></div></div>${P.level === "store" ? "" : `<details class="hcard hmore" style="margin-top:14px"${ui.more ? " open" : ""}><summary><b>Store table and where to look</b></summary><div id="homeBody" style="margin-top:8px"></div></details>`}</div>`;
+    const more = el.querySelector(".hmore"); if (more) more.addEventListener("toggle", () => { ui.more = more.open; });
+    // pictures for every store on a card (or in the row above an opened store)
+    const want = [...new Set(A.focus.stores.map(x => x.num).concat(P.store ? [P.store] : []))].filter(n => have.has(n)), pics = {};
+    for (let i = 0; i < want.length; i += 6) {
+      const part = await Promise.all(want.slice(i, i + 6).map(n => storePicture(n).catch(() => ({ num: n, none: true }))));
+      if (seq !== renderSeq) return;
+      part.forEach(p => { if (!p.none) pics[p.num] = p; });
+      const note = el.querySelector(".hupd"); if (note) note.textContent = `Building forecasts… ${Math.min(want.length, i + 6)} of ${want.length} stores`;
+    }
+    const agg = n => {
+      const L = n.stores.map(x => pics[x.num]).filter(Boolean), S = f => L.reduce((a, p) => a + (f(p) || 0), 0);
+      const lv = L.filter(p => p.lv && p.lv.last), ih = lv.reduce((a, p) => a + p.lv.last.ih, 0), ah = lv.reduce((a, p) => a + p.lv.last.ah, 0);
+      const need = L.map(p => weekNeed(p)).filter(Boolean);
+      const short = need.filter(N => N.have).reduce((a, N) => a + Math.max(0, N.crew - N.have.crew) + Math.max(0, N.shift - N.have.shift), 0);
+      return { n: L.length, today: S(p => p.days[0].closed ? 0 : p.days[0].total), hrs: S(p => p.staff.hours || 0), week: S(p => p.weekVal), ly: S(p => p.weekLY), cmp: S(p => p.weekCmp), lv: ih ? ah / ih - 1 : null, ppl: need.reduce((a, N) => a + N.crew + N.shift, 0), short, hasNeed: need.length > 0, hasHave: need.some(N => N.have) };
+    };
+    const lvPill = v => v == null ? "" : `<span class="pill ${v > 0.03 ? "bad" : v < -0.3 ? "warn" : "ok"}">${pctS(v)} vs Ideal</span>`;
+    const body = n => {
+      const a = agg(n);
+      if (!a.n) return `<div class="foot"><span class="hmuted">No sales history loaded</span></div>`;
+      return `<div class="foot"><span>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip" tabindex="0" data-tip="Suggested labor hours today, from the forecast and the staffing guide.">${nf0.format(a.hrs)} hrs</span></span></div>
+        <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? `<span class="pill ${a.cmp >= a.ly ? "ok" : "warn"}">${pctS(a.cmp / a.ly - 1)} vs LY</span>` : ""}</span></div>
+        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip" tabindex="0" data-tip="${a.ppl} people needed for this week's sales (crew plus shift managers), against who's on the roster.">${a.short} short</b>` : `<span class="c-ok tmtip" tabindex="0" data-tip="${a.ppl} people needed for this week's sales; the roster covers it.">✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="Crew plus shift managers this week's sales call for (by weekly sales).">${a.ppl} people needed</span>` : ""}</span><span>${lvPill(a.lv)}</span></div>`;
+    };
+    const panel = n => {
+      const p = pics[n.num];
+      const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${P.floor !== "store" ? `<button class="btn xs" data-orgp="${esc(JSON.stringify({ do: n.row.do, dm: n.row.dm, store: "" }))}">Close</button>` : ""}</div>`;
+      if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
+      const N = weekNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(a => a.c !== "ok" && !a.hol).length;
+      return head + LMOrg.actions([
+        V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed this week, by weekly sales, against who's on the roster." } : null,
+        IV ? { text: esc(IV.head), tone: IV.cls === "bad" ? "bad" : IV.cls === "warn" ? "warn" : "ok", tip: IV.sub } : null,
+        al ? { text: `${al} heads up`, tone: "warn", tip: "Sales spikes, overtime and other things to look at this week. See Heads up below." } : null,
+      ], "✓ Nothing to act on") + `<div id="homeBody" style="margin-top:10px">${storeView(p)}</div>`;
+    };
+    if (P.store) { ui.store = P.store; ui.day = 0; ui.lastPic = pics[P.store] || null; } else { ui.store = null; ui.lastPic = null; }
+    $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
+      chip: n => { const a = agg(n); return a.n && a.lv != null ? `<span class="${a.lv > 0.03 ? "c-bad" : "c-ok"}">${pctS(a.lv)}</span>` : ""; } });
+    LMOrg.bind($("homeOrg"));
+    if (P.level !== "store") { const list = A.here.stores.map(x => x.num).filter(n => have.has(n)); if (list.length) { await multiView(list, seq); if (seq !== renderSeq) return; const v = $("homeBody") && $("homeBody").querySelector(".hvitals"), o = $("homeOrg"); if (v && o) { v.style.marginBottom = "14px"; o.parentNode.insertBefore(v, o); } } else $("homeBody").innerHTML = ""; }
+  }
   function toggleGrp(t) {
     const dm = t.dataset.grp, open = !ui.open.has(dm);
     if (open) ui.open.add(dm); else ui.open.delete(dm);
@@ -1338,7 +1389,7 @@
   }
   function onClick(e) {
     const t = e.target.closest("tr.hgrp[data-grp]"); if (t) { toggleGrp(t); return; }
-    const r = e.target.closest(".row[data-store]"); if (r) { ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
+    const r = e.target.closest(".row[data-store]"); if (r) { if (root.LMOrg && LMOrg.stores().length) { LMOrg.go({ store: r.dataset.store }); LMOrg.reveal(); return; } ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
     const d = e.target.closest("[data-day]"); if (d && ui.lastPic) { ui.day = +d.dataset.day; $("homeBody").innerHTML = storeView(ui.lastPic); return; }
     if (e.target.closest("[data-tuner]")) { openTuner(ui.store); return; }
     const g = e.target.closest("[data-go]"); if (!g) return;
@@ -1377,6 +1428,7 @@
   root.renderHome = renderHome;
   // Where you are, shared with the other tabs (index.html setTab): a store opens that store, a District Manager unfolds their stores.
   root.LMSalesPlace = {
+    get org() { return !!(root.LMOrg && LMOrg.stores().length); },   // on the shared ladder, PLACE is already where you are
     get: () => ({ store: ui.store || "" }),
     set(p) { ui.store = p.store || null; ui.day = 0; if (p.dm) ui.open = new Set([p.dm]); }
   };
