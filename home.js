@@ -1453,7 +1453,7 @@
     };
     const panel = n => {
       const p = pics[n.num];
-      const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${P.floor !== "store" ? `<button class="btn xs" data-orgp="${esc(JSON.stringify({ do: n.row.do, dm: n.row.dm, store: "" }))}">Close</button>` : ""}</div>`;
+      const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div>`;
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
       const N = weekNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(a => a.c !== "ok" && !a.hol).length;
       return head + LMOrg.actions([

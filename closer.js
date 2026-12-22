@@ -148,7 +148,7 @@
     const atStore = P.level === "store";
     $("clsOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm">${body(n)}</div>`,
       chip: n => { const k = count(n); return k.c ? `<span class="c-warn">${k.c}</span>` : '<span class="c-ok">✓</span>'; },
-      panel: n => { const k = count(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${P.floor !== "store" ? `<button class="btn xs" data-orgp="${esc(JSON.stringify({ do: n.row.do, dm: n.row.dm, store: "" }))}">Close</button>` : ""}</div>
+      panel: n => { const k = count(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div>
         ${LMOrg.actions([k.c ? { text: `${plural(k.c, "person", "people")} closer to another store`, tone: "warn", tip: `Their home ZIP is at least ${ui.min} miles closer to another store of the same brand.\nAsk if they\'d like to move there.` } : null, k.f ? { text: `${k.f} could fill a short store`, tip: "The closer store is short on people in their role.\nMoving them helps both of you." } : null, k.z ? { text: `${k.z} without a home ZIP`, tone: "info", tip: "We can\'t check them without a home ZIP.\nImport the HR report in Settings → Uploads." } : null], "✓ Everyone lives closest to this store")}
         <div class="box" style="margin-top:8px">${html}</div>`; } });
     LMOrg.bind($("clsOrg"));
