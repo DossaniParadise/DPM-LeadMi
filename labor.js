@@ -308,11 +308,15 @@
     }
     ["punches", "payroll", "people", "payrollPeriods"].forEach(k => all[k + "_view"] = LM[k]);
   }
+  LM.rateOf = eid => (payIdx[eid] && payIdx[eid].rate) || null;   // admins only: nobody else's data has rates
   function rebuildIndexes() {
     applyScope(); rebuildHr();
-    // rate + role: latest payroll seen for each person (labor_people), falling back to the newest payroll file
-    payIdx = {}; LM.payroll.forEach(p => payIdx[p.empId] = p);
-    Object.entries(LM.people || {}).forEach(([eid, p]) => { if (p.rate) payIdx[eid] = Object.assign({}, payIdx[eid] || {}, { empId: eid, rate: p.rate, role: p.payRole || (payIdx[eid] || {}).role || p.role, name: (payIdx[eid] || {}).name || p.name, store: (payIdx[eid] || {}).store || p.store, ot: 0 }); });
+    // rate + role: each person's newest payroll row. Only an admin's rows carry rates; everyone else gets the role and hours.
+    payIdx = {}; (LM.payrollPeriods || []).forEach(pp => pp.rows.forEach(r => payIdx[r.empId] = r));
+    Object.entries(LM.people || {}).forEach(([eid, p]) => {
+      const old = (LM.oldRates || {})[eid], cur = payIdx[eid]; if (cur && (cur.rate || !old)) return;
+      if (old || (LM.costs && p.payRole)) payIdx[eid] = Object.assign({ name: p.name, store: p.store }, cur || {}, { empId: eid, rate: old ? old.rate : 0, role: (cur && cur.role) || (old && old.role) || p.payRole || p.role, ot: 0 });
+    });
     // People with no payroll rate yet (new hires since the last payroll file) get their store's median rate for their role
     rateMed = {};
     const bag = {}; const add = (k, v) => (bag[k] = bag[k] || []).push(v);
@@ -365,11 +369,19 @@
   const PAY_ANCHOR = "2026-12-28", PAY_DAYS = 14;
   const dayNum = iso => Math.round(Date.parse(iso + "T00:00:00Z") / 864e5);
   function periodOf(iso) { const k = Math.floor((dayNum(iso) - dayNum(PAY_ANCHOR)) / PAY_DAYS), f = addDays(PAY_ANCHOR, k * PAY_DAYS); return { from: f, to: addDays(f, PAY_DAYS - 1) }; }
-  const payPeriod = () => (LM.payrollPeriods || []).find(p => p.from === ui.from && p.to === ui.to) || null;
+  const payPeriod = (from = ui.from, to = ui.to) => (LM.payrollPeriods || []).find(p => p.from === from && p.to === to) || null;
   const usePayrollOT = () => !!payPeriod();
 
-  function compute() {
-    const from = ui.from, to = ui.to, pp = payPeriod(), payOT = !!pp, ppIdx = {};
+  // What a store's hours cost on a day, for people who can't see pay: the store's blended rate for that pay period,
+  // or the nearest period that has one
+  function blendedRate(store, day) {
+    const R = (LM.costs[store] || {}).rates || {}, p = periodOf(day), k = p.from + "_" + p.to;
+    if (R[k] != null) return R[k];
+    let best = null; Object.keys(R).forEach(x => { const gap = Math.abs(dayNum(x.slice(0, 10)) - dayNum(p.from)); if (!best || gap < best.gap) best = { gap, v: R[x] }; });
+    return best ? best.v : 0;
+  }
+  function compute(from = ui.from, to = ui.to) {
+    const pp = payPeriod(from, to), payOT = !!pp, ppIdx = {};
     if (pp) pp.rows.forEach(r => ppIdx[r.empId] = r);
     const stores = {}, info = {};
     const S = num => stores[num] || (stores[num] = { num, info: info[num] || (info[num] = storeInfo(num)), hours: 0, hourlyHours: 0, otHours: 0, cost: 0, hcost: 0, salCost: 0, uncostedHours: 0, emps: {}, days: {}, adj: 0 });
@@ -405,6 +417,11 @@
         }
         s.headcount[e.role] = (s.headcount[e.role] || 0) + 1; s.hc++;
       });
+      if (LM.costs) {   // no pay rates here: cost comes from the store's blended rate, everyone included
+        const exact = ((LM.costs[s.num] || {}).rates || {})[from + "_" + to];
+        s.cost = exact != null ? s.hours * exact : Object.entries(s.days).reduce((a, [d, v]) => a + Object.values(v).reduce((x, y) => x + y, 0) * blendedRate(s.num, d), 0);
+        s.hcost = s.hours ? s.cost * s.hourlyHours / s.hours : 0; s.salCost = 0; s.salMissing = 0;
+      }
       s.otPct = pct(s.otHours, s.hourlyHours);
       s.avgRate = s.hourlyHours ? s.hcost / s.hourlyHours : 0;
     });
@@ -446,9 +463,12 @@
   /* ---------- storage: shared Firestore (same project as the roster) ----------
      labor_days/{store}_{YYYY-MM}  punches for one store and month; an import replaces the dates it covers
      labor_payroll/{from}_{to}     one pay period's totals and rates
-     labor_pay_store/{from}_{to}_{store}, labor_hr_store/{store}   per-store copies of labor_payroll and labor_hr/roster,
-                                   for people limited to their own stores (syncStoreCopies)
-     labor_people/{eid}            everyone seen in punches: store, role, rate, first/last seen, status, events
+                                   (admins only; the rules refuse everyone else)
+     labor_pay_store/{from}_{to}_{store}, labor_hr_store/{store}, labor_cost_store/{store}
+                                   what everyone who isn't an admin reads instead, one store per document: payroll hours
+                                   without rates, start dates without salaries or ZIPs, and the store's blended cost per
+                                   hour for each pay period (syncStoreCopies)
+     labor_people/{eid}            everyone seen in punches: store, role, first/last seen, status, events (never pay)
      labor_imports/{at}            import log (dates, files, counts, who)
      labor_hr/roster               one-time HR report: names, stores, hire + seniority dates, salaried pay
      Employee IDs are stored as a one-way hash (eid), never the raw payroll reference. */
@@ -467,6 +487,7 @@
   function monthsBetween(from, to) { const out = []; let [y, m] = from.split("-").map(Number); const [ty, tm] = to.split("-").map(Number); while (y < ty || (y === ty && m <= tm)) { out.push(y + "-" + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return out; }
   const packP = p => ({ d: p.date, e: p.empId, f: p.first, l: p.last, r: p.role, i: p.inAt, o: p.outAt, h: p.hours, a: p.adj || "", tc: p.timecard || "" });
   const unpackP = (store, group, x) => ({ store, date: x.d, empId: x.e, first: x.f, last: x.l, role: x.r, inAt: x.i, outAt: x.o, hours: x.h, adj: x.a, timecard: x.tc, group });
+  // tot is hours, not pay
   const packR = r => ({ store: r.store, e: r.empId, tc: r.timecard || "", n: r.name, r: r.role, rate: r.rate, reg: r.reg, ot: r.ot, prem: r.prem, tot: r.total });
   const unpackR = x => ({ store: x.store, empId: x.e, timecard: x.tc, name: x.n, role: x.r, rate: x.rate, reg: x.reg, ot: x.ot, prem: x.prem, total: x.tot });
   const fsReady = () => window.FS && FS.db && FS.getDocs;
@@ -504,18 +525,22 @@
     loadScope = sc;
     // a person limited to some stores keeps no copies of other stores' data from an earlier, wider sign-in on this browser
     if (sc) {
-      await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store"].map(c => FSync.keepOnly(c, sc))
-        .concat(FSync.keepOnly("bench", { field: "fmStore", values: sc.values }), FSync.keepOnly("labor_payroll", { field: "none", values: [] })));
+      await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store", "labor_cost_store"].map(c => FSync.keepOnly(c, sc))
+        .concat(FSync.keepOnly("bench", { field: "fmStore", values: sc.values })));
     }
     const admin = typeof isAdmin === "function" && isAdmin();
+    if (!admin) await FSync.keepOnly("labor_payroll", { field: "none", values: [] });   // pay rates
     $("labNote").textContent = "Loading labor data…";
     try {
       const rows = o => Object.entries(o).map(([id, d]) => Object.assign({ _id: id }, d));
-      // Payroll periods and the HR report cover every store in one document, so only people who see every store read those.
-      // Everyone else reads the per-store copies an admin's browser keeps up to date (syncStoreCopies).
+      // Payroll periods and the HR report cover every store in one document, with pay rates and salaries, so only admins read those.
+      // Everyone else reads the per-store copies without pay that an admin's browser keeps up to date (syncStoreCopies).
       const hrDoc = id => admin ? FS.getDoc(FS.doc(FS.db, "labor_hr", id)).catch(() => null) : null;
-      const [peopleById, pays, imps, hr, hrl, hrCopies] = await Promise.all([FSync.load("labor_people", sc), sc ? FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))) : FSync.load("labor_payroll").then(rows), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
-        admin ? {} : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; })]);
+      const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
+        admin ? {} : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
+        admin ? null : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates")]);
+      LM.costs = costs;   // null for an admin, who works costs out from the pay rates
+      LM.oldRates = oldRates && oldRates.exists() ? oldRates.data().rates || {} : {};
       LM.hrByEid = {}; Object.values(hrCopies).forEach(d => (d.rows || []).forEach(r => LM.hrByEid[r.e] = r));
       LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
@@ -527,10 +552,11 @@
       const first = LM.imports.reduce((m, x) => !m || x.from < m ? x.from : m, "");
       LM.available = last ? { from: first, to: last } : null;
       if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
+      if (admin) await moveOldRates();
       await migrateOldTerms();
-      if (admin && !sc) syncStoreCopies(pays).catch(e => console.warn("store copies", e));
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
     afterData(true);
+    if (admin && !sc && !LM.loadError) queueCopies();
   }
   // one payroll period, put back together from this person's stores: {_id, from, to, rows}
   function joinPay(docs) {
@@ -538,35 +564,72 @@
     docs.forEach(d => { const k = d.from + "_" + d.to, p = by[k] = by[k] || { _id: k, from: d.from, to: d.to, rows: [] }; p.rows = p.rows.concat(d.rows || []); });
     return Object.values(by).filter(p => p.rows.length);
   }
-  /* Per-store copies of the two documents that cover every store, so the database rules can hand each person
-     only their own stores: labor_pay_store/{from}_{to}_{store} and labor_hr_store/{store} (no home ZIPs).
-     Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice. */
+  /* Per-store copies of the documents that cover every store, with pay taken out, so the database rules can hand each
+     person only their own stores and nobody but an admin can download what someone earns:
+       labor_pay_store/{from}_{to}_{store}   payroll hours, no rates
+       labor_hr_store/{store}                start dates, no salaries or home ZIPs
+       labor_cost_store/{store}              rates: {"{from}_{to}": cost per hour worked, hourly and salaried together}
+     Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice.
+     The rules refuse copies without v: COPY_V, so a tab still running an older version can't put pay back. */
+  const COPY_V = 2;
   const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + "." + s.length; };
-  async function syncStoreCopies(pays) {
+  let copying = Promise.resolve();
+  function queueCopies() { copying = copying.then(syncStoreCopies).catch(e => console.warn("store copies", e)); return copying; }
+  // {"{from}_{to}": {store: cost per hour}} for every pay period and payroll file whose punches are all loaded here
+  function blendedRates() {
+    const av = LM.available, out = {}; if (!av) return out;
+    payPeriods().concat(LM.payrollPeriods || []).forEach(p => {
+      const from = p.from < av.from ? av.from : p.from, to = p.to > av.to ? av.to : p.to;
+      if (from > to || monthsBetween(from, to).some(m => !loadedMonths.has(m))) return;
+      const o = {}; compute(p.from, p.to).list.forEach(s => { if (s.hours > 0 && s.cost > 0) o[s.num] = Math.round(s.cost / s.hours * 1e4) / 1e4; });
+      if (Object.keys(o).length) out[p.from + "_" + p.to] = o;
+    });
+    return out;
+  }
+  async function syncStoreCopies() {
+    if (!(typeof isAdmin === "function" && isAdmin()) || LM.costs) return;
     const ref = FS.doc(FS.db, "labor_hr", "store_copies"), snap = await FS.getDoc(ref);
-    const was = snap.exists() ? snap.data() : {}, next = { pay: Object.assign({}, was.pay), hr: was.hr || {} }, ops = [], now = Date.now();
+    let was = snap.exists() ? snap.data() : {}; const again = was.v !== COPY_V;   // copies from before pay was taken out: write them all again
+    const next = { v: COPY_V, pay: Object.assign({}, was.pay), hr: was.hr || {}, cost: Object.assign({}, was.cost) }, ops = [], now = Date.now();
     const byStore = (rows, key) => { const o = {}; rows.forEach(r => { const s = String(key(r) || ""); if (s && !s.includes("/")) (o[s] = o[s] || []).push(r); }); return o; };
     const copy = (old, groups, sig, col, id, extra) => {
-      if (old && old.sig === sig) return old;
+      if (old && old.sig === sig && !again) return old;
       const stores = Object.keys(groups).sort();
       // a store that dropped out of a re-imported file gets an empty copy
-      new Set(stores.concat((old && old.stores) || [])).forEach(s => ops.push([col, id(s), Object.assign({ store: s, rows: groups[s] || [], updatedAt: now }, extra)]));
+      new Set(stores.concat((old && old.stores) || [])).forEach(s => ops.push([col, id(s), Object.assign({ v: COPY_V, store: s, rows: groups[s] || [], updatedAt: now }, extra)]));
       return { sig, stores };
     };
-    pays.forEach(p => { const k = p.from + "_" + p.to; next.pay[k] = copy(next.pay[k], byStore(p.rows || [], r => r.store), (p.importedAt || p.updatedAt || 0) + "." + (p.rows || []).length, "labor_pay_store", s => k + "_" + s, { from: p.from, to: p.to }); });
+    (LM.payrollPeriods || []).forEach(p => {
+      const k = p.from + "_" + p.to, groups = byStore(p.rows.map(r => ({ store: r.store, e: r.empId, n: r.name, r: r.role, reg: r.reg, ot: r.ot })), r => r.store);
+      next.pay[k] = copy(next.pay[k], groups, hash(JSON.stringify(groups)), "labor_pay_store", s => k + "_" + s, { from: p.from, to: p.to });
+    });
     if ((LM.hrRows || []).length) {
-      rebuildHr();
-      const rows = Object.keys(hrIdx).sort().map(eid => { const r = hrIdx[eid], x = { e: eid, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" }; if (r.y) x.y = r.y; return x; });
+      const rows = Object.keys(hrIdx).sort().map(eid => { const r = hrIdx[eid]; return { e: eid, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" }; });
       const groups = byStore(rows, r => (LM.people[r.e] || {}).store);
       next.hr = copy(next.hr, groups, hash(JSON.stringify(groups)), "labor_hr_store", s => s, {});
     }
+    const cost = {};
+    Object.entries(blendedRates()).forEach(([k, o]) => { const sig = hash(JSON.stringify(o)); if (next.cost[k] === sig) return; next.cost[k] = sig; Object.entries(o).forEach(([s, v]) => (cost[s] = cost[s] || {})[k] = v); });
+    Object.entries(cost).forEach(([s, rates]) => ops.push(["labor_cost_store", s, { v: COPY_V, store: s, rates, updatedAt: now }]));
     if (!ops.length) return;
     // the note of what was written goes last, so an interrupted run starts over next time
     ops.push(["labor_hr", "store_copies", Object.assign(next, { updatedAt: now })]);
     for (let i = 0; i < ops.length; i += 200) {
-      const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d)); await b.commit();
+      const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d, c === "labor_cost_store" ? { merge: true } : {})); await b.commit();
     }
-    console.info("LeadMi: updated " + (ops.length - 1) + " per-store payroll and HR copies");
+    console.info("LeadMi: updated " + (ops.length - 1) + " per-store copies");
+  }
+  // Pay rates used to sit on labor_people, which a store's GM, DM and DO read. Move them to labor_hr (admins only).
+  async function moveOldRates() {
+    const has = Object.entries(LM.people || {}).filter(([, p]) => "rate" in p); if (!has.length) return;
+    const now = Date.now();
+    has.forEach(([eid, p]) => { if (p.rate) LM.oldRates[eid] = { rate: p.rate, role: p.payRole || p.role || "" }; });
+    await FS.setDoc(FS.doc(FS.db, "labor_hr", "old_rates"), { rates: LM.oldRates, updatedAt: now });
+    for (let i = 0; i < has.length; i += 400) {
+      const b = FS.writeBatch(FS.db); has.slice(i, i + 400).forEach(([eid]) => b.set(FS.doc(FS.db, "labor_people", eid), { rate: FS.deleteField(), updatedAt: now }, { merge: true })); await b.commit();
+    }
+    has.forEach(([, p]) => { delete p.rate; });
+    console.info("LeadMi: moved " + has.length + " pay rates out of the store records");
   }
   // One-time repairs, run when an admin loads (each is a no-op once fixed):
   //  - imports before the check-with-GM change marked people "left" after 2 weeks with no punches: they become "check with GM"
@@ -603,7 +666,7 @@
   // Upload reminders (banner + Settings → Uploads) live in uploads.js
   function weeklyPrompt() { if (window.LMUploads) window.LMUploads.refresh(); }
   function fire() { window.dispatchEvent(new CustomEvent("leadmi-data")); }   // each tab re-renders itself if it's the one showing
-  async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); invalidate(); } }
+  async function ensureRange() { if (!LM.available || !fsReady()) return; const ms = monthsBetween(ui.from < LM.available.from ? LM.available.from : ui.from, ui.to); if (ms.some(m => !loadedMonths.has(m))) { $("labNote").textContent = "Loading…"; await loadMonths(ms); rebuildIndexes(); invalidate(); queueCopies(); } }
 
   /* ---------- import: preview the change, then apply (like FindMi's batch import) ---------- */
   let pending = {}, plan = null;
@@ -859,7 +922,7 @@
       }
       // people
       const people = Object.assign({}, LM.people || {});
-      const touch = (eid, fn) => { const p = people[eid] = Object.assign({ events: [] }, people[eid] || {}); fn(p); p.updatedAt = now; ops.push(["labor_people", eid, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "_id"))]); };
+      const touch = (eid, fn) => { const p = people[eid] = Object.assign({ events: [] }, people[eid] || {}); fn(p); p.updatedAt = now; ops.push(["labor_people", eid, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "_id" && k !== "rate"))]); };
       if (P) {
         const hireSet = new Set(plan.hires.map(x => x.eid)), reSet = new Set(plan.rehires.map(x => x.eid)), trSet = new Set(plan.transfers.map(x => x.eid));
         const histSet = new Set((plan.history || []).map(x => x.eid)), unSet = new Set((plan.unhire || []).map(x => x.eid));
@@ -882,7 +945,7 @@
         plan.checks.forEach(t => touch(t._id, p => { p.status = "check"; p.checkSince = plan.to; p.events.push({ t: "check", d: plan.to, last: t.lastSeen, store: t.store, role: t.role }); }));
         plan.terms.forEach(t => touch(t._id, p => { p.status = "inactive"; p.events.push({ t: "term", d: plan.from, last: t.lastSeen, store: t.store, role: t.role, auto: true }); }));
       }
-      if (payRows) payRows.forEach(r => touch(r.empId, p => { p.rate = r.rate; p.payRole = r.role; if (!p.name) p.name = payName(r.name); if (!p.store) p.store = r.store; if (!p.status) p.status = "active"; }));
+      if (payRows) payRows.forEach(r => touch(r.empId, p => { p.payRole = r.role; if (!p.name) p.name = payName(r.name); if (!p.store) p.store = r.store; if (!p.status) p.status = "active"; }));
       if (P) ops.push(["labor_imports", String(now), { updatedAt: now, at: now, by: who, from: plan.from, to: plan.to, files: [P && P.name, R && R.name].filter(Boolean), counts: { punches: P.rows.length, people: Object.keys(plan.seen).length, hires: plan.hires.length, rehires: plan.rehires.length, transfers: plan.transfers.length, checks: plan.checks.length, terms: plan.terms.length }, baseline: plan.baseline }]);
       if (pending.hr) ops.push(["labor_hr", "roster", { rows: pending.hr.rows, at: now, by: who, file: pending.hr.name, updatedAt: now }]);
       const boxes = [...document.querySelectorAll("#labImpList .hr-link")];
@@ -1008,12 +1071,14 @@
     fillDmFilter(all); fillPeriods();
     const q = ui.q.toLowerCase();
     const shown = all.filter(s => (!ui.dm || (s.info.dmId || s.info.dmName) === ui.dm) && (!q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q)));
-    $("labNote").innerHTML = usePayrollOT()
+    if (LM.costs) $("labNote").innerHTML = tipHtml(`Hours come from time punches. ${usePayrollOT() ? "Overtime comes from the payroll file." : `Overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week.`} Cost = hours × the store's average cost per hour for that pay period, hourly and salaried staff together. Individual pay is visible to admins only.`, "How it's calculated");
+    else $("labNote").innerHTML = usePayrollOT()
       ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. People with no payroll rate yet use their store's typical rate for their role. Salaried managers cost their annual salary from the HR report, spread over the days shown and split by hours if they work at more than one store.", "How it's calculated")
       : tipHtml(`This date range doesn't match a payroll period, so overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week. Salaried managers cost their annual salary from the HR report, spread over the days shown.`, "Overtime estimated");
+    const pay = typeof isAdmin === "function" && isAdmin();   // a store's salaried total is one or two people's pay
     const T = { hours: 0, hourly: 0, ot: 0, cost: 0, hcost: 0, sal: 0, salMissing: 0, unc: 0, hc: 0, roles: {}, days: {} };
     shown.forEach(s => {
-      T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.hcost += s.hcost; T.sal += s.salCost; T.salMissing += s.salMissing || 0; T.unc += s.uncostedHours; T.hc += s.hc;
+      T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.hcost += s.hcost; T.sal += pay ? s.salCost : 0; T.salMissing += s.salMissing || 0; T.unc += s.uncostedHours; T.hc += s.hc;
       ROLES.forEach(r => T.roles[r.key] = (T.roles[r.key] || 0) + (s.headcount[r.key] || 0));
       Object.entries(s.days).forEach(([d, v]) => { const D = T.days[d] || (T.days[d] = {}); Object.entries(v).forEach(([r, h]) => D[r] = (D[r] || 0) + h); });
     });
@@ -1023,7 +1088,7 @@
       <div class="stat"><div class="l">Stores</div><div class="v">${shown.length}</div><div class="s">${dayLabel(ui.from, true)} – ${dayLabel(ui.to, true)} · ${nDays} day${nDays === 1 ? "" : "s"}</div></div>
       <div class="stat"><div class="l">Hours worked</div><div class="v">${nf0.format(T.hours)}</div><div class="s">${nf0.format(T.hours / nDays)} / day · ${nf0.format(T.unc)} salaried</div></div>
       <div class="stat ${otp >= OT_BAD_PCT ? "bad" : otp >= OT_WARN_PCT ? "warn" : ""}"><div class="l">Overtime${usePayrollOT() ? "" : " (est.)"}</div><div class="v">${nf0.format(T.ot)} <span style="font-size:.9rem;">hrs</span></div><div class="s">${nf1.format(otp)}% of hourly hours</div></div>
-      <div class="stat"><div class="l">Est. labor cost</div><div class="v">${usd0.format(T.cost)}</div><div class="s">${T.sal ? `${usd0.format(T.hcost)} hourly · ${usd0.format(T.sal)} salaried${T.salMissing ? tipHtml(`${T.salMissing} salaried manager${T.salMissing === 1 ? " has" : "s have"} no salary on file (not matched in the HR report), so ${T.salMissing === 1 ? "they aren't" : "they aren't"} costed.`) : ""}` : `hourly staff · ${usd2.format(T.hourly ? T.hcost / T.hourly : 0)} / hr avg`}</div></div>
+      <div class="stat"><div class="l">Est. labor cost</div><div class="v">${usd0.format(T.cost)}</div><div class="s">${T.sal ? `${usd0.format(T.hcost)} hourly · ${usd0.format(T.sal)} salaried${T.salMissing ? tipHtml(`${T.salMissing} salaried manager${T.salMissing === 1 ? " has" : "s have"} no salary on file (not matched in the HR report), so ${T.salMissing === 1 ? "they aren't" : "they aren't"} costed.`) : ""}` : LM.costs || !pay ? `${usd2.format(T.hours ? T.cost / T.hours : 0)} / hr avg, everyone` : `hourly staff · ${usd2.format(T.hourly ? T.hcost / T.hourly : 0)} / hr avg`}</div></div>
       <div class="stat"><div class="l">Headcount</div><div class="v">${nf0.format(T.hc)}</div><div class="s">${ROLES.map(r => `${T.roles[r.key] || 0} ${r.label.toLowerCase()}`).join(" · ")}</div></div>
     </div>`;
     const sel = ui.sel && all.find(x => x.num === ui.sel || (x.info.node && x.info.node.num === ui.sel));

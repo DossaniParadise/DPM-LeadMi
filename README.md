@@ -35,7 +35,7 @@ Talent and notes are only shown for people below your own level.
 
 **Emailing someone their login:** Settings → *Email someone their login*. Pick a person or store from FindMi and LeadMi writes the email with the app link and how to sign in (with codes on, there's no password to send; before that, their password), then opens it in your email app or copies it. Store passwords are filled in automatically. Role passwords are only saved as a hash, so you type the role's password once; LeadMi checks it against the hash and doesn't save it. While a role password isn't set, the email says to sign in with the email alone.
 
-The database enforces the store limits (see Database rules). Two finer limits are still only on screen: a person's talent notes are hidden from people at or below their level, and individual pay is hidden from non-admins, but both are in the store records that the store's own GM, DM and DO can read.
+The database enforces the store limits (see Database rules). It also enforces two finer limits: talent and notes about someone can't be read by people at or below that person's level, and pay rates and salaries can't be read by anyone but admins.
 
 ## Tabs
 
@@ -74,11 +74,12 @@ Load the full history once, then add the latest week whenever you like. Days alr
 
 | Collection | What |
 |---|---|
-| `employees` | roster, certificates (shared with TrainMi), plus `talent` and `notes` |
+| `employees` | roster, certificates (shared with TrainMi), no talent or notes |
+| `talent_manager`, `talent_coach`, `talent_director`, `talent_admin` | potential, readiness and notes, keyed by the person's `employees` id. Each is named for the lowest role that may read it: about crew and AGMs, about GMs, about District Managers, about Directors and the VP. An admin's browser moves a record when the person changes store or position (`moveTalent` in `index.html`) |
 | `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
-| `labor_payroll/{from}_{to}` | one pay period's totals and pay rates |
-| `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}` | per-store copies of `labor_payroll` and `labor_hr/roster` (without home ZIPs), for people limited to their own stores. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
-| `labor_people/{eid}` | everyone seen in punches: store, role, rate, first/last seen, active/inactive, events |
+| `labor_payroll/{from}_{to}` | one pay period's hours and pay rates (admins only) |
+| `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}`, `labor_cost_store/{store}` | what everyone who isn't an admin reads, one store per document: payroll hours without rates, start dates without salaries or home ZIPs, and the store's blended cost per hour for each pay period. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
+| `labor_people/{eid}` | everyone seen in punches: store, role, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; no hourly pay rates, which come from RTI payroll) |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
@@ -94,7 +95,7 @@ The Today tab (`home.js`) keeps the `sales_hourly` months it reads in a separate
 
 Employee IDs from the punch and payroll files are stored only as a one-way hash (`eid`). No payroll or punch data is in this repository.
 
-Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers have no rate, so their hours are counted but not costed.
+Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers cost their salary from the HR report, spread over the days. That is what an admin sees. Everyone else's cost is hours × the store's blended cost per hour for the pay period (`labor_cost_store`), so whole pay periods match the admin's total and shorter ranges are close.
 
 ## Database rules
 
@@ -103,11 +104,13 @@ Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-train
 | Who | Can read |
 |---|---|
 | Not signed in | nothing |
-| GM, District Manager, Director | their own stores' people, certificates, punches, payroll, sales and bench plans, plus shared settings |
-| Support, Viewer | every store, except the HR report |
+| GM, District Manager, Director | their own stores' people, certificates, punches, payroll hours, start dates, sales and bench plans, talent and notes about people below their level, plus shared settings |
+| Support, Viewer | every store, except pay rates and the HR report |
 | Admin | everything except sign-in codes |
 
 Only ticked editors (in their own stores) and admins can change people or bench plans; only admins can import or change settings. The TrainMi page has no sign-in, so it can't read the database under these rules.
+
+**Order matters:** publish the rules before (or together with) the app version that needs them, because an unlisted collection is refused.
 
 A new collection needs its own rule, and anything covering several stores in one document can't be shared with a GM. Tests, against the Firestore emulator with made-up data: see the top of [`tests/firestore.rules.test.js`](tests/firestore.rules.test.js).
 
