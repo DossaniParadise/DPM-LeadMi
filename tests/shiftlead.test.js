@@ -1,40 +1,57 @@
-/* Which shifts count as having no leader. Made-up people. Run: node --test tests/shiftlead.test.js */
+/* Which hours and shifts count as having no manager, and when the flag clears. Made-up people. Run: node --test tests/shiftlead.test.js */
 const test = require("node:test"), assert = require("node:assert");
-const S = require("../shiftlead.js"), { changes } = require("../shifts.js"), A = require("../autofill.js");
-const D = Array.from({ length: 14 }, (_, i) => "2026-12-" + String(i + 1).padStart(2, "0"));
-const t = (d, m) => { const x = new Date(Date.parse(d + "T00:00:00Z") + m * 6e4).toISOString(); return x.slice(0, 16); };
+const S = require("../shiftlead.js"), { changes } = require("../shifts.js"), A = require("../autofill.js"), H = require("../habits.js");
+const add = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), D = Array.from({ length: 28 }, (_, i) => add("2026-11-23", i));   // four full weeks, Monday Nov 23 to Sunday Dec 20
+const t = (d, m) => new Date(Date.parse(d + "T00:00:00Z") + m * 6e4).toISOString().slice(0, 16);
 const p = (date, empId, role, a, b, o) => Object.assign({ store: "1", date, empId, role, inAt: a == null ? "" : t(date, a), outAt: b == null ? "" : t(date, b), adj: "" }, o);
 const crew = D.flatMap(d => [p(d, "c", "Crew", 300, 900), p(d, "e", "Crew", 900, 1500)]), bk = (L, away) => S.bkFind([...crew, ...L], x => x, A.check, away)["1"];
-const none = r => Object.fromEntries(r.parts.map(x => [x.name, x.none.length])), maybe = r => Object.fromEntries(r.parts.map(x => [x.name, x.maybe]));
+const days = (r, k) => Object.fromEntries(S.byShift(r).map(x => [x.name, x.weeks[0][k].length ?? x.weeks[0][k]])), flags = r => S.flagged(r).map(x => x.name);
+const mgr = (from, to, skip) => D.filter((d, i) => !(skip || []).includes(i)).map((d, i) => p(d, "m", "Mgmt Hrly", from + i % 9, to + i % 9));   // a different minute each day, so it doesn't look auto-filled
 
-test("a shift counts as covered only when a leader is on for more than half of it", () => {
-  const r = bk(D.map((d, i) => p(d, "m", "Mgmt Hrly", 303 + i, 1100 + i)));   // to about 6:20 PM
-  assert.deepEqual(none(r), { Breakfast: 0, Lunch: 0, Snack: 0, Dinner: 14, "Late night": 14 }); assert.deepEqual(S.flagged(r).map(x => x.name), ["Dinner", "Late night"]);
+test("Coverage's hours and the shifts come from the same count", () => {
+  const r = bk(mgr(303, 1140)), w = S.sum(r, "2026-12-14", "2026-12-20");   // to about 7 PM
+  assert.deepEqual(days(r, "none"), { Breakfast: 0, Lunch: 0, Snack: 0, Dinner: 7, "Late night": 7 }); assert.deepEqual(flags(r), ["Dinner", "Late night"]);
+  assert.deepEqual([w.gap, w.maybe], [42, 0]);   // 7 PM to 1 AM, seven days
+  assert.deepEqual([w.byDowHour["6|0"], w.byDowHour["0|0"], w.byDowHour["1|0"]], [1, 1, 1]);   // midnight belongs to the next day on the grid
 });
-test("two leaders can cover a shift between them, and it's the time the store was staffed that counts", () => {
-  const r = bk(D.flatMap((d, i) => [p(d, "m", "Mgmt Salary", 303 + i, 900 + i), p(d, "n", "Mgmt Hrly", 890 + i, 1400 + i)]));
-  assert.equal(S.flagged(r).length, 0); assert.equal(none(r)["Late night"], 0);   // on to 11:20 PM, crew to 1 AM
+test("two managers can cover a shift between them, and only hours with crew count", () => assert.deepEqual(flags(bk([...mgr(303, 900), ...D.map((d, i) => p(d, "n", "Mgmt Hrly", 890 + i, 1400 + i))])), []));
+const late = skip => bk([...mgr(303, 1250), ...D.flatMap((d, i) => skip.includes(i) ? [] : [p(d, "n", "Mgmt Hrly", 1000 + i, 1490)])]), three = Array.from({ length: 21 }, (_, i) => i);
+test("one clean full week clears the flag, whatever came before", () => {
+  assert.deepEqual(flags(late([...three, 21, 22])), ["Late night"]); assert.deepEqual(flags(late(three)), []);
 });
-test("flagged at about once a week and 3 times or more", () => {
-  const f = n => S.flagged({ parts: [{ name: "Lunch", of: 18, none: D.slice(0, n), maybe: 0 }] }).length;
-  assert.deepEqual([f(2), f(3)], [0, 1]); assert.equal(S.flagged({ parts: [{ of: 28, none: D.slice(0, 3) }] }).length, 0);
+test("one bad day isn't a flag, but it keeps one that never had a clean week", () => {
+  assert.deepEqual(flags(late([24])), []); assert.deepEqual(flags(late([22, 24])), ["Late night"]); assert.deepEqual(flags(late([...three, 24])), ["Late night"]);
+  assert.deepEqual(flags(late([0, 1, 2, 3, 24])), []);   // clean weeks in between
 });
-test("can't tell: a missed punch that day, auto-filled times, or a manager with no punches", () => {
-  const day = D.map((d, i) => p(d, "m", "Mgmt Hrly", 303 + i, 1262 + i));
-  assert.deepEqual([none(bk(day))["Late night"], maybe(bk(day))["Late night"]], [14, 0]);
-  const lost = bk([...day, p(D[2], "n", "Mgmt Hrly", 1000, null)]); assert.deepEqual([none(lost)["Late night"], maybe(lost)["Late night"]], [13, 1]);
-  const auto = bk(D.slice(0, 10).map(d => p(d, "g", "Mgmt Salary", 480, 1080))); assert.deepEqual([none(auto).Lunch, maybe(auto).Lunch], [4, 10]);
-  const away = bk(day, () => true); assert.deepEqual([none(away)["Late night"], maybe(away)["Late night"]], [0, 14]);
+test("can't tell: a missed punch that day, auto-filled times, or a manager with no punches. Such a week isn't clean", () => {
+  const lost = i => p(D[i], "z", "Mgmt Hrly", 600, null), L = [...mgr(303, 1250), ...D.slice(0, 21).filter((d, i) => i > 5).map((d, i) => p(d, "n", "Mgmt Hrly", 1000 + i, 1490))];
+  const all = bk([...mgr(303, 1250), ...[21, 22, 23, 24, 25, 26, 27].map(lost)]); assert.deepEqual([days(all, "none")["Late night"], days(all, "maybe")["Late night"]], [0, 7]); assert.deepEqual(flags(all), ["Late night"]);
+  assert.deepEqual(S.sum(all, "2026-12-14", "2026-12-20").gap, 0); assert.ok(S.sum(all, "2026-12-14", "2026-12-20").maybe > 0);
+  const auto = bk(D.map(d => p(d, "g", "Mgmt Salary", 480, 1080))); assert.deepEqual([days(auto, "none").Lunch, days(auto, "maybe").Lunch], [0, 7]);
+  assert.deepEqual(flags(bk(mgr(303, 1140), () => true)), []);
 });
-test("C-stores: around the clock, with the night after midnight counted on the day it started", () => {
-  const punches = {}, open = {}; D.forEach((d, i) => { punches[d.slice(5)] = [`g,${361 + i},${845 + i},8,G,s`, "a,360,840,8,T,h", "b,840,1320,8,T,h", i % 2 ? "c,1320,1800,8,T,h" : "c,1320,1439,2,T,h", i % 2 ? "" : "x,1440,1800,6,T,h", i === 5 ? "g,1450,1790,6,S,h" : ""].filter(Boolean).join(";"); });
-  const docs = [{ store: "PQS01", year: "2026", people: { g: "Lee, Ann" }, punches, open }], run = m => S.csFind(docs, "2026-12-14", A.check, changes, m).PQS01, r = run({ PQS01: ["Ann Lee-Roe"] });
-  assert.deepEqual(r.parts.map(x => [x.name, x.a, x.b]), [["Day", 360, 840], ["Afternoon", 840, 1320], ["Night", 1320, 1800]]);
-  assert.deepEqual(none(r), { Day: 0, Afternoon: 13, Night: 12 }); assert.equal(r.to, "2026-12-13"); assert.ok(!r.parts[2].none.includes("2026-12-06"));
-  assert.deepEqual(none(run({ PQS01: ["Bo Diaz"] })), { Day: 0, Afternoon: 0, Night: 0 });
+test("weeks run Monday to Sunday, and days after the last full week wait for the next upload", () => {
+  assert.deepEqual(S.weeks("2026-12-01", "2026-12-18").map(w => w.from + " " + w.to), ["2026-12-07 2026-12-13", "2026-11-30 2026-12-06"]);
+  assert.equal(S.weeks("2026-12-01", "2026-12-19")[0].to, "2026-12-20"); assert.deepEqual(S.weeks("2026-12-16", "2026-12-20"), []);
 });
-test("a store that closes at night has no night shift, and hours with no clock times can't tell", () => {
+const cs = (extra, o) => { const punches = {}, open = {}; D.concat("2026-12-21").forEach((d, i) => { punches[d.slice(5)] = [`g,${361 + i % 9},${845 + i % 9},8,G,s`, "a,360,840,8,T,h", "b,840,1320,8,T,h", "c,1320,1800,8,T,h", extra(i)].filter(Boolean).join(";"); });
+  return S.csFind([Object.assign({ store: "PQS01", year: "2026", people: { g: "Lee, Ann" }, punches, open }, o)], "2026-12-21", A.check, changes, { PQS01: ["Ann Lee-Roe"] }).PQS01; };
+test("C-stores: around the clock, saved and read back the same, with hours after midnight on the day the shift started", () => {
+  const r = S.unpack(JSON.parse(JSON.stringify(cs(i => i === 22 ? "s,1450,1790,6,S,h" : "")))), n = S.byShift(r);
+  assert.deepEqual(n.map(x => [x.name, x.a, x.b]), [["Day", 6, 14], ["Afternoon", 14, 22], ["Night", 22, 30]]);
+  assert.deepEqual(days(r, "none"), { Day: 0, Afternoon: 7, Night: 6 }); assert.ok(!n[2].weeks[0].none.includes("2026-12-15"));
+});
+test("a night manager still on shift when the report was run counts as there", () => {
+  const on = i => i < 27 ? `s,${1318 + i % 9},${1795 + i % 9},8,S,h;t,${838 + i % 9},${1322 + i % 9},8,S,h` : `t,${838 + i % 9},${1322 + i % 9},8,S,h`;
+  const r = S.unpack(cs(on, { open: { "12-20": "s,1321,,S" } })); assert.deepEqual([days(r, "none").Night, days(r, "maybe").Night], [0, 0]);
+});
+test("a store that closes at night has no night shift", () => {
   const punches = {}; D.forEach(d => { punches[d.slice(5)] = "a,480,900,7,T,h;b,900,1260,6,T,h;g,,,8,G,s"; });
-  const r = S.csFind([{ store: "PQS02", year: "2026", people: { g: "Lee, Ann" }, punches }], "2026-12-14", A.check, changes, {}).PQS02;
-  assert.ok(!r.parts.some(x => x.name === "Night")); assert.equal(S.flagged(r).length, 0); assert.equal(maybe(r).Day, 13);
+  const r = S.unpack(S.csFind([{ store: "PQS02", year: "2026", people: { g: "Lee, Ann" }, punches }], "2026-12-21", A.check, changes, {}).PQS02);
+  assert.ok(!S.byShift(r).some(x => x.name === "Night")); assert.equal(flags(r).length, 0); assert.equal(days(r, "maybe").Day, 7);
+});
+test("the clock-in badge goes by the latest full week, and one clean week brings it back", () => {
+  const f = bad => H.bkFind(D.map((d, i) => p(d, "m", "Crew", 480 + i, 960, { adj: bad(i) ? "No Punch Out" : "" })), x => x, () => null)["1"];
+  const was = f(i => i < 21), now = f(i => i > 24); assert.deepEqual([H.grade(was), was.bad, was.week.bad, was.before.length], ["good", 21, 0, 3]);
+  assert.deepEqual([H.grade(now), now.bad, now.week.bad, now.week.of], ["poor", 3, 3, 7]); assert.deepEqual([now.people[0].week.bad, now.people[0].bad], [3, 3]);
 });

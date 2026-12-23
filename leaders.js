@@ -2,7 +2,7 @@
    an alert goes up one level only, so open seats, hiring, at risk, promotions and "closer to home" stop at the District Manager who can fix them.
 
    A District Manager counts on a badge when it's a pattern, not one store:
-     Poor clock-ins, GM seats open, No leader on shift, Uneven experience   2 or more of their stores, and at least a quarter of them
+     Poor clock-ins, GM seats open, No manager on shift, Uneven experience   2 or more of their stores, and at least a quarter of them
      High turnover    their stores together lose clearly more people than our usual (the same rule as a store's red turnover badge, turnover.js)
      Short-staffed    their stores need 3 or more people each, on average
    Hovering names them. C-stores have no staffing goals and no GM seat rule yet, so only Burger Kings count for seats and staffing. */
@@ -36,7 +36,7 @@
   const SAY = {
     clock: ["Poor clock-ins", "bad", "District Managers with poor clock-ins at several stores:"],
     turn: ["High turnover", "bad", "District Managers whose stores lose clearly more people than our usual:"],
-    lead: ["No leader on shift", "bad", "District Managers with several stores that often run a shift with no GM, AGM or shift manager:"],
+    lead: ["No manager on shift", "bad", "District Managers with several stores that keep running a shift with no GM, AGM or shift manager:"],
     gm: ["GM seats open", "bad", "District Managers with no GM at several stores:"],
     hire: ["Short-staffed", "bad", `District Managers whose stores need ${SHORT} or more people each, on average:`],
     uneven: ["Uneven experience", "warn", "District Managers with several stores where people with a year or more with us mostly work one shift:"],
@@ -53,7 +53,7 @@
     const out = Object.entries(SAY).filter(([k]) => flags[k].length).map(([k, [text, tone, head]]) => { const F = flags[k];
       const lines = F.slice(0, MAX).map(f => `• ${f.dm}${n.kind === "all" && f.do !== O.NODO ? ` (${f.do})` : ""}: ${f.t}`);
       return badge(`${text}: ${F.length} DM${F.length === 1 ? "" : "s"}`, tone, [head].concat(lines, F.length > MAX ? [`• and ${F.length - MAX} more`] : [], "Open their card to see which stores.").join("\n")); });
-    return out.length ? out.join("") : badge("✓ DMs on track", "ok", "No District Manager stands out for clock-ins, turnover, shifts with no leader, open GM seats, staffing or uneven experience.");
+    return out.length ? out.join("") : badge("✓ DMs on track", "ok", "No District Manager stands out for clock-ins, turnover, shifts with no manager, open GM seats, staffing or uneven experience.");
   }
   root.LMLeaders = { find, pills };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMLeaders;

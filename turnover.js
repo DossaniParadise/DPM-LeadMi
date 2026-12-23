@@ -10,7 +10,7 @@
    Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
-   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), how well they clock in and out (habits.js), and shifts with no leader (shiftlead.js). Everyone else reads that,
+   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), how well they clock in and out (habits.js), and hours with no manager (shiftlead.js). Everyone else reads that,
    for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
    A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
    Each kind of store is compared only with its own kind. */
@@ -128,7 +128,7 @@
       const r = calc(csPeople(docs), { from: P.from, to: P.to, opened });
       const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, open, auto) : {};   // how well people clock in and out
       const managers = Object.fromEntries(root.LMCStore.all().map(r => [r.code, r.managers.map(m => m.name)]));
-      const lead = root.LMShiftLead && root.LMShift ? root.LMShiftLead.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), root.LMShift.changes, managers) : {};   // shifts with no leader
+      const lead = root.LMShiftLead && root.LMShift ? root.LMShiftLead.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), root.LMShift.changes, managers) : {};   // hours and shifts with no manager
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
       Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, lead: lead[c] || null, updatedAt: Date.now() }));
