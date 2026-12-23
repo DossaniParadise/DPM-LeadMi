@@ -44,3 +44,8 @@ test("C-stores: a day off counts like a punch, and missing clock times are liste
   const o = T.csOpen([{ store: "PQS05", year: "2026", people: { a: "Doe, Pat" }, open: { "10-01": "a,1,,T", "12-10": "a,905,,T", "12-20": "a,,300,T", "12-22": "a,540,,T" } }, null], "2026-12-22");
   assert.deepEqual(o, { PQS05: [{ name: "Doe, Pat", date: "2026-12-20", a: null, b: 300 }, { name: "Doe, Pat", date: "2026-12-10", a: 905, b: null }] });
 });
+
+test("several stores together: everyone who left over everyone they usually have", () => {
+  const s = T.together([{ left: 6, avg: 10, days: 364 }, { left: 0, avg: 30, days: 182 }]);
+  assert.deepEqual([s.left, s.avg, s.rate, s.days], [6, 40, 0.15, 227.5]); assert.equal(T.together([]), null);
+});

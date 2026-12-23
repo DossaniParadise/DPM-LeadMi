@@ -917,6 +917,7 @@
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
   const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${l.length} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
+  const habits = (f, ...a) => global.LMHabits ? LMHabits[f](...a) : "";   // how well people clock in and out (habits.js)
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
@@ -1011,15 +1012,15 @@
     const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}</div>${foot(a, T)}`; }
+        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}${habits("groupPill", n)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
-        const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num);
+        const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num);
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}${habits("groupPill", f)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
@@ -1180,7 +1181,7 @@
       const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (!copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
@@ -1243,7 +1244,7 @@
         ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span> ${turnPill(s.num)}</h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span> ${turnPill(s.num)} ${habits("pill", s.num, true)}</h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
@@ -1254,6 +1255,7 @@
         ${bucket("shift", "Shift Managers", s.shift, s.have.shift, "shift")}
         ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
+      ${habits("panel", s.num)}
       ${targetPanel}
       ${covTile(s)}
       ${pick ? drawer(pick) : ""}

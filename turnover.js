@@ -10,13 +10,13 @@
    Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
-   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) and whether experience sits on one shift (shifts.js). Everyone else reads that,
+   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), and how well they clock in and out (habits.js). Everyone else reads that,
    for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
    A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, V = 4;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 5;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -60,12 +60,13 @@
     });
   }
   /* Punches with no clock-in or no clock-out in the 30 days before the report's last day `to` -> { store: [{ name, date, a, b }] }, newest first; a or b is
-     null, whichever is missing. That last day is left out, because people were still on shift when the report was run. */
+     null, whichever is missing. That last day is left out, because people were still on shift when the report was run, and so is a clock-in after 6 PM the
+     evening before with no clock-out, because a night shift may not have ended yet. */
   function csOpen(docs, to) {
-    const out = {}, since = add(to, -OPEN_DAYS);
+    const out = {}, since = add(to, -OPEN_DAYS), eve = add(to, -1);
     docs.forEach(d => Object.entries((d && d.open) || {}).forEach(([md, s]) => {
       const date = d.year + "-" + md; if (!s || date < since || date >= to) return;
-      s.split(";").forEach(x => { const [k, a, b] = x.split(","); (out[d.store] = out[d.store] || []).push({ name: (d.people || {})[k] || "", date, a: a === "" ? null : +a, b: b === "" ? null : +b }); });
+      s.split(";").forEach(x => { const [k, a, b] = x.split(","); if (date === eve && b === "" && +a >= LATE) return; (out[d.store] = out[d.store] || []).push({ name: (d.people || {})[k] || "", date, a: a === "" ? null : +a, b: b === "" ? null : +b }); });
     }));
     Object.values(out).forEach(L => L.sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : x.name.localeCompare(y.name)));
     return out;
@@ -125,17 +126,18 @@
       const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to), opened = Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from]));
       const shift = root.LMShift ? root.LMShift.csFind(docs, P.to, opened, L => !!(root.LMAuto && root.LMAuto.check(L))) : {};   // experience mostly on one shift
       const r = calc(csPeople(docs), { from: P.from, to: P.to, opened });
+      const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, open, auto) : {};   // how well people clock in and out
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, updatedAt: Date.now() }));
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto, open, shift };
+      return { by: r.by, pace, auto, open, shift, clock };
     }
     if (!A.csAt) return null;
-    const auto = {}, open = {}, shift = {};
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.shift) shift[c] = d.shift; }));
-    return me === run ? { by, pace: A.cs, auto, open, shift } : null;
+    const auto = {}, open = {}, shift = {}, clock = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.shift) shift[c] = d.shift; if (d && d.clock) clock[c] = d.clock; }));
+    return me === run ? { by, pace: A.cs, auto, open, shift, clock } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -145,13 +147,27 @@
   }
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
   const shift = code => { csStart(); return (CS && (CS.shift || {})[code]) || null; };
+  const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
+  // Several C-stores together: everyone who left ÷ how many people those stores usually have. n: a node from org.js.
+  function together(L) {
+    const avg = L.reduce((t, s) => t + s.avg, 0); if (!avg) return null;
+    return { left: L.reduce((t, s) => t + s.left, 0), avg, days: L.reduce((t, s) => t + s.days * s.avg, 0) / avg, rate: L.reduce((t, s) => t + s.left, 0) / avg };
+  }
+  function csGroup(n) {
+    csStart(); if (!CS || !root.LMOrg) return "";
+    const of = g => together(g.stores.map(s => CS.by[s.num]).filter(Boolean)), s = of(n); if (!s) return "";
+    const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
+    const tip = root.LMOrg.tipLines(n, g => { const x = of(g); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left` } : null; },
+      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, [CS.pace ? `Average for our C-stores over the same time: ${pct(CS.pace * s.days)}.` : "", "Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
+    return `<span class="pill ${tone(s, CS.pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+  }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
     let t = 0; root.addEventListener("leadmi-data", () => { B = null; clearTimeout(t); t = setTimeout(() => { if (!saver()) return; bkResult(); if (root.LMCStore && root.LMCStore.known()) cs(""); }, 3000); });
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, auto, shift };
+  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, csGroup, auto, shift, clock: clockOf };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -96,16 +96,20 @@
   function card(n) {
     if (sales()) return sales().slot("card", codes(n));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
-    const auto = n.kind === "store" ? autoStore(n.stores[0].num) : "", open = n.kind === "store" ? openStore(n.stores[0].num) : "";
-    return `${who ? `<div class="sub">${who}</div>` : ""}${auto || open ? `<div class="sub">${auto} ${open}</div>` : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${(n.kind === "store" && turn(n.stores[0].num)) || none}</span></div>`;
+    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") : badges(n);   // the opened store has the details
+    return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${b ? "" : none}</span></div>`;
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
+  // A Director's, District Manager's or the company's C-stores together: turnover, clock-ins, and stores with experience on one shift
+  const badges = n => [root.LMTurnover ? root.LMTurnover.csGroup(n) : "", root.LMHabits ? root.LMHabits.groupPill(n) : "", root.LMShift ? root.LMShift.csGroup(n) : ""].join("");
+  const row = b => `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
   // the line under BK's numbers on a card that has both
   function note(n) {
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
-    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() ? "" : none}</span></div>${sales() ? sales().slot("card", codes(n)) : ""}`;
+    const b = sales() ? "" : badges(Object.assign({}, n, { stores: cs }));
+    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() || b ? "" : none}</span></div>${b ? row(b) : ""}${sales() ? sales().slot("card", codes(n)) : ""}`;
   }
   /* An opened store: Bench Plan's own panel, role boxes and person cards (the stf- classes in staffing.js), so the two kinds of
      store look alike. No goals, open seats, hours or promotion hints until C-stores have rules of their own, and nothing to drag or edit. */
@@ -122,13 +126,13 @@
     const tile = (name, sub, pill) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}${pill || ""}</div></div>`;
     const fm = t => L.length ? [] : r.managers.filter(m => m.title.toUpperCase() === t).map(m => tile(m.name, ""));   // nobody in the HR report: FindMi's managers
     const box = (k, title, job) => { const x = byJob.find(b => b.job === job);
-      const T = x ? x.list.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l)).map(p => tile(p.f + " " + p.l, tenure(p.n), root.LMAuto ? root.LMAuto.csPill(n.num, p.l, p.f) : "")) : fm(k.toUpperCase());
+      const T = x ? x.list.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l)).map(p => tile(p.f + " " + p.l, tenure(p.n), (root.LMAuto ? root.LMAuto.csPill(n.num, p.l, p.f) : "") + (root.LMHabits ? root.LMHabits.csPerson(n.num, p.l, p.f) : ""))) : fm(k.toUpperCase());
       return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
-      <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
+      <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div>${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
   root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;

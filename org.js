@@ -243,7 +243,7 @@
      the company's by Director. Only stores already on the card, so nobody sees a store they can't open. */
   function groups(n) {
     const L = (n && n.stores) || [];
-    if (!n || n.kind === "dm" || n.kind === "store") return L.map(s => ({ name: `${s.name} #${s.num}`, stores: [s], nums: new Set([s.num]) }));
+    if (!n || n.kind === "dm" || n.kind === "store") return L.map(s => ({ name: s.cs ? s.name : `${s.name} #${s.num}`, stores: [s], nums: new Set([s.num]) }));
     const key = n.kind === "do" ? "dm" : "do";
     return [...new Set(L.map(s => s[key]))].map(k => { const G = L.filter(s => s[key] === k); return { name: k, stores: G, nums: new Set(G.map(s => s.num)) }; });
   }

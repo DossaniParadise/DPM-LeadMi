@@ -135,6 +135,13 @@
     const r = root.LMTurnover && root.LMTurnover.shift ? root.LMTurnover.shift(code) : null; if (!r) return "";
     return `<span class="pill warn tmtip lm-shift" style="text-decoration:none" tabindex="0" data-tip="${esc(expTip(r, `${day(r.from)} to ${day(r.to)}`, "GMs, AGMs and clock times that look auto-filled aren't counted."))}">Less experience on ${r.lo.name}</span>`;
   }
+  // Several C-stores together (a node from org.js): how many have less experience on one shift, and which
+  function csGroup(n) {
+    if (!root.LMTurnover || !root.LMOrg) return "";
+    const get = L => L.map(s => root.LMTurnover.shift(s.num)).filter(Boolean), k = get(n.stores).length; if (!k) return "";
+    const tip = root.LMOrg.tipLines(n, g => { const r = get(g.stores); return r.length ? { v: r.length, t: n.kind === "dm" ? `less on ${r[0].lo.name}` : `${r.length} store${r.length === 1 ? "" : "s"}` } : null; }, "Stores where people with a year or more with us mostly work other shifts:", "Open a store to see its shifts.");
+    return `<span class="pill warn tmtip lm-shift" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Uneven experience: ${k} store${k === 1 ? "" : "s"}</span>`;
+  }
 
   /* ---------- Burger Kings, in the app ---------- */
   const looksAuto = L => !!(root.LMAuto && root.LMAuto.check(L)), numOf = n => root.LeadMiStaffing ? root.LeadMiStaffing.fmNumOf(n) : String(n);
@@ -177,6 +184,6 @@
     const C = data(), w = C && C.by[num] && C.by[num].who[eid], u = usual(w); if (!u) return "";
     return `<span class="stf-tp lm-usual" tabindex="0" data-tip="${esc(`${pct(w.d / (w.d + w.n))} of their hours here were before 4 PM, in ${w.shifts} shifts from ${day(C.from)} to ${day(C.to)}.\nIt's when they usually work, not when they're available.`)}">${u === "both" ? "Days and nights" : "Usually " + u}</span>`;
   }
-  root.LMShift = { collect, company, dayNeed, split, words, usual, lopsided, changes, csFind, csPill, mine, store, why, chips, tag };
+  root.LMShift = { collect, company, dayNeed, split, words, usual, lopsided, changes, csFind, csPill, csGroup, mine, store, why, chips, tag };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMShift;
 })(typeof window !== "undefined" ? window : globalThis);
