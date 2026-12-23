@@ -35,6 +35,16 @@ test("transactions are read when the file has them, and a day without a count is
   const t = V.together(D, ["A", "B"], "2026-12-14");
   assert.deepEqual([t.t, t.tgaps, t.tcompared, Math.round(t.tvs * 100), t.gaps, t.compared], [1140, 1, 1, 20, 0, 2]);
 });
+test("traffic by hour is saved as period totals, apart from daily counts, and becomes an average day", () => {
+  const H = ["Store", "From", "To", "Hour", "Transactions"], hrs = (s, a, b, n) => Array.from({ length: 24 }, (_, h) => [s, a, b, String(h), String(n)]);
+  const r = S.csTrafficDocs([H].concat(hrs("PQS #05 - Hope", "2026-06-23", "2026-07-02", 20), hrs("PQS #05 - Hope", "2026-06-28", "2026-07-02", 50), hrs("Burger King Hope", "2026-06-23", "2026-07-02", 9), [["PQS #05 - Hope", "2026-06-23", "2026-07-02", "24", "5"], ["PQS #05 - Hope", "2026-06-23", "2026-07-02", "3", "99"], ["Scarborough Travel Stop", "2026-06-23", "2026-07-02", "8", "1,000"]]), C.codeByName);
+  assert.deepEqual([Object.keys(r.docs).sort(), r.strangers, r.bad, r.dupes, r.short, r.periods.length], [["PQS05_traffic", "STS_traffic"], ["Burger King Hope"], 1, 1, ["STS"], 2]);
+  const t = V.typical(r.docs.PQS05_traffic);
+  assert.deepEqual([t.from, t.days, t.day, t.h[3]], ["2026-06-23", 10, 48, 2], "the longest of the periods that end last, never both added");
+  assert.deepEqual([V.typical(r.docs.PQS05_traffic, "2026-06-28").days, V.typical(r.docs.PQS05_traffic, "2025-01-01").days, V.typical(null)], [5, 10, null], "a store that opened partway through");
+  assert.equal(S.csTrafficDocs([["Store", "Week start", "Week end", "Inside sales", "Estimated transactions"], ["PQS #05", "2026-06-29", "2026-07-05", "5", "5"]], C.codeByName), null);
+  assert.equal(S.csDailyDocs([["Store", "Week start", "Week end", "Inside sales", "Estimated transactions"], ["PQS #05", "2026-06-29", "2026-07-05", "5", "5"]], C.codeByName), null);
+});
 test("other files aren't taken for C-store sales, and a missing column stops it", () => {
   assert.equal(S.csDailyDocs([["Store #", "Business Date", "Net Sales Amount"], ["2390", "2026-01-01", "5"]], C.codeByName), null);
   assert.throws(() => S.csDailyDocs([["Store", "Date", "Inside sales"], ["PQS #05", "2026-01-01", "5"]], C.codeByName), /Money order fees/);

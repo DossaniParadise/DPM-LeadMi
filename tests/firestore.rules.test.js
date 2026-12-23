@@ -427,5 +427,8 @@ test("a Director or District Manager reads the people of their own C-stores, by 
     await assertFails(setDoc(doc(db, "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
   }
   for (const db of [gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "PQS05_2026")));
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_traffic"), { store: s, cs: true, traffic: {} }); });
+  await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_traffic")));
+  await assertFails(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "STS_traffic")));
   await assertSucceeds(setDoc(doc(admin(), "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
 });
