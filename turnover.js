@@ -10,13 +10,13 @@
    Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
-   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), and how well they clock in and out (habits.js). Everyone else reads that,
+   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), how well they clock in and out (habits.js), and shifts with no leader (shiftlead.js). Everyone else reads that,
    for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
    A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 5;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 6;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -127,17 +127,19 @@
       const shift = root.LMShift ? root.LMShift.csFind(docs, P.to, opened, L => !!(root.LMAuto && root.LMAuto.check(L))) : {};   // experience mostly on one shift
       const r = calc(csPeople(docs), { from: P.from, to: P.to, opened });
       const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, open, auto) : {};   // how well people clock in and out
+      const managers = Object.fromEntries(root.LMCStore.all().map(r => [r.code, r.managers.map(m => m.name)]));
+      const lead = root.LMShiftLead && root.LMShift ? root.LMShiftLead.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), root.LMShift.changes, managers) : {};   // shifts with no leader
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, lead: lead[c] || null, updatedAt: Date.now() }));
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto, open, shift, clock };
+      return { by: r.by, pace, auto, open, shift, clock, lead };
     }
     if (!A.csAt) return null;
-    const auto = {}, open = {}, shift = {}, clock = {};
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.shift) shift[c] = d.shift; if (d && d.clock) clock[c] = d.clock; }));
-    return me === run ? { by, pace: A.cs, auto, open, shift, clock } : null;
+    const auto = {}, open = {}, shift = {}, clock = {}, lead = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.shift) shift[c] = d.shift; if (d && d.clock) clock[c] = d.clock; if (d && d.lead) lead[c] = d.lead; }));
+    return me === run ? { by, pace: A.cs, auto, open, shift, clock, lead } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -148,6 +150,7 @@
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
   const shift = code => { csStart(); return (CS && (CS.shift || {})[code]) || null; };
   const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
+  const lead = code => { csStart(); return (CS && (CS.lead || {})[code]) || null; };   // for shiftlead.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   // Several stores together: everyone who left ÷ how many people those stores usually have.
   function together(L) {
@@ -176,6 +179,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, group, high, auto, shift, clock: clockOf };
+  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, group, high, auto, shift, clock: clockOf, lead };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);

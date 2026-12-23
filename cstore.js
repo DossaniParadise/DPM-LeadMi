@@ -101,10 +101,11 @@
   function card(n) {
     if (sales()) return sales().slot("card", codes(n));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
-    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") : badges(n);   // the opened store has the details
+    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") + leads("pill", num) : badges(n);   // the opened store has the details
     return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${b ? "" : none}</span></div>`;
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
+  const leads = (f, ...a) => root.LMShiftLead ? root.LMShiftLead[f](...a) : "";   // shifts with no leader (shiftlead.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
   // A District Manager's C-stores together: turnover, clock-ins, and stores with experience on one shift. A Director's or the company's card says how the District Managers are doing (leaders.js).
@@ -137,9 +138,9 @@
       return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${leads("pill", n.num, true)} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
-      <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div>${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
+      <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div>${leads("panel", n.num)}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
   root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, hrPays, payOf, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;

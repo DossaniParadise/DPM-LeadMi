@@ -62,7 +62,7 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Tests: `node --test tests/autofill.test.js`.
 
 **Director and company cards** (`leaders.js`): alerts go up one level only, so open seats, hiring, at risk, promotions, closer to home and not clocking in stop at the District Manager's card. A Director's card says how their District Managers are doing, and names them on hover. A District Manager counts when it's a pattern:
-- Poor clock-ins, GM seats open, uneven experience: 2 or more of their stores, and at least a quarter of them.
+- Poor clock-ins, GM seats open, no leader on shift, uneven experience: 2 or more of their stores, and at least a quarter of them.
 - High turnover: their stores together lose clearly more people than usual for that kind of store.
 - Short-staffed: their stores need 3 or more people each, on average.
 - Tests: `node --test tests/leaders.test.js`.
@@ -70,6 +70,13 @@ The database enforces the store limits (see Database rules). It also enforces tw
 **Clock-in badge** (`habits.js`): "Clock-ins: good", "fair" or "poor" on each store in Bench Plan, from the latest 30 days. A shift counts against the store when someone missed a clock-in or clock-out, a manager typed the time in, the hours have no clock times, or the times look auto-filled. RTI's "Import Failed" doesn't count. Poor is 15% of shifts or more, fair is 5% or more. A District Manager's card shows how many of their stores are poor; an opened store lists who and why. District Managers, Directors and admins see it.
 - Burger Kings: from the punches already loaded. C-stores: worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`clock`, with names), so there are no extra reads. Paycom's report doesn't mark punches that were already fixed, so C-stores show only the ones still open.
 - Tests: `node --test tests/habits.test.js`.
+
+**Leaders on shift** (`shiftlead.js`): flags a store when a shift has no GM, AGM or shift manager clocked in about once a week or more (and 3 times or more) in the latest 28 days. Red is half the days or more. A shift is covered when a leader is on for more than half of the time anyone is clocked in.
+- Burger King shifts: breakfast 5 to 10:30 AM, lunch to 2 PM, snack to 5 PM, dinner to 9 PM, late night to 5 AM (`BK` in the file). C-stores: day, afternoon and night, from when each store's people clock in and out. A shift with hardly anyone clocked in isn't counted.
+- It says "can't tell" when a leader's hours have no clock times, a clock-in or clock-out is missing, the times look auto-filled, or a manager in FindMi has no punches.
+- C-stores: worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`lead`: dates and counts, no names). Burger Kings: from the punches already loaded.
+- It shows on the store and its District Manager's card; an opened store lists the days.
+- Tests: `node --test tests/shiftlead.test.js`.
 
 **Days and nights** (`shifts.js`): Bench Plan splits each Burger King hire count by shift ("Hire 5 team members: 4 for nights, 1 for days"), warns when the total is full but one shift is short by about 2 or more, and warns when people with a year or more with us mostly work one shift. Person tiles say "Usually days", "Usually nights" or "Days and nights" (5 or more shifts; three quarters of their hours on one side of 4 PM). It comes from the latest 6 weeks of punches, so it's when people have worked, not when they're available.
 - The split always adds up to Bench Plan's gap. Need by shift comes from the average week's labor hours by clock hour, less the manager hours the company runs on each shift. Someone who works both counts part in each. One person too close to call is "for either".
