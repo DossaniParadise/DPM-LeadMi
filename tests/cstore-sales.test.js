@@ -62,3 +62,48 @@ test("weeks run Monday to Sunday, against the same week last year, only when bot
   s(17, "c"); assert.deepEqual(w(), [0, 0], "the missed day's sales came in the next day");
   s(16, ""); s(17, ""); s(14, "c"); assert.deepEqual(w(), [0, 1], "holds last week's sales");
 });
+
+/* CStorePro reports exactly as they download: title rows, header, Totals row */
+const TOP = [["Tank monitoring reports"], [""], ["Report Date is 01/05/2026 - 01/11/2026"], []];
+const SALES = [...TOP, ["Store", "Date", "Grocery", "Gas Amount", "Gas Vol", "Other Services", "Total Sales", "Total Collections", "Short/Over", "Notes"]], LOTTERY = [...TOP, ["Store", "Date", "Day of week", "Online sales", "Online cashes", "Instant sales"]], MONEY = [...TOP, ["Store", "Date", "Day of week", "Items sold", "Amount sold", "Fees", "Total"]];
+const sold = (d, v, note) => ["PQS #05 - Hope", new Date(d + "T00:00:00"), v, 9, 9, 9, 9, 9, 0, note || ""], exp = rows => S.csExport(rows, C.codeByName);
+test("CStorePro's sales report is read as it downloads", () => {
+  const e = exp([...SALES, sold("2026-01-05", 1000), sold("2026-01-06", 0, "Day report not entered at this store for this date."), sold("2026-01-07", 0), ["Nowhere", new Date("2026-01-05T00:00:00"), 5], ["Totals", "", "$1,000.00"]]);
+  assert.deepEqual([e.part, e.rows.length, e.strangers, e.bad], ["sales", 3, ["Nowhere"], 0]);
+  const r = S.csJoin([e], { PQS05: { "2026-01-04": { i: 900, s: "" } } }), d = r.docs.PQS05_2026.days;
+  assert.deepEqual(d, { "01-05": { i: 1000, s: "" }, "01-06": { i: 0, s: "n" }, "01-07": { i: 0, s: "z" } }, "no lottery or money order fields, so saved ones stay");
+  assert.deepEqual([r.from, r.to, r.flagged], ["2026-01-05", "2026-01-05", { z: 1, n: 1, c: 0 }]);
+  assert.throws(() => exp([...TOP, ["Store", "Grocery", "Total Sales"], ["PQS #05 - Hope", 5, 5]]), /By date/);
+  assert.equal(exp([["Store #", "Business Date", "Net Sales Amount"]]), null);
+});
+test("days before a store opens are left out, and saved days help spot a catch-up", () => {
+  assert.equal(S.csJoin([exp([...SALES, sold("2026-01-05", 0), sold("2026-01-06", 700)])], {}).before, 1);
+  const saved = Object.fromEntries(Array.from({ length: 20 }, (_, k) => [add("2025-12-16", k), { i: 1000, s: "" }])); saved["2026-01-04"] = { i: 0, s: "z" };
+  const r = S.csJoin([exp([...SALES, sold("2026-01-05", 2100), sold("2026-01-06", 2100)])], { PQS05: saved });
+  assert.deepEqual([r.docs.PQS05_2026.days["01-05"].s, r.docs.PQS05_2026.days["01-06"].s, r.flagged.c], ["c", "", 1]);
+});
+test("lottery and money orders join the same days, and never make a day of their own", () => {
+  const d = x => new Date(x + "T00:00:00"), lot = exp([...LOTTERY, ["PQS #05 - Hope", d("2026-01-05"), "Monday", 10, 3, 20], ["PQS #05 - Hope", d("2026-01-09"), "Friday", 1, 0, 1]]), mo = exp([...MONEY, ["PQS #05 - Hope", d("2026-01-05"), "Monday", 2, 300, 1.5, 301.5]]);
+  const r = S.csJoin([exp([...SALES, sold("2026-01-05", 1000)]), lot, mo], {});
+  assert.deepEqual([r.docs.PQS05_2026.days, r.alone, r.parts], [{ "01-05": { i: 1000, s: "", lo: 10, li: 20, mc: 2, ma: 300, mf: 1.5 } }, 1, ["sales", "lottery", "money"]]);
+  assert.deepEqual(S.csJoin([lot], { PQS05: { "2026-01-05": { i: 5, s: "" } } }).docs.PQS05_2026.days, { "01-05": { lo: 10, li: 20 } });
+});
+test("a week without lottery or money orders loaded says so instead of showing zero", () => {
+  const wk = x => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-14", k), Object.assign({ i: 5, s: "" }, x)]));
+  assert.deepEqual([V.week(wk({}), "2026-12-14").nol, V.week(wk({ lo: 0, li: 0, mc: 0, ma: 0, mf: 0 }), "2026-12-14").nol, V.week({ "2026-12-14": { lo: 1 } }, "2026-12-14").gaps], [7, 0, 7]);
+});
+
+test("Paycom's Time Detail Report becomes punches by store and day, without codes or badge numbers", () => {
+  const H = ["EECode", "Lastname", "Firstname", "Pay Class", "Badge", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Home Store Desc", "Dist Department Desc", "Dist Store Desc"];
+  const p = (l, a, b, hrs, x) => { const o = Object.assign({ pay: "HOU", code: "", role: "Team Member", store: "Paradise Quick Stop 05" }, x); return ["ZZ99", l, "Pat", o.pay, "77777", a, b, o.code, hrs, "Scarborough Travel Stop", o.role, o.store]; };
+  const rows = [H, p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5), p("Roe", "2026-03-02 10:00 PM", "2026-03-03 6:00 AM", 8, { role: "General Manager", pay: "SAL" }), p("Doe", "2026-03-04 12:00 AM", "2026-03-04 12:00 AM", 8, { code: "R" }),
+    p("Doe", "2026-03-04 12:00 AM", "2026-03-04 12:00 AM", 8, { code: "PCM" }), p("Doe", "2026-03-04 9:00 AM", "0000-00-00 00:00:00", 0), p("Doe", "0000-00-00 00:00:00", "2026-03-04 9:00 AM", 0), p("Doe", "2026-03-20 9:00 AM", "2026-03-20 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5), p("Doe", "2026-03-04 9:00 AM", "2026-03-04 5:00 PM", 8, { store: "Burger King Hope" })];
+  const r = S.csPunchDocs(rows, C.codeByName, "2026-03-05", {}), d = r.docs.PQS05_2026_punches, doe = Object.keys(d.people).find(k => d.people[k] === "Doe, Pat"), roe = Object.keys(d.people).find(k => d.people[k] === "Roe, Pat");
+  assert.deepEqual(d.punches, { "03-02": [`${doe},540,1050,8.5,T,h`, `${roe},1320,1800,8,G,s`].sort().join(";"), "03-03": "", "03-04": `${doe},,,8,T,h` });
+  assert.deepEqual([r.left, r.strangers, r.n, r.hours, r.typed], [{ off: 1, open: 2, future: 1, bad: 0, dupes: 1 }, ["Burger King Hope"], 3, 24.5, 1]);
+  assert.ok(!/ZZ99|77777/.test(JSON.stringify(r)));
+  const week = [H, p("Doe", "2026-03-03 9:00 AM", "2026-03-03 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:00 PM", 8, { store: "Scarborough Travel Stop" })];
+  assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", { PQS05: "2026-01-01" }).docs.PQS05_2026_punches.punches["03-02"], "", "a punch removed in Paycom is removed here");
+  assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", {}).docs.PQS05_2026_punches.punches["03-02"], undefined);
+  assert.equal(S.csPunchDocs([["Store", "Date"]], C.codeByName, "2026-03-05"), null);
+});

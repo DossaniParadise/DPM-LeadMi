@@ -118,7 +118,7 @@
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
-        <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: no data yet</span></div></div>
+        <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }
   root.LMCStore = { build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores

@@ -175,6 +175,70 @@
     }
     return { docs, blank, dupes, stores: [...stores], from, to };
   }
+  // Right after a missed day, a day far above the store's usual (the middle day of the four weeks each side) holds more than one day: s = "c".
+  // saved: { code: { iso: day } } already in the database. It helps judge the new days and isn't changed. Returns how many were marked.
+  function markCatchUps(docs, saved) {
+    const by = {}, T = iso => Date.parse(iso + "T12:00:00Z") / 864e5; let marked = 0;
+    Object.values(docs).forEach(d => { const m = by[d.store] = by[d.store] || new Map(Object.entries(saved[d.store] || {}).filter(([, x]) => x.i != null).map(([iso, x]) => [iso, [x, false]])); Object.entries(d.days).forEach(([md, x]) => { if (x.i != null) m.set(d.year + "-" + md, [x, true]); }); });
+    Object.values(by).forEach(m => { const L = [...m].sort((a, b) => a[0] < b[0] ? -1 : 1); L.forEach(([iso, [x, fresh]], n) => {
+      const p = L[n - 1]; if (!fresh || x.s || !p || !(p[1][0].s === "z" || p[1][0].s === "n") || T(iso) - T(p[0]) !== 1) return;
+      const near = L.slice(Math.max(0, n - 28), n + 29).filter(([d, [y]]) => d !== iso && !y.s && Math.abs(T(d) - T(iso)) <= 28).map(([, [y]]) => y.i).sort((a, b) => a - b);
+      if (near.length >= 7 && x.i > CATCH_UP * near[near.length >> 1]) { x.s = "c"; marked++; }
+    }); });
+    return marked;
+  }
+  /* A CStorePro report exactly as it downloads -> { part, rows: [{ code, iso, ... }], strangers }, or null when it isn't one. The title rows
+     above the header and the Totals row below are skipped. "sales" is Sales and Services Activity (its Grocery column is TXBL + NonTXBL);
+     "lottery" and "money" are the two optional reports. */
+  const EXPORTS = {
+    sales: { i: "grocery" },
+    lottery: { lo: "online sales", li: "instant sales" },
+    money: { mc: "items sold", ma: "amount sold", mf: "fees" }
+  };
+  function csExport(rows, codeOf) {
+    let part = "", hi = -1;
+    rows.slice(0, 15).some((r, k) => { const h = (r || []).map(norm); if (!h.includes("store")) return false; part = Object.keys(EXPORTS).find(p => Object.values(EXPORTS[p]).every(x => h.includes(x))) || ""; if (part) hi = k; return !!part; });
+    if (!part) return null;
+    const h = rows[hi].map(norm), store = h.indexOf("store"), date = h.indexOf("date"), notes = h.indexOf("notes"), cols = Object.entries(EXPORTS[part]).map(([k, x]) => [k, h.indexOf(x)]);
+    if (date < 0) throw new Error("this CStorePro report has no Date column. Run it again with Group by set to By date");
+    const num = v => { const x = typeof v === "number" ? v : parseFloat(String(v == null ? "" : v).replace(/[$,\s]/g, "")); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
+    const out = [], strangers = new Set(); let bad = 0;
+    rows.slice(hi + 1).forEach(r => {
+      const name = String((r || [])[store] == null ? "" : r[store]).trim(); if (!name || /^totals?$/i.test(name)) return;
+      const iso = isoDate(r[date]); if (!iso) { bad++; return; }
+      const code = codeOf(name); if (!code) { strangers.add(name); return; }
+      const x = { code, iso }; cols.forEach(([k, j]) => x[k] = num(r[j]));
+      if (part === "sales") x.entered = !/not entered/i.test(String(notes < 0 || r[notes] == null ? "" : r[notes]));
+      out.push(x);
+    });
+    return { part, rows: out, strangers: [...strangers], bad };
+  }
+  /* CStorePro reports dropped together, plus the days already saved -> the same records csDailyDocs makes. A record holds only the columns
+     the reports have, so saving it leaves the others as they were. A store's days before its first sale are left out, and so are lottery
+     and money orders for a day with no sales row, in the drop or saved. */
+  function csJoin(parts, saved) {
+    const days = {}, at = (c, d) => (days[c] || (days[c] = {}))[d], flagged = { z: 0, n: 0, c: 0 }, stores = new Set(), docs = {}; let dupes = 0, before = 0, alone = 0, from = "", to = "";
+    const sales = parts.filter(p => p.part === "sales"), other = parts.filter(p => p.part !== "sales"), first = {}, seen = new Set();
+    Object.entries(saved).forEach(([c, D]) => Object.entries(D).forEach(([d, x]) => { if (x.i > 0 && (!first[c] || d < first[c])) first[c] = d; }));
+    sales.forEach(p => p.rows.forEach(x => { if (x.i > 0 && (!first[x.code] || x.iso < first[x.code])) first[x.code] = x.iso; }));
+    sales.forEach(p => p.rows.forEach(x => {
+      if (at(x.code, x.iso)) dupes++;
+      if (!first[x.code] || x.iso < first[x.code]) { before++; return; }
+      days[x.code][x.iso] = { i: x.i, s: x.i > 0 ? "" : x.entered ? "z" : "n" };
+    }));
+    other.forEach(p => p.rows.forEach(({ code, iso, ...v }) => {
+      const k = p.part + code + iso; if (seen.has(k)) dupes++; seen.add(k);
+      if (!at(code, iso)) { if (((saved[code] || {})[iso] || {}).i == null) { alone++; return; } days[code][iso] = {}; }
+      Object.assign(days[code][iso], v);
+    }));
+    Object.entries(days).forEach(([code, D]) => Object.entries(D).forEach(([iso, x]) => {
+      if (x.s) flagged[x.s]++;
+      const id = code + "_" + iso.slice(0, 4); (docs[id] || (docs[id] = { store: code, year: iso.slice(0, 4), cs: true, days: {} })).days[iso.slice(5)] = x; stores.add(code);
+      if (x.i > 0 || x.i == null) { if (!from || iso < from) from = iso; if (!to || iso > to) to = iso; }   // days nobody has entered yet don't move the last day loaded
+    }));
+    flagged.c = markCatchUps(docs, saved);
+    return { docs, stores: [...stores], strangers: [...new Set(parts.flatMap(p => p.strangers))], flagged, before, alone, bad: parts.reduce((a, p) => a + p.bad, 0), dupes, from, to, counted: false, parts: [...new Set(parts.map(p => p.part))] };
+  }
   /* C-store daily sales rows (header first) -> {docId: {store, year, cs, days:{MM-DD:{t,i,lo,li,mc,ma,mf,s}}}}
      t transactions, only on days the file has a count for (never 0, so a file without counts doesn't wipe saved ones). i inside sales (TXBL + NonTXBL), lo / li lottery online / instant, mc / ma / mf money orders sold / amount / fees.
      s: "" a normal day, "z" no inside sales, "n" not entered, "c" a catch-up day holding the days missed just before it. Only "" days count in totals and averages; days before a store's
@@ -204,14 +268,7 @@
       (docs[id] || (docs[id] = { store: code, year: iso.slice(0, 4), cs: true, days: {} })).days[iso.slice(5)] = x;
       stores.add(code); if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
     }
-    // Right after a missed day, a day far above the store's usual (the middle day of the four weeks each side) holds more than one day
-    const by = {}; Object.values(docs).forEach(d => Object.entries(d.days).forEach(([md, x]) => (by[d.store] = by[d.store] || []).push([d.year + "-" + md, x])));
-    const T = iso => Date.parse(iso + "T12:00:00Z") / 864e5;
-    Object.values(by).forEach(L => { L.sort((a, b) => a[0] < b[0] ? -1 : 1); L.forEach(([iso, x], n) => {
-      const p = L[n - 1]; if (x.s || !p || !(p[1].s === "z" || p[1].s === "n") || T(iso) - T(p[0]) !== 1) return;
-      const near = L.slice(Math.max(0, n - 28), n + 29).filter(([d, y]) => d !== iso && !y.s && Math.abs(T(d) - T(iso)) <= 28).map(([, y]) => y.i).sort((a, b) => a - b);
-      if (near.length >= 7 && x.i > CATCH_UP * near[near.length >> 1]) { x.s = "c"; flagged.c++; }
-    }); });
+    flagged.c = markCatchUps(docs, {});
     return { docs, stores: [...stores], strangers: [...strangers], flagged, before, bad, dupes, from, to, counted: c.t >= 0 };
   }
   /* C-store traffic: transactions by hour of the day, added up over a whole period (header first: Store, From, To, Hour, Transactions)
@@ -236,13 +293,55 @@
     const short = Object.values(docs).filter(d => Object.keys(d.traffic).some(p => Array.from({ length: 24 }, (_, x) => x).some(x => !seen.has(d.store + "|" + p + "|" + x)))).map(d => d.store);
     return { docs, stores: Object.values(docs).map(d => d.store), strangers: [...strangers], periods, short, bad, dupes, from, to, total };
   }
+  /* Paycom's Time Detail Report, one row per C-store punch, as it downloads
+     -> {docId: {store, year, cs, people: {key: "Last, First"}, punches: {"MM-DD": "key,in,out,hours,role,pay;..."}}}, one record per store per year.
+     Hours belong to the store where they were worked (Dist Store), on the day the punch started. in and out are minutes after that day's midnight, so
+     a shift that runs past midnight ends above 1440; both are blank for regular hours typed in without clock times. role: G general manager, A assistant,
+     S shift manager, T team member, M above the store, U unknown. pay: s salaried, h hourly. A day that's "" was loaded and nobody worked.
+     Paycom codes, badge numbers, approvals and tax profiles are never kept; key comes from the name. Time off (any code but regular and overtime), punches with a
+     missing clock time and future dates are left out and counted. savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
+  const PUNCH_COLS = { last: "lastname", first: "firstname", pay: "pay class", a: "inpunchtime", b: "outpunchtime", code: "earncode", hrs: "earnhours", role: "dist department desc", store: "dist store desc" };
+  const isPunches = h => Object.values(PUNCH_COLS).every(x => h.includes(x));
+  function csPunchDocs(rows, codeOf, today, savedFrom) {
+    const hi = rows.slice(0, 15).findIndex(r => isPunches((r || []).map(norm))); if (hi < 0) return null;
+    const h = rows[hi].map(norm), c = Object.fromEntries(Object.entries(PUNCH_COLS).map(([k, x]) => [k, h.indexOf(x)]));
+    const clock = v => { const m = String(v == null ? "" : v).match(/^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2}) ([AP])M$/i); return m && m[1] > "0001" ? { d: m[1], m: (m[2] % 12 + (/p/i.test(m[4]) ? 12 : 0)) * 60 + +m[3] } : null; };
+    const T = iso => Date.parse(iso + "T12:00:00Z") / 864e5, next = iso => new Date((T(iso) + 1) * 864e5).toISOString().slice(0, 10);
+    const keyOf = n => { let x = 5381, y = 52711; for (const ch of n.toLowerCase()) { x = (x * 33 ^ ch.charCodeAt(0)) >>> 0; y = (y * 31 + ch.charCodeAt(0)) >>> 0; } return (x.toString(36) + y.toString(36)).slice(-8); };
+    const roleOf = v => ({ "general manager": "G", "assistant general manager": "A", "shift manager": "S", "team member": "T" })[norm(v)] || (/area coach|leader|operations/.test(norm(v)) ? "M" : "U");
+    const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
+    for (let k = hi + 1; k < rows.length; k++) {
+      const R = rows[k] || [], cell = j => String(R[c[j]] == null ? "" : R[c[j]]).trim(), place = cell("store"); if (!place && !cell("last")) continue;
+      const code = codeOf(place); if (!code) { strangers[place || "no store"] = (strangers[place || "no store"] || 0) + 1; continue; }
+      const a = clock(cell("a")), b = clock(cell("b")), kind = cell("code").toUpperCase(), hrs = Math.round((parseFloat(cell("hrs")) || 0) * 100) / 100;
+      if (a && a.d > today) { left.future++; continue; }
+      if (a) { if (!from || a.d < from) from = a.d; if (!to || a.d > to) to = a.d; }
+      if (kind && kind !== "R" && kind !== "O") { left.off++; continue; }
+      if (!a || !b) { left.open++; continue; }
+      const len = (T(b.d) - T(a.d)) * 1440 + b.m - a.m;
+      if (!(hrs > 0) || len < 0 || hrs > 24) { left.bad++; continue; }
+      const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), item = [key, len ? a.m : "", len ? a.m + len : "", hrs, roleOf(cell("role")), /^sal/i.test(cell("pay")) ? "s" : "h"].join(",");
+      const once = code + a.d + item; if (seen.has(once)) { left.dupes++; continue; } seen.add(once);
+      const S = by[code] || (by[code] = { days: {}, names: {} }); (S.days[a.d] || (S.days[a.d] = [])).push(item); (S.names[a.d.slice(0, 4)] || (S.names[a.d.slice(0, 4)] = {}))[key] = name;
+      people.add(key); n++; hours += hrs; if (!len) typed++;
+    }
+    const docs = {}, spans = {};
+    Object.entries(by).forEach(([code, S]) => {
+      const D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0], to };
+      for (let d = was && was <= from ? from : D[0]; d <= to; d = next(d)) {
+        const y = d.slice(0, 4), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {} });
+        doc.punches[d.slice(5)] = (S.days[d] || []).sort().join(";");
+      }
+    });
+    return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
+  }
   // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
   function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
     const out = []; let cur = [], bytes = 0;
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -268,11 +367,11 @@
       <div class="mh"><h3>Import sales history</h3><button class="x" onclick="closeModal('salesImpModal')">×</button></div>
       <div class="mb">
         <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store daily sales</b> or <b>traffic by hour</b> (.csv). C-store files are kept apart from Burger King's. Each file is recognized by its columns.
+          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store</b> files: CStorePro's Sales and Services Activity report and Paycom's Time Detail Report, both just as they download, or traffic by hour (.csv). You can drop several files at once. C-store files are kept apart from Burger King's. Each file is recognized by its columns.
           Days already saved are <b>replaced, never doubled</b>, so loading the same file twice is safe. Large files are read in pieces. A 2 GB hourly file takes a few minutes and should stay in this tab.
           <b>Nothing is saved until you press Apply.</b>
         </p>
-        <div class="drop" id="salesImpDrop"><div style="font-size:1.6rem;">📈</div><div style="font-weight:700;margin-top:4px;">Drop a sales file here, or click to choose</div><input type="file" id="salesImpInput" accept=".csv,.gz,.xlsx,.xls,text/csv" style="display:none;"></div>
+        <div class="drop" id="salesImpDrop"><div style="font-size:1.6rem;">📈</div><div style="font-weight:700;margin-top:4px;">Drop sales files here, or click to choose</div><input type="file" id="salesImpInput" multiple accept=".csv,.gz,.xlsx,.xls,text/csv" style="display:none;"></div>
         <div id="salesImpProg" style="display:none;margin-top:10px;font-size:.78rem;"><span id="salesImpProgTxt"></span><div class="simp-bar"><i id="salesImpProgBar"></i></div></div>
         <div id="salesImpList" style="margin-top:10px;"></div>
         <div class="err" id="salesImpErr"></div>
@@ -296,14 +395,14 @@
   function statusHTML() {
     const I = INDEX; if (!I) return "No sales history loaded yet.";
     const line = (label, r) => r && r.from ? `<div><b>${label}:</b> ${nf0.format(Object.keys(r.stores || {}).length)} stores, ${dLabel(r.from)} – ${dLabel(r.to)}</div>` : `<div><b>${label}:</b> none yet</div>`;
-    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + line("C-store daily", I.cstore) + line("C-store traffic", I.cstoreTraffic) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
+    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + line("C-store daily", I.cstore) + line("C-store traffic", I.cstoreTraffic) + line("C-store punches", I.cstorePunches) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
   }
   async function refreshStatus() { const el = $("salesStatus"); if (!el) return; await loadIndex(); el.innerHTML = statusHTML(); }
 
   function progress(txt, frac) { $("salesImpProg").style.display = ""; $("salesImpProgTxt").textContent = txt; $("salesImpProgBar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
   root.openSalesImport = function () {
     if (typeof isAllAdmin === "function" && !isAllAdmin()) { toast("Only admins for all stores can import sales"); return; }
-    pending = null; written = 0;
+    pending = null; written = 0; taking++;
     $("salesImpList").innerHTML = ""; $("salesImpErr").textContent = ""; $("salesImpProg").style.display = "none";
     const b = $("salesImpApply"); b.disabled = true; b.textContent = "Apply to database"; $("salesImpInput").value = "";
     $("salesImpModal").classList.add("active");
@@ -327,12 +426,28 @@
     const res = agg.end();
     return Object.assign({ kind: "hourly", file: file.name, rows: res.rows, dupes: res.dupes, bad: res.bad }, hourlyDocs(res.days));
   }
+  const needCStores = () => { if (!(root.LMCStore && LMCStore.known())) throw new Error("the C-store list from FindMi isn't loaded yet. Reload the page and try again"); };
+  // CStorePro reports dropped together become one import. The days already saved around them are read first (browsers keep them, so this is rarely more than a few reads).
+  async function joinExports(L) {
+    const rows = L.flatMap(x => x.exp.rows), file = L.map(x => x.file).join(", "), codes = [...new Set(rows.map(x => x.code))];
+    if (!codes.length) throw new Error("none of the stores in this CStorePro report are C-stores in FindMi");
+    const isos = rows.map(x => x.iso).sort(), start = new Date(Date.parse(isos[0] + "T12:00:00Z") - 28 * 864e5).getUTCFullYear(), years = Array.from({ length: +isos[isos.length - 1].slice(0, 4) - start + 1 }, (_, k) => String(start + k));
+    const P = Object.assign({ kind: "cstore", file }, csJoin(L.map(x => x.exp), await LMCSales.load(codes, years)));
+    if (!P.from) throw new Error(P.parts.includes("sales") ? "no store has sales entered for these dates yet" : "there are no sales saved for these days yet. Add the Sales and Services Activity report for the same dates");
+    return P;
+  }
   async function readDaily(file) {
     progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
     let rows;
     if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
     else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); }
     progress("Organizing by store and year…", 1);
+    const exp = csExport(rows, root.LMCStore ? LMCStore.codeByName : () => "");
+    if (exp) { needCStores(); return { kind: "cstoreExport", file: file.name, exp }; }
+    if (rows.slice(0, 15).some(r => isPunches((r || []).map(norm)))) {
+      needCStores(); const now = new Date(), saved = Object.fromEntries(Object.entries(((INDEX || {}).cstorePunches || {}).stores || {}).map(([k, x]) => [k, x.from]));
+      return Object.assign({ kind: "cstorePunches", file: file.name }, csPunchDocs(rows, LMCStore.codeByName, isoDate(now), saved));
+    }
     const res = dailyDocs(rows); if (!res) return null;
     return Object.assign({ kind: "daily", file: file.name }, res);
   }
@@ -342,57 +457,83 @@
     return Object.assign({ kind: "variance", file: file.name }, res);
   }
   async function readCStore(file, traffic) {
-    if (!(root.LMCStore && LMCStore.known())) throw new Error("the C-store list from FindMi isn't loaded yet. Reload the page and try again");
+    needCStores();
     progress(`Reading ${file.name}…`, 0.5); await new Promise(r => setTimeout(r));
     const rows = (await file.text()).split(/\r?\n/).map(splitCSVLine), hourly = traffic ? csTrafficDocs(rows, LMCStore.codeByName) : null, res = hourly || csDailyDocs(rows, LMCStore.codeByName); if (!res) return null;
     return Object.assign({ kind: hourly ? "cstoreTraffic" : "cstore", file: file.name }, res);
   }
-  const isCs = P => P.kind === "cstore" || P.kind === "cstoreTraffic";
+  const isCs = P => P.kind === "cstore" || P.kind === "cstoreTraffic" || P.kind === "cstorePunches";
   // Why a file can't go in, when it belongs to the other business
   function wrongBusiness(P) {
     if (isCs(P)) return P.stores.length ? "" : `this is a C-store file, but none of its stores are C-stores in FindMi (${P.strangers.slice(0, 4).join(", ")}).`;
     return P.stores.length && Object.keys(SIDX()).length && !P.stores.some(s => SIDX()[s]) ? "none of the stores in this file are Burger Kings or Subways in FindMi, so it doesn't belong with their sales." : "";
   }
-  async function takeFile(file) {
-    $("salesImpErr").textContent = ""; $("salesImpList").innerHTML = ""; $("salesImpApply").disabled = true; pending = null; written = 0;
+  // One file -> what it holds, or null when its columns aren't known
+  async function readFile(file) {
+    let res = null;
+    if (/\.(xlsx|xls)$/i.test(file.name)) res = await readDaily(file);
+    else {
+      // peek at the header to tell hourly from daily
+      let head = "";
+      if (/\.gz$/i.test(file.name)) { const rd = file.slice(0, 65536).stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader(); try { const { value } = await rd.read(); head = value || ""; } catch (e) {} rd.cancel().catch(() => {}); }
+      else head = await file.slice(0, 4096).text();
+      const first = splitCSVLine(head.split(/\r?\n/)[0] || "").map(norm);
+      if (!/\.gz$/i.test(file.name) && first.some(x => /^inside sales/.test(x))) res = await readCStore(file);
+      else if (!/\.gz$/i.test(file.name) && isTraffic(first)) res = await readCStore(file, true);
+      else if (!/\.gz$/i.test(file.name) && first.includes("ideal labor hours")) res = await readVariance(file, await file.text());
+      else res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
+    }
+    return res;
+  }
+  // Everything dropped together is read first. If one file can't go in, none do, so what was saved is never in doubt.
+  let taking = 0;
+  async function takeFiles(files) {
+    const L = [...files], me = ++taking, plan = [], reports = []; if (!L.length) return;
+    $("salesImpErr").textContent = ""; $("salesImpList").innerHTML = ""; $("salesImpApply").disabled = true; $("salesImpApply").textContent = "Apply to database"; pending = null; written = 0;
+    const fail = (name, why) => { $("salesImpErr").textContent = `${name}: ${why}${L.length > 1 ? " Leave that file out and drop the others again." : ""}`; $("salesImpProg").style.display = "none"; };
+    let name = "";
     try {
-      let res = null;
-      if (/\.(xlsx|xls)$/i.test(file.name)) res = await readDaily(file);
-      else {
-        // peek at the header to tell hourly from daily
-        let head = "";
-        if (/\.gz$/i.test(file.name)) { const rd = file.slice(0, 65536).stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader(); try { const { value } = await rd.read(); head = value || ""; } catch (e) {} rd.cancel().catch(() => {}); }
-        else head = await file.slice(0, 4096).text();
-        const first = splitCSVLine(head.split(/\r?\n/)[0] || "").map(norm);
-        if (!/\.gz$/i.test(file.name) && first.some(x => /^inside sales/.test(x))) res = await readCStore(file);
-        else if (!/\.gz$/i.test(file.name) && isTraffic(first)) res = await readCStore(file, true);
-        else if (!/\.gz$/i.test(file.name) && first.includes("ideal labor hours")) res = await readVariance(file, await file.text());
-        else res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
+      for (const file of L) {
+        name = file.name; const res = await readFile(file); if (me !== taking) return;
+        if (!res) return fail(name, "the columns don't look like hourly sales, daily sales, the BK Labor Variance report, C-store sales, C-store traffic by hour or Paycom's Time Detail Report for C-stores. Nothing was saved.");
+        if (res.kind === "cstoreExport") { reports.push(res); continue; }
+        const stop = wrongBusiness(res); if (stop) return fail(name, stop + " Nothing was saved.");
+        plan.push(res);
       }
-      if (!res) { $("salesImpErr").textContent = `${file.name}: the columns don't look like hourly sales, daily sales, the BK Labor Variance report, C-store daily sales or C-store traffic by hour.`; $("salesImpProg").style.display = "none"; return; }
-      const stop = wrongBusiness(res);
-      if (stop) { $("salesImpErr").textContent = `${file.name}: ${stop} Nothing was saved.`; $("salesImpProg").style.display = "none"; return; }
-      pending = res; showPlan();
-    } catch (e) { console.warn("sales read", e); $("salesImpErr").textContent = `${file.name}: ${e.message}`; }
+      if (reports.length) { name = reports.map(x => x.file).join(", "); plan.push(await joinExports(reports)); if (me !== taking) return; }
+      pending = plan; ready(plan.map(planHTML).join(""));
+    } catch (e) { console.warn("sales read", e); if (me === taking) fail(name, e.message + (/[.!?]$/.test(e.message) ? "" : ".") + " Nothing was saved."); }
   }
   function ready(html) {
     $("salesImpList").innerHTML = html;
     $("salesImpProg").style.display = "none";
     $("salesImpApply").disabled = false;
   }
-  function showTraffic(P) {
+  function trafficHTML(P) {
     const ids = Object.keys(P.docs), warn = [], per = p => { const [a, b] = p.split("_"); return `${dLabel(a)} – ${dLabel(b)}`; };
     if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
     if (P.bad) warn.push(`${nf0.format(P.bad)} rows had no store, dates, hour or count and were skipped.`);
     if (P.dupes) warn.push(`${nf0.format(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
     if (P.short.length) warn.push(`These stores don't have all 24 hours, so their totals may be low: ${esc(P.short.join(", "))}.`);
-    ready(`<div class="simp-file"><span class="k">C-store traffic</span><span>${esc(P.file)}<br>
+    return (`<div class="simp-file"><span class="k">C-store traffic</span><span>${esc(P.file)}<br>
       <b>${nf0.format(P.stores.length)} stores · ${P.periods.length === 1 ? per(P.periods[0]) : `${P.periods.length} periods, ${dLabel(P.from)} – ${dLabel(P.to)}`}</b> · ${nf0.format(P.total)} transactions, by hour of the day<br>
       Saves as ${nf0.format(ids.length)} records (one per store). These are totals for the whole period, not counts for each day. Loading the same period again replaces it.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join(""));
   }
-  function showPlan() {
-    if (pending.kind === "cstoreTraffic") return showTraffic(pending);
-    const P = pending, ids = Object.keys(P.docs), prev = (INDEX || {})[P.kind] || {};
+  function punchHTML(P) {
+    const L = P.left, warn = [], n = v => nf0.format(v), odd = Object.entries(P.strange);
+    if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}.`);
+    if (L.open) warn.push(`${n(L.open)} punches have no clock-in or clock-out and were left out. If any are recent, fix them in Paycom and load the report again.`);
+    if (L.off) warn.push(`${n(L.off)} rows are time off or unpaid time, not hours worked, and were left out.`);
+    if (P.typed) warn.push(`${n(P.typed)} rows are regular hours typed in without clock times. They're saved, but can't show which hours of the day were worked.`);
+    if (L.bad || L.dupes || L.future) warn.push([L.bad && `${n(L.bad)} rows with no hours`, L.dupes && `${n(L.dupes)} repeated rows`, L.future && `${n(L.future)} rows dated in the future`].filter(Boolean).join(", ") + " were left out.");
+    return `<div class="simp-file"><span class="k">C-store punches</span><span>${esc(P.file)}<br>
+      <b>${n(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${n(P.n)} punches by ${n(P.people)} people · ${n(P.hours)} hours<br>
+      Saves as ${n(Object.keys(P.docs).length)} records (one per store per year), at the store where each shift was worked. Days in this file replace the same days already saved. Paycom codes and badge numbers aren't saved.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
+  }
+  function planHTML(P) {
+    if (P.kind === "cstorePunches") return punchHTML(P);
+    if (P.kind === "cstoreTraffic") return trafficHTML(P);
+    const ids = Object.keys(P.docs), prev = (INDEX || {})[P.kind] || {};
     const overlapFrom = prev.from && P.from <= prev.to && P.to >= prev.from ? (P.from > prev.from ? P.from : prev.from) : "";
     const overlapTo = overlapFrom ? (P.to < prev.to ? P.to : prev.to) : "";
     const names = P.names || {};
@@ -403,7 +544,7 @@
     let h = `<div class="simp-file"><span class="k">${KIND[0]}</span><span>${esc(P.file)}<br>
       <b>${nf0.format(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${nf0.format(dayCount)} store-days · ${usd(total)} in ${P.kind === "cstore" ? "inside sales" : "sales"}${P.counted ? ` · ${nf0.format(sumT)} transactions` : ""}<br>
       Saves as ${nf0.format(ids.length)} records (one per store per ${KIND[1]}).
-      ${overlapFrom ? `<br>Replaces what's already saved for these stores between ${dLabel(overlapFrom)} and ${dLabel(overlapTo)}. Nothing gets counted twice.` : ""}</span></div>`;
+      ${overlapFrom ? `<br>Replaces what's already saved for these stores between ${dLabel(overlapFrom)} and ${dLabel(overlapTo)}. Nothing gets counted twice.` : ""}${P.parts && P.parts.length < 3 ? `<br>${[["sales", "Inside sales"], ["lottery", "Lottery"], ["money", "Money orders"]].filter(([k]) => !P.parts.includes(k)).map(x => x[1]).join(" and ").replace(/ (Lottery|Money)/g, x => x.toLowerCase())} not in this drop, so anything saved for ${3 - P.parts.length > 1 ? "them" : "it"} stays.` : ""}</span></div>`;
     const warn = [];
     if (P.dupes) warn.push(`${nf0.format(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
     if (P.bad) warn.push(`${nf0.format(P.bad)} rows had no store, date or time and were skipped.`);
@@ -414,8 +555,9 @@
     if (P.blank && P.blank.length) warn.push(`${nf0.format(P.blank.length)} store-days with $0 or blank sales were left out (closed, or no data yet). They don't count as slow days.`);
     if (P.repeats && P.repeats.length) warn.push(`<details><summary>${P.repeats.length === 1 ? "1 day has" : P.repeats.length + " days have"} exactly the same sales as the day before, to the cent. ${P.repeats.length === 1 ? "It may be a re-polled day, so check it" : "They may be re-polled days, so check them"} in RTI.</summary><div style="padding:4px 0 0 14px;">${P.repeats.slice(0, 30).map(x => { const [s, d] = x.split(" "); return esc(storeName(s, names[s])) + " · " + dLabel(d); }).join("<br>")}</div></details>`);
     if (P.kind === "cstore") {
-      if (!P.counted) warn.push("This file has sales but no daily transaction counts. Load the C-store traffic file too, so the pages can show traffic. Counts already saved stay as they are.");
-      else if (noT) warn.push(`${nf0.format(noT)} store-days have no transaction count. They count as missing, not as slow days.`);
+      if (P.parts) { if (P.alone) warn.push(`${nf0.format(P.alone)} lottery or money order rows were left out, because those days have no sales.`); }
+      else if (!P.counted && !(INDEX || {}).cstoreTraffic && !(pending || []).some(x => x.kind === "cstoreTraffic")) warn.push("This file has sales but no daily transaction counts. Load the C-store traffic file too, so the pages can show traffic. Counts already saved stay as they are.");
+      else if (P.counted && noT) warn.push(`${nf0.format(noT)} store-days have no transaction count. They count as missing, not as slow days.`);
       if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
       if (P.flagged.z || P.flagged.n) warn.push(`${nf0.format(P.flagged.z)} store-days with no inside sales and ${nf0.format(P.flagged.n)} not entered are saved but marked, so they never count as slow days.`);
       if (P.flagged.c) warn.push(`${nf0.format(P.flagged.c)} days look like catch-ups: far above normal, right after a missed day. They're marked too, so they never count as busy days.`);
@@ -424,7 +566,7 @@
     const unknown = P.kind === "cstore" ? [] : P.stores.filter(s => !SIDX()[s]);
     if (unknown.length && SIDX() && Object.keys(SIDX()).length) warn.push(`${unknown.length} store numbers aren't in FindMi yet (${esc(unknown.slice(0, 8).map(s => names[s] ? names[s] + " " + s : s).join(", "))}${unknown.length > 8 ? "…" : ""}). Their sales are saved anyway.`);
     h += warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
-    ready(h);
+    return h;
   }
   /* sales_index.monthAt: { hourly: {at, base, m: {"2026-12": ms}}, variance: {...} } says when each month last changed, so
      browsers read again only the months in the newest file (monthStamp in home.js). at: the import that wrote it, so an
@@ -437,9 +579,20 @@
     return out;
   }
   async function apply() {
-    if (!pending) return; if (!fsReady()) { toast("Database not connected"); return; }
-    const P = pending, btn = $("salesImpApply"); btn.disabled = true;
-    const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
+    if (!pending || !pending.length) return; if (!fsReady()) { toast("Database not connected"); return; }
+    $("salesImpApply").disabled = true; const done = [], span = P => `${dLabel(P.from)} – ${dLabel(P.to)}`;
+    while (pending.length) { if (!(await save(pending[0]))) return; done.push(pending.shift()); written = 0; }
+    progress("Saved", 1);
+    toast(done.length > 1 ? `${done.length} files saved` : `${done[0].kind === "variance" ? "Labor variance" : done[0].kind === "cstoreTraffic" ? "C-store traffic" : done[0].kind === "cstorePunches" ? "C-store punches" : "Sales"} saved: ${span(done[0])}`);
+    $("salesImpModal").classList.remove("active"); pending = null;
+    refreshStatus();
+    if (done.some(isCs)) root.dispatchEvent(new CustomEvent("leadmi-cs-sales"));   // C-store sales don't touch BK's forecasts
+    if (done.some(P => !isCs(P))) root.dispatchEvent(new CustomEvent("leadmi-sales"));
+  }
+  // Saves one file's records, then its dates in the index. false: it stopped partway, and Resume carries on from there.
+  async function save(P) {
+    const btn = $("salesImpApply");
+    const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
     const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
     const batches = batchesOf(ops);
     try {
@@ -454,32 +607,28 @@
       // index + log
       const I = INDEX || { kind: "sales_index" }, R = I[P.kind] || { stores: {} };
       R.stores = R.stores || {};
-      P.stores.forEach(s => { const o = R.stores[s] || {}; R.stores[s] = { from: !o.from || P.from < o.from ? P.from : o.from, to: !o.to || P.to > o.to ? P.to : o.to }; });
+      P.stores.forEach(s => { const o = R.stores[s] || {}, p = (P.spans || {})[s] || P; R.stores[s] = { from: !o.from || p.from < o.from ? p.from : o.from, to: !o.to || p.to > o.to ? p.to : o.to }; });
       R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
       I[P.kind] = R; I.kind = "sales_index";
       // the Today tab re-reads cached sales only when lastImport changes, so the variance report and C-stores keep their own stamps
       if (P.kind === "cstore") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); I.cstoreImport = { at: now, by: who, file: P.file }; }
-      else if (P.kind === "cstoreTraffic") { R.at = now; R.by = who; R.file = P.file; }
+      else if (isCs(P)) { R.at = now; R.by = who; R.file = P.file; if (P.kind === "cstorePunches") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); } }
       else I.monthAt = monthStamps(I, P.kind, Object.values(P.docs).map(d => d.month), now);
       if (isCs(P)) { /* stamped above */ }
       else if (P.kind === "variance") I.varianceImport = { at: now, by: who, file: P.file }; else I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
       const b = FS.writeBatch(FS.db);
       if (P.kind === "cstore") b.set(FS.doc(FS.db, "config", "sales_index"), { kind: "sales_index", cstore: R, cstoreImport: I.cstoreImport }, { merge: true });   // BK's part stays as it is
-      else if (P.kind === "cstoreTraffic") b.set(FS.doc(FS.db, "config", "sales_index"), { kind: "sales_index", cstoreTraffic: R }, { merge: true });
+      else if (isCs(P)) b.set(FS.doc(FS.db, "config", "sales_index"), { kind: "sales_index", [P.kind]: R }, { merge: true });
       else b.set(FS.doc(FS.db, "config", "sales_index"), I);
       b.set(FS.doc(FS.db, "sales_imports", String(now)), { at: now, by: who, kind: P.kind, file: P.file, from: P.from, to: P.to, stores: P.stores.length, docs: ops.length, dupes: P.dupes || 0,
-        untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: P.flagged ? P.flagged.z + P.flagged.n : (P.blank || []).length });
+        untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: P.flagged && P.flagged.z != null ? P.flagged.z + P.flagged.n : (P.blank || []).length });
       await b.commit();
       INDEX = I; root.LeadMiSalesIndex = I; if (root.labWeeklyPrompt) root.labWeeklyPrompt();
-      progress("Saved", 1);
-      toast(`${P.kind === "variance" ? "Labor variance" : P.kind === "cstoreTraffic" ? "C-store traffic" : "Sales"} saved: ${dLabel(P.from)} – ${dLabel(P.to)}`);
-      $("salesImpModal").classList.remove("active"); pending = null; written = 0;
-      refreshStatus();
-      root.dispatchEvent(new CustomEvent(isCs(P) ? "leadmi-cs-sales" : "leadmi-sales"));   // C-store sales don't touch BK's forecasts
+      return true;
     } catch (e) {
       console.warn("sales save", e);
-      $("salesImpErr").textContent = `Stopped after ${written} of ${batches.length} batches: ${errText(e)}. Press Resume to continue. Batches already saved won't be written again.`;
-      btn.textContent = "Resume"; btn.disabled = false;
+      $("salesImpErr").textContent = `${P.file}: stopped after ${written} of ${batches.length} batches: ${errText(e)}. Press Resume to continue. Batches already saved won't be written again.`;
+      btn.textContent = "Resume"; btn.disabled = false; return false;
     }
   }
 
@@ -492,10 +641,10 @@
     else if (sm) anchor && anchor.parentNode === sm ? sm.insertBefore(box, anchor) : sm.appendChild(box);
     const dz = $("salesImpDrop"), inp = $("salesImpInput");
     dz.addEventListener("click", () => inp.click());
-    inp.addEventListener("change", () => { if (inp.files[0]) takeFile(inp.files[0]); });
+    inp.addEventListener("change", () => { takeFiles(inp.files); inp.value = ""; });
     dz.addEventListener("dragover", e => { e.preventDefault(); dz.style.borderColor = "var(--navy)"; });
     dz.addEventListener("dragleave", () => { dz.style.borderColor = ""; });
-    dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = ""; if (e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]); });
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = ""; takeFiles(e.dataTransfer.files); });
     $("salesImpApply").addEventListener("click", apply);
     const orig = root.openSettings;
     if (typeof orig === "function") root.openSettings = function () { const r = orig.apply(this, arguments); refreshStatus(); return r; };

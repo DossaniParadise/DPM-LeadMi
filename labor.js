@@ -807,7 +807,7 @@
           pending.hr = { name: f.name, rows }; continue;
         }
         const rows = parseCSV(await f.text()); const kind = detectKind(rows);
-        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. `; log("error", `${f.name}: couldn't tell what this file is`, "Columns found: " + Object.keys(rows[0] || {}).join(", ") + "\nTimePunches needs: Business Date, Punch In Time. Payroll needs: PayRate, RegularHours."); continue; }
+        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. Paycom's C-store punches go in Settings, Sales history. `; log("error", `${f.name}: couldn't tell what this file is`, "Columns found: " + Object.keys(rows[0] || {}).join(", ") + "\nTimePunches needs: Business Date, Punch In Time. Payroll needs: PayRate, RegularHours."); continue; }
         const norm = kind === "payroll" ? normPayroll(rows) : normPunches(rows);
         const dropped = rows.length - norm.length, noId = norm.filter(r => !r.empId).length;
         log("ok", `${f.name}: ${kind === "payroll" ? "Payroll" : "Time punches"} · ${norm.length.toLocaleString()} rows`, [dropped ? `${dropped} rows skipped (no store number${kind === "punches" ? " or business date" : ""})` : "", noId ? `${noId} rows have no employee ID` : ""].filter(Boolean).join("\n"));
