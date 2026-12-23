@@ -111,7 +111,7 @@
   // Do these sheets (arrays of rows; the top of a file is enough) hold anything this import reads? Only the column names are looked at.
   const isSales = sheets => sheets.some(rows => rows.some(r => {
     const h = (r || []).map(norm), has = (...L) => L.every(x => h.includes(x));
-    return !!hourlyColumns(h) || isTraffic(h) || isPunches(h) || has("ideal labor hours", "business date")
+    return !!hourlyColumns(h) || isTraffic(h) || isDayHours(h) || isPunches(h) || has("ideal labor hours", "business date")
       || (has("business date") && (has("store #") || has("store number")) && (has("net sales amount") || has("true net sales amount")))
       || (has("store") && (Object.values(EXPORTS).some(x => has(...Object.values(x))) || (has("date") && h.some(x => /^inside sales/.test(x)))));
   }));
@@ -300,6 +300,34 @@
     const short = Object.values(docs).filter(d => Object.keys(d.traffic).some(p => Array.from({ length: 24 }, (_, x) => x).some(x => !seen.has(d.store + "|" + p + "|" + x)))).map(d => d.store);
     return { docs, stores: Object.values(docs).map(d => d.store), strangers: [...strangers], periods, short, bad, dupes, from, to, total };
   }
+  /* C-store transactions for each hour of each day (header first: Store, Date, Hour starting, Transactions; "Hour starting" is 12AM to 11PM or 0 to 23)
+     -> {docId: ...}, two records per store per year:
+       {code}_{year}_hours: {hours: {"MM-DD": "5,2,,1,..."}}: that day's 24 counts from midnight on, blank for none
+       {code}_{year}: only `t`, the day's total, which joins that day's sales (csDailyDocs) whichever was loaded first
+     A blank count means nobody was rung up that hour. A day needs a row for all 24 hours: with some missing, or nothing all day, it's left out rather than counted low. */
+  const isDayHours = h => ["store", "date", "hour starting", "transactions"].every(x => h.includes(x));
+  function csDayHours(rows, codeOf) {
+    const hi = rows.slice(0, 10).findIndex(r => isDayHours((r || []).map(norm))); if (hi < 0) return null;
+    const h = rows[hi].map(norm), c = { store: h.indexOf("store"), date: h.indexOf("date"), hour: h.indexOf("hour starting"), n: h.indexOf("transactions") };
+    const hourOf = v => { const m = v.match(/^(\d{1,2})(?::00)?\s*([ap])m$/i); return m ? (+m[1] >= 1 && +m[1] <= 12 ? +m[1] % 12 + (/p/i.test(m[2]) ? 12 : 0) : -1) : /^([01]?\d|2[0-3])$/.test(v) ? +v : -1; };
+    const by = new Map(), strangers = new Set(), docs = {}, spans = {}, stores = new Set(), left = { partial: 0, empty: 0 }; let bad = 0, dupes = 0, total = 0, days = 0, from = "", to = "";
+    for (let k = hi + 1; k < rows.length; k++) {
+      const r = rows[k] || [], cell = j => String(r[c[j]] == null ? "" : r[c[j]]).trim(); if (r.every(v => !String(v == null ? "" : v).trim())) continue;
+      const name = cell("store"), iso = isoDate(r[c.date]), hour = hourOf(cell("hour")), n = cell("n").replace(/,/g, "");
+      if (!name || !iso || hour < 0 || !/^(\d+(\.0+)?)?$/.test(n)) { bad++; continue; }
+      const code = codeOf(name); if (!code) { strangers.add(name); continue; }
+      const id = code + "|" + iso, H = by.get(id) || by.set(id, Array(24).fill(null)).get(id); if (H[hour] != null) dupes++; H[hour] = +n || 0;
+    }
+    by.forEach((H, id) => {
+      const [code, iso] = id.split("|"), y = iso.slice(0, 4), md = iso.slice(5), t = H.reduce((a, v) => a + (v || 0), 0);
+      if (H.includes(null)) { left.partial++; return; } if (!t) { left.empty++; return; }
+      const put = (key, what) => docs[key] || (docs[key] = Object.assign({ store: code, year: y, cs: true }, what));
+      put(code + "_" + y, { days: {} }).days[md] = { t }; put(code + "_" + y + "_hours", { hours: {} }).hours[md] = H.map(v => v || "").join(",");
+      const s = spans[code] || (spans[code] = { from: iso, to: iso }); if (iso < s.from) s.from = iso; if (iso > s.to) s.to = iso;
+      stores.add(code); total += t; days++; if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
+    });
+    return { docs, stores: [...stores], strangers: [...strangers], spans, left, bad, dupes, total, days, from, to };
+  }
   /* Paycom's Time Detail Report, one row per C-store punch, as it downloads
      -> {docId: {store, year, cs, people: {key: "Last, First"}, punches: {"MM-DD": "key,in,out,hours,role,pay;..."}}}, one record per store per year.
      Hours belong to the store where they were worked (Dist Store), on the day the punch started. in and out are minutes after that day's midnight, so
@@ -351,9 +379,9 @@
     });
     return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
   }
-  // One workbook with C-store daily sales on one sheet and traffic by hour on another -> an import for each. Other sheets are skipped.
+  // One workbook with C-store daily sales, traffic by hour and counts by day and hour on sheets of their own -> an import for each. Other sheets are skipped.
   function csSheets(sheets, codeOf) {
-    return sheets.flatMap(rows => { const t = csTrafficDocs(rows, codeOf); if (t) return [Object.assign({ kind: "cstoreTraffic" }, t)]; const d = csDailyDocs(rows, codeOf); return d ? [Object.assign({ kind: "cstore" }, d)] : []; });
+    return sheets.flatMap(rows => { const t = csTrafficDocs(rows, codeOf); if (t) return [Object.assign({ kind: "cstoreTraffic" }, t)]; const n = csDayHours(rows, codeOf); if (n) return [Object.assign({ kind: "cstoreHours" }, n)]; const d = csDailyDocs(rows, codeOf); return d ? [Object.assign({ kind: "cstore" }, d)] : []; });
   }
   // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
   function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
@@ -387,7 +415,7 @@
     return organize(sheets, bk, finder(job.book), job);
   }
 
-  const core = { openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, csDayHours, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -441,7 +469,7 @@
   function statusHTML() {
     const I = INDEX; if (!I) return "No sales history loaded yet.";
     const line = (label, r) => r && r.from ? `<div><b>${label}:</b> ${nf0.format(Object.keys(r.stores || {}).length)} stores, ${dLabel(r.from)} – ${dLabel(r.to)}</div>` : `<div><b>${label}:</b> none yet</div>`;
-    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + line("C-store daily", I.cstore) + line("C-store traffic", I.cstoreTraffic) + line("C-store punches", I.cstorePunches) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
+    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + line("C-store daily", I.cstore) + line("C-store traffic", I.cstoreTraffic) + line("C-store counts by day and hour", I.cstoreHours) + line("C-store punches", I.cstorePunches) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
   }
   async function refreshStatus() { const el = $("salesStatus"); if (!el) return; await loadIndex(); el.innerHTML = statusHTML(); }
 
@@ -530,13 +558,13 @@
     const res = varianceDocs(text.split(/\r?\n/).map(splitCSVLine)); if (!res) return null;
     return Object.assign({ kind: "variance", file: file.name }, res);
   }
-  async function readCStore(file, traffic) {
+  async function readCStore(file) {
     needCStores();
     progress(`Reading ${file.name}…`, 0.5); await new Promise(r => setTimeout(r));
-    const rows = (await file.text()).split(/\r?\n/).map(splitCSVLine), hourly = traffic ? csTrafficDocs(rows, LMCStore.codeByName) : null, res = hourly || csDailyDocs(rows, LMCStore.codeByName); if (!res) return null;
-    return Object.assign({ kind: hourly ? "cstoreTraffic" : "cstore", file: file.name }, res);
+    const rows = (await file.text()).split(/\r?\n/).map(splitCSVLine), res = csSheets([rows], LMCStore.codeByName)[0]; if (!res) return null;
+    return Object.assign(res, { file: file.name });
   }
-  const isCs = P => P.kind === "cstore" || P.kind === "cstoreTraffic" || P.kind === "cstorePunches";
+  const isCs = P => P.kind === "cstore" || P.kind === "cstoreTraffic" || P.kind === "cstoreHours" || P.kind === "cstorePunches";
   // Why a file can't go in, when it belongs to the other business
   function wrongBusiness(P) {
     if (isCs(P)) return P.stores.length ? "" : `this is a C-store file, but none of its stores are C-stores in FindMi (${P.strangers.slice(0, 4).join(", ")}).`;
@@ -553,7 +581,7 @@
       else head = await file.slice(0, 4096).text();
       const first = splitCSVLine(head.split(/\r?\n/)[0] || "").map(norm);
       if (!/\.gz$/i.test(file.name) && first.some(x => /^inside sales/.test(x))) res = await readCStore(file);
-      else if (!/\.gz$/i.test(file.name) && isTraffic(first)) res = await readCStore(file, true);
+      else if (!/\.gz$/i.test(file.name) && (isTraffic(first) || isDayHours(first))) res = await readCStore(file);
       else if (!/\.gz$/i.test(file.name) && first.includes("ideal labor hours")) res = await readVariance(file, await file.text());
       else res = hourlyColumns(splitCSVLine(head.split(/\r?\n/)[0] || "")) ? await readHourly(file) : await readDaily(file);
     }
@@ -596,6 +624,17 @@
       <b>${nf0.format(P.stores.length)} stores · ${P.periods.length === 1 ? per(P.periods[0]) : `${P.periods.length} periods, ${dLabel(P.from)} – ${dLabel(P.to)}`}</b> · ${nf0.format(P.total)} transactions, by hour of the day<br>
       Saves as ${nf0.format(ids.length)} records (one per store). These are totals for the whole period, not counts for each day. Loading the same period again replaces it.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join(""));
   }
+  function hoursHTML(P) {
+    const warn = [], n = v => nf0.format(v);
+    if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
+    if (P.left.partial) warn.push(`${n(P.left.partial)} store-days don't have all 24 hours and were left out, so no day counts too low.`);
+    if (P.left.empty) warn.push(`${n(P.left.empty)} store-days have no transactions at all and were left out.`);
+    if (P.bad) warn.push(`${n(P.bad)} rows had no store, date or hour, or a count that isn't a number, and were skipped.`);
+    if (P.dupes) warn.push(`${n(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
+    return `<div class="simp-file"><span class="k">C-store counts</span><span>${esc(P.file)}<br>
+      <b>${n(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${n(P.days)} store-days · ${n(P.total)} transactions, for each day and hour<br>
+      Saves as ${n(Object.keys(P.docs).length)} records. Days in this file replace the same days already saved, and other days stay. Nothing gets counted twice.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
+  }
   function punchHTML(P) {
     const L = P.left, warn = [], n = v => nf0.format(v), odd = Object.entries(P.strange);
     if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}. If one is a store's old name, pick today's store for it in Settings → Stores, then drop the file again.`);
@@ -610,6 +649,7 @@
   function planHTML(P) {
     if (P.kind === "cstorePunches") return punchHTML(P);
     if (P.kind === "cstoreTraffic") return trafficHTML(P);
+    if (P.kind === "cstoreHours") return hoursHTML(P);
     const ids = Object.keys(P.docs), prev = (INDEX || {})[P.kind] || {};
     const overlapFrom = prev.from && P.from <= prev.to && P.to >= prev.from ? (P.from > prev.from ? P.from : prev.from) : "";
     const overlapTo = overlapFrom ? (P.to < prev.to ? P.to : prev.to) : "";
@@ -633,7 +673,7 @@
     if (P.repeats && P.repeats.length) warn.push(`<details><summary>${P.repeats.length === 1 ? "1 day has" : P.repeats.length + " days have"} exactly the same sales as the day before, to the cent. ${P.repeats.length === 1 ? "It may be a re-polled day, so check it" : "They may be re-polled days, so check them"} in RTI.</summary><div style="padding:4px 0 0 14px;">${P.repeats.slice(0, 30).map(x => { const [s, d] = x.split(" "); return esc(storeName(s, names[s])) + " · " + dLabel(d); }).join("<br>")}</div></details>`);
     if (P.kind === "cstore") {
       if (P.parts) { if (P.alone) warn.push(`${nf0.format(P.alone)} lottery or money order rows were left out, because those days have no sales.`); }
-      else if (!P.counted && !(INDEX || {}).cstoreTraffic && !(pending || []).some(x => x.kind === "cstoreTraffic")) warn.push("This file has sales but no daily transaction counts. Load the C-store traffic file too, so the pages can show traffic. Counts already saved stay as they are.");
+      else if (!P.counted && !(INDEX || {}).cstoreTraffic && !(INDEX || {}).cstoreHours) warn.push("This file has sales but no daily transaction counts. Load the C-store traffic file too, so the pages can show traffic. Counts already saved stay as they are.");
       else if (P.counted && noT) warn.push(`${nf0.format(noT)} store-days have no transaction count. They count as missing, not as slow days.`);
       if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
       if (P.flagged.z || P.flagged.n) warn.push(`${nf0.format(P.flagged.z)} store-days with no inside sales and ${nf0.format(P.flagged.n)} not entered are saved but marked, so they never count as slow days.`);
@@ -660,7 +700,7 @@
     $("salesImpApply").disabled = true; const done = [], span = P => `${dLabel(P.from)} – ${dLabel(P.to)}`;
     while (pending.length) { if (!(await save(pending[0]))) return; done.push(pending.shift()); written = 0; }
     progress("Saved", 1);
-    toast(done.length > 1 ? `${done.length} files saved` : `${done[0].kind === "variance" ? "Labor variance" : done[0].kind === "cstoreTraffic" ? "C-store traffic" : done[0].kind === "cstorePunches" ? "C-store punches" : "Sales"} saved: ${span(done[0])}`);
+    toast(done.length > 1 ? `${done.length} files saved` : `${done[0].kind === "variance" ? "Labor variance" : done[0].kind === "cstoreTraffic" ? "C-store traffic" : done[0].kind === "cstoreHours" ? "C-store counts" : done[0].kind === "cstorePunches" ? "C-store punches" : "Sales"} saved: ${span(done[0])}`);
     $("salesImpModal").classList.remove("active"); pending = null;
     LMUploads.next();   // labor files from the same drop
     refreshStatus();
@@ -670,7 +710,7 @@
   // Saves one file's records, then its dates in the index. false: it stopped partway, and Resume carries on from there.
   async function save(P) {
     const btn = $("salesImpApply");
-    const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
+    const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstoreHours: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
     const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
     const batches = isCs(P) ? batchesOf(ops, 25, 1e6) : batchesOf(ops);   // a year of punches is a big record, so C-stores go in smaller pieces
     try {
@@ -691,13 +731,15 @@
       I[P.kind] = R; I.kind = "sales_index";
       // the Today tab re-reads cached sales only when lastImport changes, so the variance report and C-stores keep their own stamps
       if (P.kind === "cstore") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); I.cstoreImport = { at: now, by: who, file: P.file }; }
-      else if (isCs(P)) { R.at = now; R.by = who; R.file = P.file; if (P.kind === "cstorePunches") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); } }
+      else if (isCs(P)) { R.at = now; R.by = who; R.file = P.file; const years = Object.fromEntries(Object.values(P.docs).map(d => [d.year, now]));
+        if (P.kind === "cstorePunches" || P.kind === "cstoreHours") R.yearAt = Object.assign({}, R.yearAt, years);
+        if (P.kind === "cstoreHours") I.cstore = Object.assign({}, I.cstore, { yearAt: Object.assign({}, (I.cstore || {}).yearAt, years) }); }   // the day totals went into the daily sales records
       else I.monthAt = monthStamps(I, P.kind, Object.values(P.docs).map(d => d.month), now);
       if (isCs(P)) { /* stamped above */ }
       else if (P.kind === "variance") I.varianceImport = { at: now, by: who, file: P.file }; else I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
       const b = FS.writeBatch(FS.db);
       if (P.kind === "cstore") b.set(FS.doc(FS.db, "config", "sales_index"), { kind: "sales_index", cstore: R, cstoreImport: I.cstoreImport }, { merge: true });   // BK's part stays as it is
-      else if (isCs(P)) b.set(FS.doc(FS.db, "config", "sales_index"), { kind: "sales_index", [P.kind]: R }, { merge: true });
+      else if (isCs(P)) b.set(FS.doc(FS.db, "config", "sales_index"), Object.assign({ kind: "sales_index", [P.kind]: R }, P.kind === "cstoreHours" ? { cstore: { yearAt: I.cstore.yearAt } } : {}), { merge: true });
       else b.set(FS.doc(FS.db, "config", "sales_index"), I);
       b.set(FS.doc(FS.db, "sales_imports", String(now)), { at: now, by: who, kind: P.kind, file: P.file, from: P.from, to: P.to, stores: P.stores.length, docs: ops.length, dupes: P.dupes || 0,
         untimedDays: Object.values(P.untimed || {}).reduce((a, x) => a + x.length, 0), blankDays: P.flagged && P.flagged.z != null ? P.flagged.z + P.flagged.n : (P.blank || []).length });

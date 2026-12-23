@@ -43,6 +43,8 @@
       if (!w.tgaps && !y.tgaps) { t.tnow += w.t; t.twas += y.t; t.tcompared++; }
     });
     t.vs = t.was > 0 ? t.now / t.was - 1 : null; t.tvs = t.twas > 0 ? t.tnow / t.twas - 1 : null;
+    // A few missing days show as missing. With more than a tenth of the days gone the total would only look like a drop, so it isn't shown.
+    t.counted = t.t > 0 && t.tgaps <= 0.1 * 7 * t.n;
     return t;
   }
 
@@ -133,14 +135,14 @@
       const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
       const line = (label, tip, v, ch, n) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} last week <b>${v}</b></span><span>${ch == null ? "" : `<span class="tmtip" tabindex="0" data-tip="${esc(`${label} vs the same week last year.` + some(n))}">${vs(ch, " vs LY")}</span>`}</span></div>`;
-      if (t.t) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>${[`Inside sales <b>${usd(t.i)}</b>`, ...extras(t)].join(" · ")}</span><span>${missing(t.tgaps)}</span></div>`;
+      if (t.counted) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>${[`Inside sales <b>${usd(t.i)}</b>`, ...extras(t)].join(" · ")}</span><span>${missing(t.tgaps)}</span></div>`;
       return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + (extras(t).length || t.gaps ? `<div class="foot"><span>${extras(t).join(" · ")}</span><span>${missing(t.gaps)}</span></div>` : "");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
-    const seen = T.some(t => t.t), change = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
-    return `<div class="strip" style="margin-top:10px">${seen ? tile("Transactions", a.t ? nf.format(a.t) : "–", change(a.tvs, a.tgaps)) : avg ? avgTile(avg) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", lotto(a), a.nol ? "not loaded for this week" : `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", money(a), a.nom ? "not loaded for this week" : `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
+    const seen = T.some(t => t.counted), change = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
+    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", nf.format(a.t), change(a.tvs, a.tgaps)) : avg ? avgTile(avg) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", lotto(a), a.nol ? "not loaded for this week" : `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", money(a), a.nom ? "not loaded for this week" : `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
       <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>${avg ? hours(avg) : ""}
-      <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Inside sales</th><th>vs last year</th><th>Lottery</th><th>Money orders</th><th>Fees</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.t ? nf.format(t.t) : "–"}</td><td>${vs(t.tvs, "") || "–"}</td>` : ""}<td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td><td>${lotto(t)}</td><td>${money(t)}</td><td>${t.nom ? "–" : usd(t.mf)}</td></tr>`).join("")}</tbody></table></div>`;
+      <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Inside sales</th><th>vs last year</th><th>Lottery</th><th>Money orders</th><th>Fees</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.counted ? nf.format(t.t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td>` : ""}<td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td><td>${lotto(t)}</td><td>${money(t)}</td><td>${t.nom ? "–" : usd(t.mf)}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store sales
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading sales…</span></div></div>`;

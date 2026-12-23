@@ -133,3 +133,15 @@ test("a store's old name counts as today's store once it's set in Settings", () 
   assert.equal(C.finder(C.book())("Corner Mart 1234 Main St"), "PQS05");
   delete global.config;
 });
+test("counts by day and hour join the daily sales, and a day with hours missing is left out", () => {
+  const AP = Array.from({ length: 24 }, (_, h) => (h % 12 || 12) + (h < 12 ? "AM" : "PM")), H = ["Store", "Date", "Day", "Hour starting", "Transactions"];
+  const day = (d, f, s) => AP.map((x, h) => [s || "PQS #05 - Hope", d, "", x, f(h)]), rows = [H].concat(day("2026-01-05", h => h < 5 ? "" : "10"), day("2026-01-06", () => "1").slice(1), day("2026-01-07", () => ""), day("2026-01-08", () => 2, "Burger King Hope"), [["PQS #05 - Hope", "2026-01-05", "", "25PM", "3"]]);
+  const r = S.csDayHours(rows, C.codeByName);
+  assert.deepEqual(r.docs, { PQS05_2026: { store: "PQS05", year: "2026", cs: true, days: { "01-05": { t: 190 } } }, PQS05_2026_hours: { store: "PQS05", year: "2026", cs: true, hours: { "01-05": ",,,,," + Array(19).fill(10).join(",") } } });
+  assert.deepEqual([r.left, r.bad, r.strangers, r.days, r.total], [{ partial: 1, empty: 1 }, 1, ["Burger King Hope"], 1, 190]);
+  assert.equal(S.isSales([[H]]), true); assert.deepEqual(S.csSheets([[HEAD, row("PQS #05 - Hope", "2026-01-05", 1000)], rows], C.codeByName).map(x => x.kind), ["cstore", "cstoreHours"]);
+});
+test("a week shows its transactions only when nearly every store-day has a count", () => {
+  const wk = n => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-01-05", k), k < n ? { i: 100, s: "", t: 50 } : { i: 100, s: "" }]));
+  assert.deepEqual([[7, 7], [7, 6], [7, 0], [1, 0]].map(([a, b]) => V.together({ A: wk(a), B: wk(b) }, ["A", "B"], "2026-01-05").counted), [true, true, false, false]);
+});
