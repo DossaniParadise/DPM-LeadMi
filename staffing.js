@@ -379,6 +379,7 @@
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
     .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   }
+  .stf .cs-board .stf-tile{cursor:default}.stf .cs-board .stf-tile:hover{border-color:var(--line-2,#cbd5e1)}.stf .cs-board .stf-bk.tm{grid-column:span 12}   /* C-stores (cstore.js): nothing to drag, no High Potential box beside the team */
   body.stf-drag-on{cursor:grabbing;user-select:none;-webkit-user-select:none}
   .stf .stf-sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
   .stf .stf-sec:last-child{border-bottom:0}
@@ -1841,8 +1842,9 @@
     on("latest", "click", () => { state.custom = false; rerender(); });
   }
 
+  function css() { if (!document.getElementById("stf-css")) { const st = document.createElement("style"); st.id = "stf-css"; st.textContent = CSS; document.head.appendChild(st); } }
   function render(container, LM) {
-    if (!document.getElementById("stf-css")) { const st = document.createElement("style"); st.id = "stf-css"; st.textContent = CSS; document.head.appendChild(st); }
+    css();
     if (!lastMount || lastMount.container !== container) {
       container.addEventListener("focusout", () => setTimeout(() => { if (pendingRender && !container.contains(document.activeElement)) { pendingRender = false; rerenderLast(); } }, 0));
     }
@@ -1897,6 +1899,6 @@
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
-  global.LeadMiStaffing = { history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
+  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);

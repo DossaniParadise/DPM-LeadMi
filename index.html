@@ -256,10 +256,6 @@ window.lmWait = (() => {
   .set-tabs { margin: 10px 18px 2px; flex: none; align-self: flex-start; }
   .set-act { font-size: .78rem; color: var(--ink-2, #334155); margin: 2px 0 8px; }
   /* one ladder on every tab (org.js) */
-  .cs-ppl { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
-  .cs-ppl h4 { font-size: .76rem; color: var(--muted); margin: 0 0 4px; }
-  .cs-ppl .r { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: .85rem; }
-  .cs-ppl .r span { color: var(--muted); white-space: nowrap; }
   .org-num { color: var(--muted); font-weight: 600; }
   .org-crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 0 0 8px; }
   .org-crumbs .anc { box-shadow: none; }
@@ -2193,7 +2189,12 @@ function restoreCodeSession() {
     }
     const email = String(CLAIMS.lmEmail || "").toLowerCase();
     if (!email || SESSION) return;
-    const s = resolveSession(email, { code: true });
+    let s = resolveSession(email, { code: true });
+    // signed before the server gave out C-store codes (or before a store was theirs): ask for a fresh list now, not in an hour
+    if (!s.error && s.scope !== "all" && window.LMCStore && LMCStore.rows(s).some(r => !(CLAIMS.lmStores || []).includes(r.code))) {
+      try { await renewAccess(); s = resolveSession(email, { code: true }); } catch (e) { console.warn("renew access", e); }
+      if (SESSION) return;
+    }
     if (s.error) { FA.signOut(FA.auth).catch(() => {}); return; }
     applySession(s);
   }).catch(() => {});
@@ -2530,7 +2531,7 @@ function fullPlace(p) {
     const dm = (lm && lm.dmName) || (path.find(x => x.kind === "dm") || {}).name || p.dm || "";
     return { do: (lm && lm.doName) || (path.find(x => x.kind === "do") || {}).name || (dm && doOfDm(dm)) || p.do || "", dm, store: String(p.store) };
   }
-  if (p.dm) return { do: doOfDm(p.dm) || p.do || "", dm: p.dm, store: "" };
+  if (p.dm) return { do: (p.dm === "No District Manager" && p.do) || doOfDm(p.dm) || p.do || "", dm: p.dm, store: "" };
   return { do: p.do || "", dm: "", store: "" };
 }
 function savePlace(p) {
@@ -3207,9 +3208,9 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261224a"></script>
 <script src="uploads.js?v=20261223a"></script>
-<script src="cstore.js?v=20261224a"></script>
-<script src="org.js?v=20261224a"></script>
-<script src="staffing.js?v=20261224a" onerror="this.remove()"></script>
+<script src="cstore.js?v=20261224b"></script>
+<script src="org.js?v=20261224b"></script>
+<script src="staffing.js?v=20261224b" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224a"></script>
@@ -3218,7 +3219,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "138";
+window.LEADMI_VERSION = "139";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
