@@ -94,18 +94,17 @@
     const s = get(num), g = grade(s, isCs(num)); if (!g) return "";
     return badge(`Clock-ins: ${g}`, TONE[g], [sum(cur(s)) + (cur(s).bad ? ":" : ".")].concat(reasons(cur(s)).map(x => "• " + x), past(s), RULE, s.week && g !== "good" ? "One clean week brings it back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"));
   }
-  // a District Manager, a Director or the company (a node from org.js): how many stores are poor, or fair when none are
-  function groupPill(n) {
-    if (!canSee() || !root.LMOrg) return "";
-    const count = (L, g) => L.filter(s => gradeOf(s.num) === g).length, all = n.stores.filter(s => gradeOf(s.num)).length; if (!all) return "";
-    const g = count(n.stores, "poor") ? "poor" : count(n.stores, "fair") ? "fair" : "good";
-    if (g === "good") return badge("Clock-ins: good", "ok", `Every store with punches clocks in and out well.\n${RULE}`);
-    const one = n.kind === "dm";
-    return badge(`Clock-ins: ${count(n.stores, g)} ${g}`, TONE[g], root.LMOrg.tipLines(n, x => {
-      const c = count(x.stores, g); if (!c) return null;
-      if (!one) return { v: c, t: `${c} store${c === 1 ? "" : "s"}` };
+  // a District Manager's stores together (a node from org.js), for their card (dmcard.js): how many are poor, or fair when none are
+  function group(n) {
+    if (!canSee() || !root.LMOrg) return null;
+    const L = n.stores.map(s => ({ num: s.num, g: gradeOf(s.num) })).filter(x => x.g); if (!L.length) return null;
+    const g = ["poor", "fair", "good"].find(k => L.some(x => x.g === k)), k = L.filter(x => x.g === g).length;
+    if (g === "good") return { text: "good", tone: "ok", tip: `Every store with punches clocks in and out well.\n${RULE}` };
+    // fair isn't something to act on yet, so it only shows on the opened District Manager
+    return { text: `${k} ${g} store${k === 1 ? "" : "s"}`, tone: g === "poor" ? "bad" : "", tip: root.LMOrg.tipLines(n, x => {
+      if (gradeOf(x.stores[0].num) !== g) return null;
       const s = cur(get(x.stores[0].num)); return { v: s.bad / s.of, t: `${s.bad} of ${s.of} shifts` };
-    }, one ? `Stores with ${g} clock-ins, by shifts that weren't really clocked:` : `Stores with ${g} clock-ins:`, RULE));
+    }, `Stores with ${g} clock-ins, by shifts that weren't really clocked:`, RULE) };
   }
   const nice = name => { const [l, f] = String(name).split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
   // the opened store: who, how often and why
@@ -132,6 +131,6 @@
     root.document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("lm-habits")) shown = e.target.open; }, true);   // stays open when the page redraws
     ["leadmi-data", "leadmi-scope"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMHabits = { tally, grade, gradeOf, bkFind, csFind, pill, groupPill, panel, bkPerson, csPerson };
+  root.LMHabits = { tally, grade, gradeOf, bkFind, csFind, pill, group, panel, bkPerson, csPerson };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMHabits;
 })(typeof window !== "undefined" ? window : globalThis);

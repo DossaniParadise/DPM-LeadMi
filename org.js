@@ -178,8 +178,8 @@
   function withCs(opts) {
     const o = Object.assign({}, opts || {}), C = root.LMCStore; if (!C) return o;
     const bkOf = n => { const L = n.stores.filter(s => !s.cs); return L.length === n.stores.length ? n : Object.assign({}, n, { all: n.stores, stores: L, nums: new Set(L.map(s => s.num)) }); };
-    const wrap = (f, mine) => n => csOnly(n) ? mine(n) : `${f ? f(bkOf(n)) || "" : ""}${n.stores.some(s => s.cs) ? C.note(n) : ""}`;
-    o.card = wrap(o.card, C.card); o.focus = wrap(o.focus, C.card);
+    const wrap = (f, mine, open) => n => csOnly(n) ? mine(n, open) : `${f ? f(bkOf(n)) || "" : ""}${n.stores.some(s => s.cs) ? C.note(n, open) : ""}`;
+    o.card = wrap(o.card, C.card); o.focus = wrap(o.focus, C.card, true);
     const chip = o.chip, panel = o.panel;
     o.chip = n => csOnly(n) ? "" : chip ? chip(n) : ""; o.panel = n => csOnly(n) ? C.panel(n) : panel ? panel(n) : "";
     return o;

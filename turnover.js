@@ -160,13 +160,13 @@
   // one kind of store's numbers: { by, pace }, or null while they load
   function numbers(isCs) { if (isCs) { csStart(); return CS; } const x = bkResult(); return x ? { by: x.r.by, pace: full() ? x.r.pace : (AVG || {}).bk } : null; }
   // n: a node from org.js whose stores are all one kind
-  function group(n) {
-    if (!n.stores.length || !root.LMOrg) return "";
-    const isCs = !!n.stores[0].cs, N = numbers(isCs), of = g => together(g.stores.map(s => N.by[s.num]).filter(Boolean)), s = N && of(n); if (!s) return "";
+  function group(n) {   // for a District Manager's card (dmcard.js)
+    if (!n.stores.length || !root.LMOrg) return null;
+    const isCs = !!n.stores[0].cs, N = numbers(isCs), of = g => together(g.stores.map(s => N.by[s.num]).filter(Boolean)), s = N && of(n); if (!s) return null;
     const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
     const tip = root.LMOrg.tipLines(n, g => { const x = of(g); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left` } : null; },
       `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, [N.pace ? `Average for our ${isCs ? "C-stores" : "Burger Kings"} over the same time: ${pct(N.pace * s.days)}.` : "", "Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
-    return `<span class="pill ${tone(s, N.pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+    return { text: `${pct(s.rate)} in ${over}`, tone: tone(s, N.pace), tip };
   }
   // Do these stores together lose clearly more people than usual? Burger Kings and C-stores are each judged against their own kind. -> { high, rate } or null
   function high(stores) {

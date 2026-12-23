@@ -644,10 +644,14 @@
   window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
   const idealFmt = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
   // Words, not just color: "5% over", "4% under", "on Ideal". The color is LMTone's (org.js), as on the Sales tab.
+  // the hover on hours against BK Ideal
+  function idealTip(w, who, more) {
+    const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
+    return `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
+  }
   function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
-    const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
-    const t = `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
+    const p = Math.round(w.pct * 100), t = idealTip(w, who, more);
     const a = ` class="stf-tp" tabindex="0" data-tip="${esc(t)}"`;
     return `<b style="color:var(${LMTone.ideal(w.pct) === "bad" ? "--bad,#b91c1c" : "--ok,#15803d"})"${a}>${p > 3 ? `▲ ${p}% over` : p < -3 ? `▼ ${-p}% under` : "✓ on Ideal"}</b>`;
   }
@@ -903,7 +907,19 @@
   const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo) : null; return s._ex; };   // experience mostly on one shift
   function levelPills(n, byNum, a, T) {
     if (n.kind !== "dm") return global.LMLeaders ? LMLeaders.pills(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }) : "";
-    return aggPills(a, T) + (global.LMTurnover ? LMTurnover.group(n) : "") + habits("groupPill", n) + (global.LMShift ? LMShift.group(n, num => byNum[num] ? unevenAt(byNum[num]) : null) : "");
+    return "";
+  }
+  // a District Manager's card and their opened card (dmcard.js)
+  function dmRows(n, byNum, a, T, open) {
+    if (!global.LMDmCard) return `<div class="stf-pills">${aggPills(a, T)}</div>`;
+    const p = (v, text, tone, k) => v ? { text, tone, tip: T[k] } : null, R = LMDmCard.shared(n, num => byNum[num] ? unevenAt(byNum[num]) : null), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
+    R.hire = [a.hire ? p(1, a.hire === 1 ? "1 person" : `${a.hire} people`, "bad", "hire") : p(1, "full", "ok", "hire"),
+      p(a.target, `shift managers ${a.shift} of ${a.target}`, "", "shift")];
+    R.seats = [p(a.gmOpen, `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}`, "bad", "gm"), p(a.agmOpen, `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}`, "bad", "agm")];
+    R.out = [p(a.clock.length, a.clock.length ? LMClock.kinds(a.clock) : "", "bad", "clock")];
+    R.turn.push(p(a.risk, `${a.risk} at risk`, "bad", "risk"));
+    R.hours = [w ? { text: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", tone: LMTone.ideal(w.pct), tip: idealTip(w, "", T.ideal) } : null];
+    return LMDmCard.html(R, [p(a.ready, `${a.ready} ready to move up`, "", "ready"), p(a.promo, `${a.promo} to consider promoting`, "", "promo"), p(a.near, `${a.near} closer to home`, "", "near")], open);
   }
   function aggPills(a, T) {
     if (a.up) return ""; T = T || {};
@@ -996,7 +1012,7 @@
     const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${levelPills(n, byNum, a, T)}</div>${foot(a, T)}`; }
+        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); if (n.kind === "dm") return dmRows(n, byNum, a, T); return `<div class="stf-pills">${levelPills(n, byNum, a, T)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
@@ -1004,7 +1020,7 @@
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${levelPills(f, byNum, a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return `<div class="fm"><div class="stf-pills">${levelPills(f, byNum, a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
