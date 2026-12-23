@@ -2,10 +2,10 @@
    Needs Java and, once, somewhere outside this repo: npm i firebase-tools @firebase/rules-unit-testing firebase
    Then: NODE_PATH=<that folder>/node_modules npx firebase emulators:exec --only firestore --project demo-leadmi \
            "node --test tests/firestore.rules.test.js" */
-const test = require("node:test");
+const test = require("node:test"), assert = require("node:assert");
 const fs = require("fs"), path = require("path");
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, arrayUnion, deleteField } = require("firebase/firestore");
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, arrayUnion, deleteField, getAggregateFromServer, count, sum } = require("firebase/firestore");
 
 let env;
 const soon = () => Math.floor(Date.now() / 1000) + 3600;
@@ -401,4 +401,13 @@ test("Roster averages: only an all-stores admin writes them", async () => {
   for (const db of [as("admin", ["", "101"], { lmEmail: "bk@x.com", lmScope: "bk" }), DO(), dm(), gm(), support()]) await assertFails(setDoc(r(db), v));
   await assertSucceeds(setDoc(r(admin()), v));
   await assertSucceeds(getDoc(r(gm()))); await assertFails(getDoc(doc(as("manager", ["102"]), "labor_roster_store", "101")));
+});
+
+test("the total fsync.js asks for after a bulk change: own stores only", async () => {
+  const total = (db, col, ...w) => getAggregateFromServer(query(collection(db, col), ...w, where("updatedAt", ">", 1)), { n: count(), sum: sum("updatedAt") });
+  for (const [col, f] of Object.entries(SCOPED).filter(([c]) => ["employees", "labor_people", "labor_days"].includes(c))) {
+    const a = (await assertSucceeds(total(gm(), col, where(f, "in", ["101"])))).data(); assert.deepStrictEqual(a, { n: 1, sum: 5 });
+    await assertFails(total(gm(), col, where(f, "in", ["101", "103"]))); await assertFails(total(gm(), col));
+    await assertSucceeds(total(admin(), col));
+  }
 });

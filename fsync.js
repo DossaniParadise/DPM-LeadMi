@@ -10,10 +10,19 @@
    document's updatedAt (every LeadMi write sets it). A visit with nothing
    new costs about one read per collection instead of one per document.
 
+   "Changed since" looks back 15 minutes further than the last visit, in case
+   someone's clock runs behind. After an import or another bulk change that
+   would read every changed document again on each refresh, so when more than
+   a few are in that window we read only what is newer than our copy and ask
+   Firestore for one total (how many documents, and the sum of their
+   updatedAt). If it matches our copy nothing was missed; if not, the window
+   is read again.
+
    Deleted documents can't be found by "changed since", so code that deletes
-   calls FSync.markDeleted(collection). That bumps config/sync, and every
-   browser reloads that collection in full once. Copies older than 7 days
-   are also reloaded in full, as a safety net.
+   calls FSync.markDeleted(collection, ids). That lists them in config/sync,
+   and every browser drops just those. Without ids (or with thousands) every
+   browser reloads that collection in full once instead. Copies older than
+   7 days are also reloaded in full, as a safety net.
 
    Store managers, DMs and DOs only download their own stores: pass a scope
    {field, values} (e.g. {field: "storeNum", values: ["2479", "5826"]}). A scoped
@@ -35,6 +44,8 @@
   // "since" = when this browser last asked (its own clock), minus 15 minutes in case a writer's clock runs behind.
   // Anything written before that was already in the answer we got then.
   const SKEW = 15 * 6e4;
+  const FEW = 20;          // this many changed documents or fewer in the 15 minutes: just read them again
+  const GONE_MAX = 2000;   // most deleted ids listed in config/sync; past that, browsers reload the collection instead
   let dbp = null;
   function idb() {
     if (dbp) return dbp;
@@ -56,14 +67,17 @@
   async function getMem(col) { if (!(col in mem)) mem[col] = await get(col); return mem[col]; }
   function putSoon(col, c) { mem[col] = c; clearTimeout(saveT[col]); saveT[col] = setTimeout(() => put(col, c), 1500); }
 
-  // config/sync: { reset: { employees: ms, ... }, moved: { employees: ms, ... } } — read once per page load.
-  // reset: docs were deleted, every copy reloads. moved: docs changed store, only scoped copies reload.
+  // config/sync: { reset: { employees: ms, ... }, moved: { employees: ms, ... }, gone: { employees: { id: ms, ... } } } — read
+  // once per page load. reset: every copy reloads. moved: docs changed store, only scoped copies reload. gone: docs deleted
+  // in the last 7 days, which every copy drops.
   let syncP = null;
   function resets() {
-    if (!syncP) syncP = FS.getDoc(FS.doc(FS.db, "config", "sync")).then(s => { const d = s.exists() ? s.data() : {}; return { reset: d.reset || {}, moved: d.moved || {} }; }).catch(() => ({ reset: {}, moved: {} }));
+    if (!syncP) syncP = FS.getDoc(FS.doc(FS.db, "config", "sync")).then(s => { const d = s.exists() ? s.data() : {}; return { reset: d.reset || {}, moved: d.moved || {}, gone: d.gone || {} }; }).catch(() => ({ reset: {}, moved: {}, gone: {} }));
     return syncP;
   }
   const stampFor = (r, col, sc) => Math.max(+r.reset[col] || 0, sc ? +r.moved[col] || 0 : 0);
+  // a document saved again after it was deleted (its updatedAt is later) stays
+  function dropGone(r, col, docs) { Object.entries(r.gone[col] || {}).forEach(([id, ms]) => { if (docs[id] && !(+docs[id].updatedAt > ms)) delete docs[id]; }); }
   const snapDocs = snap => { const o = {}; snap.forEach(d => o[d.id] = d.data()); return o; };
 
   // scope: null/undefined = whole collection, else {field, values}. "in" takes at most 30 values per query.
@@ -87,6 +101,34 @@
     console.warn("LeadMi: add the Firestore index for " + col + " (" + sc.field + " + updatedAt) so scoped visits only read changes. Reading this scope in full for now.", e && e.message);
   }
 
+  // Where "changed since" starts for copy c: the 15-minute window, and, when a bulk change fills it, the newest change we have.
+  function windowOf(c) {
+    const from = (c.since || 0) - SKEW, now = Date.now();
+    const held = Object.values(c.docs).map(d => +d.updatedAt || 0).filter(t => t > from);
+    return { from, held, bulk: held.length > FEW, last: Math.min(now, held.reduce((a, t) => t > a ? t : a, from)) };
+  }
+  // Is every document changed after `from` already in c? One read per 1,000 documents, however many there are.
+  async function sameAsServer(c, col, sc, from) {
+    if (!FS.getAggregateFromServer) return false;
+    try {
+      let n = 0, sum = 0;
+      for (const q of queries(col, sc, FS.where("updatedAt", ">", from))) {
+        const a = (await FS.getAggregateFromServer(q, { n: FS.count(), sum: FS.sum("updatedAt") })).data(); n += a.n; sum += a.sum || 0;
+      }
+      const mine = Object.values(c.docs).map(d => +d.updatedAt || 0).filter(t => t > from);
+      return n === mine.length && sum === mine.reduce((a, t) => a + t, 0);
+    } catch (e) { return false; }
+  }
+  // Brings c's documents up to date with everything changed since the last visit
+  async function catchUp(c, col, sc) {
+    const w = windowOf(c);
+    if (w.bulk) {
+      Object.assign(c.docs, await getMany(col, sc, FS.where("updatedAt", ">", w.last)));
+      if (await sameAsServer(c, col, sc, w.from)) return;
+    }
+    Object.assign(c.docs, await getMany(col, sc, FS.where("updatedAt", ">", w.from)));
+  }
+
   // returns {docs, since} with the cache brought up to date
   async function fresh(col, sc) {
     const key = keyOf(col, sc);
@@ -95,8 +137,8 @@
     const reset = stampFor(r, col, sc), now = Date.now();
     if (c && c.docs && c.fullAt > reset && now - c.fullAt < MAX_AGE && !(sc && noIndex[col])) {
       try {
-        const delta = await getMany(col, sc, FS.where("updatedAt", ">", (c.since || 0) - SKEW));
-        Object.assign(c.docs, delta); c.since = now; await put(key, c);
+        dropGone(r, col, c.docs); await catchUp(c, col, sc);
+        c.since = now; await put(key, c);
         return c;
       } catch (e) { if (!sc || !missingIndex(e)) throw e; warnIndex(col, sc, e); }
     }
@@ -122,12 +164,12 @@
     let c = c0 && c0.docs && c0.vals && c0.fullAt > reset && now - c0.fullAt < MAX_AGE ? c0 : { docs: {}, vals: [], fullAt: now, since: 0 };
     let dirty = c !== c0;
     if (c.vals.length && !asked[key]) {   // changes since the last visit: asked once per page load (FSync.refresh(col) asks again)
-      let delta = null;
+      let done = false;
       if (!(sc && noIndex[col])) {
-        try { delta = await getMany(col, sc, FS.where("updatedAt", ">", (c.since || 0) - SKEW)); }
+        try { dropGone(r, col, c.docs); await catchUp(c, col, sc); done = true; }
         catch (e) { if (!sc || !missingIndex(e)) throw e; warnIndex(col, sc, e); }
       }
-      if (delta) { Object.assign(c.docs, delta); c.since = now; }
+      if (done) c.since = now;
       else c = { docs: {}, vals: [], fullAt: now, since: 0 };   // no index yet: read the values asked for again, below
       dirty = true;
     }
@@ -170,7 +212,8 @@
         if (sc && missingIndex(e) && cons.length) { warnIndex(col, sc, e); stops.forEach(f => f()); if (alive) stops = listen([]); return; }
         if (onErr) onErr(e);
       }));
-      stops = listen(sc && noIndex[col] ? [] : [FS.where("updatedAt", ">", (c.since || 0) - SKEW)]);
+      const w = windowOf(c);
+      stops = listen(sc && noIndex[col] ? [] : [FS.where("updatedAt", ">", w.bulk ? w.last : w.from)]);
     }).catch(e => onErr && onErr(e));
     return () => { alive = false; stops.forEach(f => f()); };
   }
@@ -182,10 +225,23 @@
     const c = await get(key); if (!c) return; if (del) ids.forEach(id => delete c.docs[id]); await put(key, c);
   }
 
-  // call after deleting docs: drops them here now, and makes every other browser reload col once
+  // call after deleting docs: drops them here now, and lists them so every other browser drops them on its next visit.
+  // Without ids, every browser reloads col in full once.
   async function markDeleted(col, ids) {
+    ids = ids ? [].concat(ids) : null;
     if (ids) await patchLocal(col, ids, true);
-    try { await FS.setDoc(FS.doc(FS.db, "config", "sync"), { reset: { [col]: Date.now() } }, { merge: true }); } catch (e) { console.warn("sync stamp", e); }
+    const ref = FS.doc(FS.db, "config", "sync"), now = Date.now(); let listed = false;
+    if (ids && ids.length <= GONE_MAX) try {
+      const s = await FS.getDoc(ref), had = ((s.exists() ? s.data() : {}).gone || {})[col] || {}, next = {};
+      const old = Object.keys(had).filter(id => now - had[id] > MAX_AGE);   // every copy has reloaded since
+      if (Object.keys(had).length - old.length + ids.length <= GONE_MAX) {
+        old.forEach(id => next[id] = FS.deleteField()); ids.forEach(id => next[id] = now);
+        if (ids.length) await FS.setDoc(ref, { gone: { [col]: next } }, { merge: true });
+        listed = true;
+      }
+    } catch (e) { console.warn("deleted list", e); }
+    if (listed) return;
+    try { await FS.setDoc(ref, { reset: { [col]: Date.now() } }, { merge: true }); } catch (e) { console.warn("sync stamp", e); }
     // this browser already dropped the deleted docs, so its copy stays valid; without ids, reload in full next time
     const key = live[col] ? live[col].key : col;
     const c = await get(key); if (c) { c.fullAt = ids ? Date.now() + 1 : 0; await put(key, c); }
