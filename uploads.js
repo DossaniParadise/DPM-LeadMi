@@ -4,14 +4,15 @@
    banner until everything due is in.
 
      Every Monday   TimePunches.csv, Payroll.csv, BK Labor Variance report
-                    (last week, Mon–Sun)
+                    (last week, Mon–Sun), and the C-stores' two:
+                    CStorePro sales and Paycom punches
      First Monday   Hourly sales for last month
      of the month
 
    "Loaded through" comes from what's already saved:
      punches  LM.available.to          (labor.js)
      payroll  last LM.payrollPeriods.to (labor.js)
-     variance / hourly sales  config/sales_index (sales.js; window.LeadMiSalesIndex when sales.js sets it)
+     variance / hourly / C-store files  config/sales_index (sales.js; window.LeadMiSalesIndex when sales.js sets it)
    Shows: a banner under the header, and Settings → Uploads.
 
    Any import screen takes any file LeadMi loads. Each importer signs up here
@@ -77,6 +78,8 @@
           go: "openSalesImport()", btn: "Sales import" });
       list.push({ id: "hourly", label: "Hourly sales", file: "Hourly sales for last month", every: "First Monday of the month", need: P.month, monthly: true,
         loaded: SI && SI.hourly ? SI.hourly.to || "" : "", go: "openSalesImport()", btn: "Sales import" });
+      [["cstore", "C-store sales", "Sales and Services Activity (CStorePro)"], ["cstorePunches", "C-store punches", "Time Detail Report (Paycom)"]].forEach(([id, label, file]) =>
+        list.push({ id, label, file, every: "Every Monday", need: P.week, loaded: ((SI || {})[id] || {}).to || "", go: "openSalesImport()", btn: "Sales import" }));
     }
     list.forEach(x => {
       const n = x.need, through = x.monthly ? n.to : add(n.to, -1);   // a weekly file through Saturday counts
