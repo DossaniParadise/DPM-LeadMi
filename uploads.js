@@ -122,7 +122,7 @@
   }
 
   /* ---------- the right import for each file ---------- */
-  const KNOWN = "It loads TimePunches.csv, Payroll.csv, the HR report, hourly or daily sales, the BK Labor Variance report, CStorePro's sales reports and Paycom's Time Detail Report for C-stores.";
+  const KNOWN = "It loads TimePunches.csv, Payroll.csv, the HR report, hourly or daily sales, the BK Labor Variance report, CStorePro's sales reports, C-store customer counts and Paycom's Time Detail Report for C-stores.";
   const IMP = {}; let waiting = null, asking = 0;   // waiting: { to, files } for the other import, once this one is applied. asking goes up when an import is opened afresh
   // A file's top rows, one list per sheet
   async function topRows(file) {
