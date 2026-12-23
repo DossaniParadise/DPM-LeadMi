@@ -1680,9 +1680,9 @@
   const GOALS = { key: "", v: {} }, GOALQ = new Set(); let goalBusy = false;
   function goalLoad(num) {
     if (ALLP[num] || TM.pics[num] || GOALQ.has(num) || !fsOK()) return; GOALQ.add(num); if (goalBusy) return; goalBusy = true;
-    const run = async () => { lmWait("goals", true, "Counting each store's goals…"); if (!INDEX) await loadMeta(); let k = 0;
+    const run = async () => { lmWait("goals", true, "Counting each store's goals…"); if (!INDEX) await loadMeta(); let told = Date.now();
       while (GOALQ.size) { const batch = [...GOALQ].slice(0, 4); await Promise.all(batch.map(n => storePicture(n).then(p => { ALLP[n] = p; }, () => { ALLP[n] = { none: true }; }).then(() => GOALQ.delete(n))));
-        if (++k % 3 === 0 || !GOALQ.size) root.dispatchEvent(new Event("leadmi-goals")); }
+        if (!GOALQ.size || Date.now() - told > 5000) { told = Date.now(); root.dispatchEvent(new Event("leadmi-goals")); } }   // once, when they are all in; every 5 seconds on a slow connection
       goalBusy = false; lmWait("goals", false); };
     setTimeout(run, 0);
   }

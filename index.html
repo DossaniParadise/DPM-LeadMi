@@ -368,6 +368,9 @@ window.lmWait = (() => {
   #lmWait.show { display: flex; }
   #lmWait i { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--navy); animation: lmspin .8s linear infinite; }
   @keyframes lmspin { to { transform: rotate(360deg); } }
+  #newVer { position: fixed; right: 8px; bottom: 32px; z-index: 3900; display: none; align-items: center; gap: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 6px 6px 6px 14px; font-size: .8rem; font-weight: 700; box-shadow: var(--shadow-md); }
+  #newVer.show { display: flex; }
+  body:has(.backdrop.active) #newVer { display: none; }   /* never in the middle of an import or anything else open on top */
   @media (prefers-reduced-motion: reduce) { #lmWait i { animation-duration: 3s; } }
   footer { font-size: .7rem; color: var(--muted); text-align: center; padding: 12px; }
   .sub a { color: inherit; text-decoration: none; } .sub a:hover { text-decoration: underline; }
@@ -437,7 +440,7 @@ window.lmWait = (() => {
     .tab:hover { color: var(--navy); }
     .tab.on { color: var(--navy); border-top-color: var(--red); background: var(--tint); }
     .tab.on i { filter: none; opacity: 1; }
-    #lmWait { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
+    #lmWait, #newVer { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
     #toast { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: normal; text-align: center; border-radius: 14px; }
     footer { padding-bottom: 16px; }
 
@@ -1301,7 +1304,15 @@ function orgFocus() {   // keep focusId (used by search, crumbs and "Add person"
   const P = LMOrg.place(), fm = P.level === "store" ? storeIndex[P.store] : P.level === "all" ? tree.vp : nodeByName(P.level, P[P.level]);
   focusId = fm ? fm.id : null;
 }
+// For data arriving in the background: one draw per burst instead of one per piece (a quarter second of quiet, 1.5 seconds at most)
+let drawT = 0, drawBy = 0;
+function renderSoon() {
+  if (currentTab !== "people") { render(); return; }   // nothing big to draw
+  const now = Date.now(); if (!drawBy) drawBy = now + 1500;
+  clearTimeout(drawT); drawT = setTimeout(render, Math.max(0, Math.min(250, drawBy - now)));
+}
 function render() {
+  clearTimeout(drawT); drawBy = 0;
   if (!tree || !SESSION) return;
   orgFocus();
   if (currentTab !== "people") return;   // not on screen: setTab draws it when someone opens Certifications
@@ -2255,7 +2266,7 @@ function syncTalentWatch() {
 function gotTalent() {
   const out = {};
   TALENT_ORDER.forEach(col => Object.entries(talentCols[col] || {}).forEach(([id, d]) => { const was = out[id]; out[id] = Object.assign(mergeTalent(was, d), { in: (was ? was.in : []).concat(col) }); }));
-  talentDocs = out; render(); queueTalentMove();
+  talentDocs = out; renderSoon(); queueTalentMove();
 }
 let leaderIds = null;   // employees id -> FindMi District Manager / Director node; rebuilt when the roster or tree changes
 function leaderNode(id) { if (!leaderIds) { leaderIds = {}; if (tree) allPeopleNodes().concat(tree.vp).forEach(n => { const r = personRecord(n); leaderIds[r.id] = n; }); } return leaderIds[id]; }
@@ -2602,8 +2613,8 @@ function renderStaffingTab() {
   if (typeof window.renderStaffing === "function") { try { window.renderStaffing(el, window.LM); } catch (e) { el.innerHTML = `<div class="empty">Staffing view failed: ${esc(e.message)}</div>`; } }
   else el.innerHTML = `<div class="empty">Staffing view didn't load.</div>`;
 }
-window.addEventListener("leadmi-data", () => { if (currentTab === "staffing") renderStaffingTab(); else if (currentTab === "people" && SESSION) render(); });
-window.addEventListener("leadmi-bench", () => { if (currentTab === "people" && SESSION) render(); });
+window.addEventListener("leadmi-data", () => { if (currentTab === "staffing") { if (window.renderStaffingSoon) renderStaffingSoon($("staffingView"), window.LM); else renderStaffingTab(); } else if (currentTab === "people" && SESSION) renderSoon(); });
+window.addEventListener("leadmi-bench", () => { if (currentTab === "people" && SESSION) renderSoon(); });
 
 /* ============================================================
    SEARCH
@@ -3200,7 +3211,7 @@ window.LeadMiReadScope = readScope;
 let empStop = null, empKey = null;
 function gotEmployees(docs) {
   rawEmployees = docs; if (contactDocs) queueContactMove();
-  employees = joinContacts(docs); autoAlias = {}; leaderIds = null; render(); if (searchQ) renderSearch();
+  employees = joinContacts(docs); autoAlias = {}; leaderIds = null; renderSoon(); if (searchQ) renderSearch();
 }
 function syncEmployeeWatch() {
   if (!window.FS || !FS.db || !window.FSync) return;
@@ -3233,18 +3244,18 @@ function syncEmployeeWatch() {
 <script src="cstore.js?v=20261224j"></script>
 <script src="cstore-sales.js?v=20261224h"></script>
 <script src="org.js?v=20261224c"></script>
-<script src="staffing.js?v=20261224i" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261224k" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224a" onerror="this.remove()"></script>
 <script src="turnover.js?v=20261224c" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224h"></script>
-<script src="home.js?v=20261224c"></script>
-<script src="closer.js?v=20261223j"></script>
+<script src="home.js?v=20261224k"></script>
+<script src="closer.js?v=20261224k"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "148";
+window.LEADMI_VERSION = "149";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
@@ -3252,6 +3263,28 @@ window.LEADMI_VERSION = "148";
   el.title = "If this number is lower than the latest one IT gave you, refresh the page (Ctrl+Shift+R on Windows, Cmd+Shift+R on Mac).\n\n" + files.join("\n");
   const hd = document.getElementById("verHead");
   if (hd) { hd.textContent = "v" + window.LEADMI_VERSION; hd.title = el.title; }
+})();
+/* A tab left open keeps running the version it was opened with. Every 10 minutes, and when someone comes back to the tab, look at
+   the live page's version number (the web server, not the database) and offer a refresh when it's newer. LeadMi never reloads by itself. */
+(function () {
+  if (!/^http/.test(location.protocol)) return;
+  let last = Date.now(), box = null;
+  async function look() {
+    if (document.hidden || Date.now() - last < 2 * 6e4) return;
+    last = Date.now();
+    try {
+      const r = await fetch(location.pathname, { cache: "no-cache" }); if (!r.ok) return;   // unchanged since last time: the server answers without sending the page
+      const v = +((await r.text()).match(/LEADMI_VERSION = "(\d+)"/) || [])[1];
+      if (!(v > +window.LEADMI_VERSION)) return;
+      if (!box) {
+        box = document.createElement("div"); box.id = "newVer"; box.setAttribute("role", "status"); box.innerHTML = '<span></span><button type="button" class="btn xs">Refresh</button>';
+        box.lastChild.addEventListener("click", () => location.reload()); document.body.appendChild(box);
+      }
+      box.firstChild.textContent = "New version ready (v" + v + ")"; box.classList.add("show");
+    } catch (e) {}   // offline: ask again later
+  }
+  setInterval(look, 10 * 6e4);
+  document.addEventListener("visibilitychange", look);
 })();
 </script>
 </body>
