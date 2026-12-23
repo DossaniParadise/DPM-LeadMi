@@ -107,3 +107,9 @@ test("Paycom's Time Detail Report becomes punches by store and day, without code
   assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", {}).docs.PQS05_2026_punches.punches["03-02"], undefined);
   assert.equal(S.csPunchDocs([["Store", "Date"]], C.codeByName, "2026-03-05"), null);
 });
+
+test("one workbook can hold daily sales and traffic on two sheets", () => {
+  const r = S.csSheets([[["About this file"]], [HEAD, row("PQS #05 - Hope", "2026-01-02", 1000)], [["Store", "From", "To", "Hour", "Transactions"], ["PQS #05 - Hope", "2026-01-01", "2026-01-31", 8, 90]]], C.codeByName);
+  assert.deepEqual(r.map(x => [x.kind, Object.keys(x.docs)]), [["cstore", ["PQS05_2026"]], ["cstoreTraffic", ["PQS05_traffic"]]]);
+  assert.deepEqual(S.csSheets([[["Store #", "Business Date", "Net Sales Amount"]]], C.codeByName), []);
+});

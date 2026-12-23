@@ -335,13 +335,17 @@
     });
     return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
   }
+  // One workbook with C-store daily sales on one sheet and traffic by hour on another -> an import for each. Other sheets are skipped.
+  function csSheets(sheets, codeOf) {
+    return sheets.flatMap(rows => { const t = csTrafficDocs(rows, codeOf); if (t) return [Object.assign({ kind: "cstoreTraffic" }, t)]; const d = csDailyDocs(rows, codeOf); return d ? [Object.assign({ kind: "cstore" }, d)] : []; });
+  }
   // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
   function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
     const out = []; let cur = [], bytes = 0;
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -367,7 +371,7 @@
       <div class="mh"><h3>Import sales history</h3><button class="x" onclick="closeModal('salesImpModal')">×</button></div>
       <div class="mb">
         <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store</b> files: CStorePro's Sales and Services Activity report and Paycom's Time Detail Report, both just as they download, or traffic by hour (.csv). You can drop several files at once. C-store files are kept apart from Burger King's. Each file is recognized by its columns.
+          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store</b> files: CStorePro's Sales and Services Activity report and Paycom's Time Detail Report, both just as they download, or the C-store sales and traffic history file. You can drop several files at once. C-store files are kept apart from Burger King's. Each file is recognized by its columns.
           Days already saved are <b>replaced, never doubled</b>, so loading the same file twice is safe. Large files are read in pieces. A 2 GB hourly file takes a few minutes and should stay in this tab.
           <b>Nothing is saved until you press Apply.</b>
         </p>
@@ -440,7 +444,11 @@
     progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
     let rows;
     if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
-    else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); }
+    else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); const sheet = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
+      rows = sheet(wb.SheetNames[0]);
+      const all = csSheets(wb.SheetNames.map((n, k) => k ? sheet(n) : rows), root.LMCStore ? LMCStore.codeByName : () => "");
+      if (all.length) { needCStores(); return all.map(x => Object.assign(x, { file: file.name })); }
+    }
     progress("Organizing by store and year…", 1);
     const exp = csExport(rows, root.LMCStore ? LMCStore.codeByName : () => "");
     if (exp) { needCStores(); return { kind: "cstoreExport", file: file.name, exp }; }
@@ -497,8 +505,7 @@
         name = file.name; const res = await readFile(file); if (me !== taking) return;
         if (!res) return fail(name, "the columns don't look like hourly sales, daily sales, the BK Labor Variance report, C-store sales, C-store traffic by hour or Paycom's Time Detail Report for C-stores. Nothing was saved.");
         if (res.kind === "cstoreExport") { reports.push(res); continue; }
-        const stop = wrongBusiness(res); if (stop) return fail(name, stop + " Nothing was saved.");
-        plan.push(res);
+        for (const P of [].concat(res)) { const stop = wrongBusiness(P); if (stop) return fail(name, stop + " Nothing was saved."); plan.push(P); }
       }
       if (reports.length) { name = reports.map(x => x.file).join(", "); plan.push(await joinExports(reports)); if (me !== taking) return; }
       pending = plan; ready(plan.map(planHTML).join(""));
