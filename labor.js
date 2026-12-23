@@ -192,7 +192,7 @@
   }
 
   /* ---------- HR report (one-time): seniority/hire dates and salaries, matched to punch people by name ---------- */
-  // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only).
+  // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y, r }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only), hourly rate (hourly C-store and car wash people only).
   let hrIdx = {};
   const normN = v => String(v || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/-/g, " ").replace(/[^a-z\s]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
   // Does an HR report store ("Burger King Plano-Coit", "Burger King 3714 Lakeshore") mean this store number?
@@ -795,7 +795,9 @@
       const h = serialDay(g("Hire_Date")), n = serialDay(g("Seniority_Date")) || serialDay(g("Acq.SeniorityDate")) || h;
       const salaried = /salar/i.test(String(g("Pay_Type"))), y = salaried ? +String(g("Annual_Salary")).replace(/[^0-9.]/g, "") || 0 : 0;
       const z = (String(g("Zipcode")).match(/\d+/) || [""])[0], zip = z && z.length <= 5 ? z.padStart(5, "0") : z.slice(0, 5);   // 5-digit ZIP only (Excel drops leading zeros)
-      const x = { l, f, s: String(g("Store_Desc")).trim(), d: String(g("Department_Desc")).trim(), h, n }; if (y) x.y = y; if (/^\d{5}$/.test(zip) && zip !== "00000") x.z = zip;   // hourly pay rate is left out on purpose: RTI payroll is the source
+      const x = { l, f, s: String(g("Store_Desc")).trim(), d: String(g("Department_Desc")).trim(), h, n }; if (y) x.y = y; if (/^\d{5}$/.test(zip) && zip !== "00000") x.z = zip;
+      // BK's hourly rates come from RTI payroll, so they're left out here. C-stores have no RTI payroll: this report is their only source.
+      const rate = salaried || !(window.LMCStore && LMCStore.hrPays(x.s)) ? 0 : +String(g("Rate_1")).replace(/[^0-9.]/g, "") || 0; if (rate) x.r = rate;
       out.push(x);
     });
     return out;
@@ -927,7 +929,7 @@
     const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
     const sg = sugg.sort((a, b) => (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name));
     const hrName = r => cleanName(r.f + " " + r.l);
-    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes (admins only). Hourly pay rates are not saved; those come from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
+    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes · hourly rates for ${nf0.format(HR.rows.filter(r => r.r).length)} C-store and car wash people. Pay and ZIPs are shown to admins only. Burger King's hourly rates come from RTI payroll, not from here.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
       <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
       ${sg.length ? `<details style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches, not applied: names spelled differently in RTI and the HR report. Only exact matches are saved unless you open this and tick the ones that are the same person.</summary>
         <div style="margin-top:6px;font-size:.76rem;">Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath. ${sg.some(x => x.strong) ? `<button type="button" class="btn xs" data-hrtick="strong">Tick the ${sg.filter(x => x.strong).length} close spellings</button> ` : ""}<button type="button" class="btn xs" data-hrtick="none">Untick all</button></div>
