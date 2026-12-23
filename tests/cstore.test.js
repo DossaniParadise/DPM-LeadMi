@@ -27,7 +27,7 @@ test("each person sees only their own", () => {
   assert.deepEqual(codes(null), []);
 });
 test("copies hold no pay or home ZIP, and no one from another business or above store level", () => {
-  const hr = [{ f: "A", l: "One", s: "Paradise Quick Stop 05", d: "Team Member", h: "2025-01-01", n: "2024-01-01", y: 50000, z: "75001" },
+  const hr = [{ f: "A", l: "One", s: "Paradise Quick Stop 05", d: "Team Member", h: "2025-01-01", n: "2024-01-01", y: 50000, r: 12.5, z: "75001" },
     { f: "B", l: "Two", s: "Paradise Car Wash 1", d: "Team Member" }, { f: "C", l: "Three", s: "Burger King Paris", d: "Team Member" }, { f: "D", l: "Four", s: "Scarborough Travel Stop", d: "Above Store Leader" }];
   assert.deepEqual(C.copies(hr), { PQS05: [{ l: "One", f: "A", d: "Team Member", h: "2025-01-01", n: "2024-01-01" }], PCW01: [{ l: "Two", f: "B", d: "Team Member", h: "", n: "" }] });
 });
@@ -68,4 +68,12 @@ test("stores with no District Manager stay under their own Director", () => {
     globalThis.PLACE = { do: d, dm: "No District Manager" }; const A = LMOrg.at();
     assert.deepEqual([A.place.do, A.kids.map(k => k.num)], [d, [num]]);
   }
+});
+test("pay shows only to admins for all stores: hourly as a rate, salaried on hover", () => {
+  const hourly = { r: 12.5 }, salaried = { y: 52000 };
+  assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
+  global.isAllAdmin = () => false; assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
+  global.isAllAdmin = () => true; assert.match(C.payOf(hourly), />\$12\.50</); assert.match(C.payOf(salaried), /\$52,000 a year">salary</); assert.equal(C.payOf({}), "");
+  delete global.isAllAdmin;
+  assert.deepEqual(["Paradise Quick Stop 05", "Burger King Hope", ""].map(C.hrPays), [true, false, false]);
 });

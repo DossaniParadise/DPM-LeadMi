@@ -138,7 +138,7 @@ Home is the center of the ZIP code in the HR report and stores use their FindMi 
 | `labor_imports/{timestamp}` | import log |
 | `labor_home_store/{store}` | who could work closer to home, one store per document (see above): its admins, District Manager and Director only |
 | `labor_admin_store/{store}` | one store's pay rates, salaries and home ZIPs, for an admin limited to some stores; written by an all-stores admin's browser with the copies above |
-| `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; no hourly pay rates, which come from RTI payroll) |
+| `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; `r` is the hourly rate, saved only for C-store and car wash people, who have no RTI payroll; BK's comes from there) |
 | `labor_hr/addr_ok` | home addresses 45+ miles from the store that an admin confirmed: ZIP, store, who and when |
 | `sales_hourly/{store}_{YYYY-MM}` | one store's month of quarter-hour sales and customer counts, plus an hourly drive-thru / counter / delivery split |
 | `labor_variance/{store}_{YYYY-MM}` | BK Labor Variance report: each day's projected and actual sales and standard, scheduled, ideal and actual labor hours and dollars (store totals, no people) |

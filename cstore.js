@@ -70,7 +70,12 @@
     (hr || []).forEach(r => { const c = byName[nameKey(r.s)]; if (c && !/above store|district|area coach|director/i.test(r.d || "")) (out[c] = out[c] || []).push(r); });
     return out;
   }
-  // what a store's Director and District Manager may read: never the salary (y) or home ZIP (z)
+  /* Pay on a person's card. BK's hourly rates come from RTI payroll; C-stores have none, so theirs come from the HR report (r: hourly rate, y: annual salary).
+     Only admins for all stores see it, as with every other use of the HR report's pay. The rows other people read (copies, below) don't have it. */
+  const hrPays = desc => !!byName[nameKey(desc)];   // is this HR report store a C-store or car wash?
+  const seesPay = () => { try { return typeof isAllAdmin === "function" && isAllAdmin(); } catch (e) { return false; } };
+  const payOf = r => !seesPay() ? "" : r.r > 0 ? `<span>$${(+r.r).toFixed(2)}</span>` : r.y > 0 ? `<span class="tmtip" tabindex="0" data-tip="$${Math.round(r.y).toLocaleString("en-US")} a year">salary</span>` : "";
+  // what a store's Director and District Manager may read: never the hourly rate (r), salary (y) or home ZIP (z)
   function copies(hr) {
     const g = group(hr); Object.keys(g).forEach(c => { g[c] = g[c].map(r => ({ l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" })); }); return g;
   }
@@ -125,10 +130,10 @@
     if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), L = people(n.num), byJob = jobsIn(L);
     if (root.LeadMiStaffing && root.LeadMiStaffing.css) root.LeadMiStaffing.css();
-    const tile = (name, sub, pill) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}${pill || ""}</div></div>`;
+    const tile = (name, sub, pill, pay) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}${pay || ""}${pill || ""}</div></div>`;
     const fm = t => L.length ? [] : r.managers.filter(m => m.title.toUpperCase() === t).map(m => tile(m.name, ""));   // nobody in the HR report: FindMi's managers
     const box = (k, title, job) => { const x = byJob.find(b => b.job === job);
-      const T = x ? x.list.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l)).map(p => tile(p.f + " " + p.l, tenure(p.n), (root.LMAuto ? root.LMAuto.csPill(n.num, p.l, p.f) : "") + (root.LMHabits ? root.LMHabits.csPerson(n.num, p.l, p.f) : ""))) : fm(k.toUpperCase());
+      const T = x ? x.list.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l)).map(p => tile(p.f + " " + p.l, tenure(p.n), (root.LMAuto ? root.LMAuto.csPill(n.num, p.l, p.f) : "") + (root.LMHabits ? root.LMHabits.csPerson(n.num, p.l, p.f) : ""), payOf(p))) : fm(k.toUpperCase());
       return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
@@ -136,6 +141,6 @@
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div>${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
-  root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
+  root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, hrPays, payOf, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);
