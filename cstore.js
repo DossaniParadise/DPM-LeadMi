@@ -126,7 +126,7 @@
       return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${autoStore(n.num)} ${openStore(n.num)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }

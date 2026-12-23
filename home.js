@@ -853,6 +853,8 @@
     return hoursLoading || (hoursLoading = FS.getDoc(FS.doc(FS.db, "config", "hours_avg")).then(d => { HOURS_CO = d.exists() ? d.data() : {}; }).catch(() => { HOURS_CO = {}; })
       .then(() => { PH.key = ""; root.dispatchEvent(new Event("leadmi-goals")); }));
   }
+  // Company averages by day and night (shifts.js): this browser's own when it loaded every store, else the saved ones
+  root.LMShiftCo = () => fullView() ? root.LMShift.mine() : (HOURS_CO && HOURS_CO.sh) || null;
   function saveHoursCo() {
     const S = typeof SESSION !== "undefined" ? SESSION : null, V = PH.v;
     if (!fullView() || !V || !S || S.role !== "admin" || S._sim || (typeof adminStores === "function" && adminStores()) || !fsOK()) return;
@@ -860,9 +862,9 @@
     const r1 = x => Math.round(x * 10) / 10, br = {};
     Object.entries(V.br).forEach(([b, x]) => { br[b] = { crew: { h: r1(x.crew.h), n: x.crew.n }, shift: { h: r1(x.shift.h), n: x.shift.n } }; });
     if (!Object.keys(br).length) return;
-    const doc = { br, ratio, from: V.from, to: V.to }, sig = JSON.stringify(doc); if (sig === hoursSig) return; hoursSig = sig;
+    const sh = (root.LMShift && root.LMShift.mine()) || null, doc = { br, ratio, from: V.from, to: V.to, sh }, sig = JSON.stringify(doc);   // sh: the averages by day and night (shifts.js) if (sig === hoursSig) return; hoursSig = sig;
     FS.getDoc(FS.doc(FS.db, "config", "hours_avg")).then(d => {
-      const o = d.exists() ? d.data() : null; if (o && JSON.stringify({ br: o.br, ratio: o.ratio, from: o.from, to: o.to }) === sig) return;
+      const o = d.exists() ? d.data() : null; if (o && JSON.stringify({ br: o.br, ratio: o.ratio, from: o.from, to: o.to, sh: o.sh || null }) === sig) return;
       return FS.setDoc(FS.doc(FS.db, "config", "hours_avg"), Object.assign(doc, { at: Date.now() }));
     }).catch(e => console.warn("hours average", e));
   }
@@ -1112,7 +1114,7 @@
   function planFor(p, iso, sales, G, openIso) {   // one day's plan from a sales figure, with that weekday's open hours
     const f = p.fc(openIso || iso), hrs = f.shape ? hourly(Object.assign({}, f, { total: sales })) : null;
     const open = openFlags(p.num, openIso || iso, hrs), P = planDay(sales, open, withExp(G), p.num);
-    return { P, open: open.filter(Boolean).length };
+    return { P, open: open.filter(Boolean).length, on: open, hrs };
   }
   function avgWeek(p, G, wk) {
     const end = dowOf(p.asOf) === 0 ? p.asOf : addDays(mondayOf(p.asOf), -1), W = [];
@@ -1121,11 +1123,19 @@
     const k = kOf(p.num);
     const D = [0, 1, 2, 3, 4, 5, 6].map(i => {
       const base = W.reduce((a, f) => a + tot(p.S, addDays(f, i)), 0) / W.length, sales = base * k, rep = addDays(wk, i), r = planFor(p, rep, sales, G);
-      return { iso: rep, base, sales, hours: sales > 0 ? r.P.total : 0, open: r.open, st: r.P, avg: true };
+      return { iso: rep, base, sales, hours: sales > 0 ? r.P.total : 0, open: r.open, st: r.P, avg: true, on: r.on, hrs: r.hrs };
     });
     const sum = q => D.reduce((a, x) => a + (+x[q] || 0), 0), part = q => D.reduce((a, x) => a + (+x.st[q] || 0), 0);
     return { per: { key: "avg", label: "Average week", from: W[W.length - 1], to: addDays(W[0], 6) }, n: W.length, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"),
              raw: part("raw"), fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp"), newh: part("newh") };
+  }
+  // The average week by clock hour, for Bench Plan's day and night split (shifts.js): labor hours, and how many days a week the store is open that hour
+  function weekByHour(A, G) {
+    const hours = new Array(24).fill(0), open = new Array(24).fill(0), D = A.D.filter(x => x.hrs && x.sales > 0 && x.open); if (D.length < 4) return null;   // a closed holiday this week has no hours; only the shape matters
+    D.forEach(x => { const P = x.st, h = spreadHours(P.total - P.fixed - P.rush, x.hrs, x.on, G.min);
+      const on = HOURS.filter(i => x.on[i]); on.forEach(i => { open[i]++; hours[i] += h[i] + (P.rushH && RUSH.includes(i) ? P.rush / P.rushH : 0); });
+      hours[on[0]] += P.fixed / 2; hours[on[on.length - 1]] += P.fixed / 2; });   // opening and closing
+    return { hours, open };
   }
   function avgMonth(p, G) {
     let m = addDays(p.asOf, 1).slice(0, 7) !== p.asOf.slice(0, 7) ? p.asOf.slice(0, 8) + "01" : addDays(p.asOf.slice(0, 8) + "01", -1).slice(0, 8) + "01";
@@ -1713,7 +1723,7 @@
     const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return GOAL_WAIT; }
     let out = null;
     try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true, avg: A }), M = N && peopleBy(N);
-      if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to }; } catch (e) { out = null; }
+      if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to, need: weekByHour(A, withExp(G)) }; } catch (e) { out = null; }
     return (GOALS.v[num] = out);
   };
   // Where you are, shared with the other tabs (index.html setTab): a store opens that store, a District Manager unfolds their stores.

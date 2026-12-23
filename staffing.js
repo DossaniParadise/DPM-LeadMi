@@ -572,6 +572,10 @@
     const t = tipText ? ` tabindex="0" data-tip="${esc(tipText)}"` : "";
     return n < 0 ? `<span class="stf-gap need"${t}>⚠ Hire ${-n}</span>` : n > 0 ? `<span class="stf-gap over"${t}>${n} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`;
   }
+  // Who usually works days or nights, and what that says about this store (shifts.js). Kept on the store object, which is rebuilt when anything changes.
+  function shiftsOf(s) { if (!global.LMShift || s.T.counting) return null; return s._sh || (s._sh = LMShift.store(s, tenureMo)); }
+  const splitWords = (s, k) => { const R = shiftsOf(s); return R && R[k] ? LMShift.words(R[k]) : ""; };
+  const splitWhy = (s, k) => { const R = shiftsOf(s); return R && R[k] ? "\n" + LMShift.why(R[k], R.when) : ""; };
   // Variance to fill = hourly people on the plan (shift managers + team members) minus their targets, like the store bench plan sheets
   // One line per point, in plain words: what to do, then the numbers.
   function varianceTip(s) {
@@ -579,14 +583,17 @@
       const n = Math.abs(v), w = n === 1 ? one : many;
       return (v < 0 ? `You should have ${n} more ${w}.` : v > 0 ? `You have ${n} extra ${w}.` : `You have the right number of ${many}.`) + ` (Have ${have}, goal ${goal})`;
     };
+    const R = shiftsOf(s), by = x => { const w = x && global.LMShift.words(x); return w ? `By shift: ${w}.` : ""; };
     const U = s.varShift < 0 ? promoOf(s) : [], A = !agmHeld(s) ? promoOf(s, false, "shift") : [];
     return [
       !s.gm.length ? "You need a GM. (Have 0, goal 1)" : "",
       !agmHeld(s) ? "You need an AGM. (Have 0, goal 1)" : "",
       A.length ? moveUpWords(A) : "",
       line(s.varShift, "shift manager", "shift managers", s.have.shift, s.target),
+      by(R && R.shift),
       U.length ? moveUpWords(U) : "",
       line(s.varTeam, "team member", "team members", s.have.team, s.T.team),
+      by(R && R.tm),
     ].filter(Boolean).join("\n");
   }
   // "Maria (1.6 years) and James (1.4 years) have been here long enough to be considered."
@@ -1132,8 +1139,9 @@
       !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
       !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
       s.T.counting ? { text: "Counting the goal…", tip: "LeadMi is still loading sales, punches or HR for this store." } : null,
-      s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})` } : null,
-      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})` } : null,
+      s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}${(w => w ? `: ${w}` : "")(splitWords(s, "shift"))}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})${splitWhy(s, "shift")}` } : null,
+      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}${(w => w ? `: ${w}` : "")(splitWords(s, "tm"))}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})${splitWhy(s, "tm")}` } : null,
+      ...(shiftsOf(s) ? LMShift.chips(shiftsOf(s)) : []),
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
       (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
@@ -1169,7 +1177,7 @@
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("");
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (!copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");

@@ -214,5 +214,5 @@
     let t; const later = () => { memo = null; clearTimeout(t); t = setTimeout(publish, 3000); };
     ["leadmi-data", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, later));
   }
-  root.LMFloat = { find, over, result, at, one, counted, badge, share, shareOf, adds, splitTip, into, tiles, summary, listHtml, publish };
+  root.LMFloat = { find, over, result, at, one, counted, badge, share, shareOf, boxOf, adds, splitTip, into, tiles, summary, listHtml, publish };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -60,6 +60,14 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
+**Days and nights** (`shifts.js`): Bench Plan splits each Burger King hire count by shift ("Hire 5 team members: 4 for nights, 1 for days"), warns when the total is full but one shift is short by about 2 or more, and warns when people with a year or more with us mostly work one shift. Person tiles say "Usually days", "Usually nights" or "Days and nights" (5 or more shifts; three quarters of their hours on one side of 4 PM). It comes from the latest 6 weeks of punches, so it's when people have worked, not when they're available.
+- The split always adds up to Bench Plan's gap. Need by shift comes from the average week's labor hours by clock hour, less the manager hours the company runs on each shift. Someone who works both counts part in each. One person too close to call is "for either".
+- The company's averages by shift are saved by an all-stores admin's browser in `config/hours_avg` (`sh`: averages only, no names), so everyone sees the same split.
+- Experience is lopsided when one shift's share of hours by people with a year or more is at least 25 points below the other's and no more than half of it. GMs, AGMs and auto-filled clock times aren't counted.
+- C-stores have no hiring goals yet, so they get only the experience note. Shift times come from when each store's people clock in and out. It's worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`shift`, no names), so there are no extra reads. "A year" there means a first punch a year or more ago.
+- No split or note for a store with under 14 days of punches, or where most people's usual shift isn't known.
+- Tests: `node --test tests/shifts.test.js`.
+
 **Not clocking in** (`clockin.js`): Bench Plan's first card counts salaried managers with no punches in the latest full week (Mon–Sun), at the level you're on. District Managers, Directors and admins see it; store logins and view-only office logins don't. Click it for the names. An all-stores admin also gets a notice under the header when LeadMi opens or new punches are uploaded; Hide lasts until the week or the names change.
 - Salaried means every GM in FindMi, plus an AGM whose punches are `Mgmt Salary`. Nobody's pay is read, so no extra database rule is needed.
 - An AGM who has never punched, someone hired in the last 14 days, someone marked as left, and someone who has clocked in since that week are listed under "Check these" and not counted. A store with no punches that week is listed as having no data.
