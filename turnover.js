@@ -10,13 +10,13 @@
    Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
-   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js). Everyone else reads that,
+   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) and whether experience sits on one shift (shifts.js). Everyone else reads that,
    for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
    A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, V = 3;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, V = 4;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -122,19 +122,20 @@
     if (saver() && (A.csAt !== P.at || A.csV !== V)) {
       const from = add(P.to, -GONE - YEAR - 60), jobs = [];   // a little before the period, so people hired just before it aren't taken for new
       Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0), X.readDoc("timeoff_" + c + "_" + y, (P.yearAt || {})[y] || 0)); });
-      const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to);
-      const r = calc(csPeople(docs), { from: P.from, to: P.to, opened: Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from])) });
+      const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to), opened = Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from]));
+      const shift = root.LMShift ? root.LMShift.csFind(docs, P.to, opened, L => !!(root.LMAuto && root.LMAuto.check(L))) : {};   // experience mostly on one shift
+      const r = calc(csPeople(docs), { from: P.from, to: P.to, opened });
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, updatedAt: Date.now() }));
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto, open };
+      return { by: r.by, pace, auto, open, shift };
     }
     if (!A.csAt) return null;
-    const auto = {}, open = {};
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; }));
-    return me === run ? { by, pace: A.cs, auto, open } : null;
+    const auto = {}, open = {}, shift = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.shift) shift[c] = d.shift; }));
+    return me === run ? { by, pace: A.cs, auto, open, shift } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -143,6 +144,7 @@
     }
   }
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
+  const shift = code => { csStart(); return (CS && (CS.shift || {})[code]) || null; };
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
@@ -150,6 +152,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, auto };
+  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, auto, shift };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);
