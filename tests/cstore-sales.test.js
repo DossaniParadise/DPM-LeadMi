@@ -138,10 +138,20 @@ test("counts by day and hour join the daily sales, and a day with hours missing 
   const day = (d, f, s) => AP.map((x, h) => [s || "PQS #05 - Hope", d, "", x, f(h)]), rows = [H].concat(day("2026-01-05", h => h < 5 ? "" : "10"), day("2026-01-06", () => "1").slice(1), day("2026-01-07", () => ""), day("2026-01-08", () => 2, "Burger King Hope"), [["PQS #05 - Hope", "2026-01-05", "", "25PM", "3"]]);
   const r = S.csDayHours(rows, C.codeByName);
   assert.deepEqual(r.docs, { PQS05_2026: { store: "PQS05", year: "2026", cs: true, days: { "01-05": { t: 190 } } }, PQS05_2026_hours: { store: "PQS05", year: "2026", cs: true, hours: { "01-05": ",,,,," + Array(19).fill(10).join(",") } } });
-  assert.deepEqual([r.left, r.bad, r.strangers, r.days, r.total], [{ partial: 1, empty: 1 }, 1, ["Burger King Hope"], 1, 190]);
+  assert.deepEqual([r.left, r.bad, r.strangers, r.days, r.total], [{ partial: 1, empty: 1, holes: [] }, 1, ["Burger King Hope"], 1, 190]);
   assert.equal(S.isSales([[H]]), true); assert.deepEqual(S.csSheets([[HEAD, row("PQS #05 - Hope", "2026-01-05", 1000)], rows], C.codeByName).map(x => x.kind), ["cstore", "cstoreHours"]);
 });
 test("a week shows its transactions only when nearly every store-day has a count", () => {
   const wk = n => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-01-05", k), k < n ? { i: 100, s: "", t: 50 } : { i: 100, s: "" }]));
   assert.deepEqual([[7, 7], [7, 6], [7, 0], [1, 0]].map(([a, b]) => V.together({ A: wk(a), B: wk(b) }, ["A", "B"], "2026-01-05").counted), [true, true, false, false]);
+});
+test("a day with a hole in its busy hours is left out, and slow nights and early closes stay", () => {
+  const rows = [["Store", "Date", "Hour starting", "Transactions"]], put = (d, f, s) => { for (let h = 0; h < 24; h++) rows.push([s || "PQS #05 - Hope", d, h, f(h) || ""]); };
+  const usual = h => h < 5 ? 2 : 20;
+  for (let k = 5; k < 10; k++) put("2026-01-0" + k, usual);
+  put("2026-01-10", h => h > 6 && h < 12 ? 0 : usual(h)); put("2026-01-11", h => h === 8 ? 0 : usual(h)); put("2026-01-12", h => h > 0 && h < 5 ? 0 : usual(h)); put("2026-01-13", h => h > 17 ? 0 : usual(h));
+  put("2026-01-10", h => h > 6 && h < 12 ? 0 : 20, "Scarborough Travel Stop");
+  const r = S.csDayHours(rows, C.codeByName);
+  assert.deepEqual(r.left.holes, [{ code: "PQS05", iso: "2026-01-10" }, { code: "PQS05", iso: "2026-01-11" }, { code: "STS", iso: "2026-01-10" }]);
+  assert.deepEqual([Object.keys(r.docs.PQS05_2026.days), Object.keys(r.docs.PQS05_2026_hours.hours)], Array(2).fill(["01-05", "01-06", "01-07", "01-08", "01-09", "01-12", "01-13"])); assert.equal(r.docs.STS_2026, undefined);
 });
