@@ -631,7 +631,7 @@
     } else PROMO.live = null;
     if (!PROMO.asked && global.FS && !BENCH.local) {
       PROMO.asked = true;
-      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {} }; rerenderLast(); } }).catch(() => {});
+      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {} }; redrawSoon(); } }).catch(() => {});
     }
   }
   function promoCut(num, role) { const b = brandOf(num), src = PROMO.live || PROMO.saved || {}; return ((role === "shift" ? src.shift : src.brands) || {})[b] || null; }
@@ -651,10 +651,11 @@
   // Last full week vs BK Ideal per store (from the Labor Variance report; home.js loads it).
   const IDEAL = { key: "", data: {}, busy: false };
   function loadIdeal(nums) {
+    nums = nums.slice().sort();   // the page sorts stores by need, which moves as goals load; the same stores in another order aren't a new list
     const key = nums.join(",") + "|" + ((((window.LeadMiSalesIndex || {}).varianceImport) || {}).at || "");
     if (IDEAL.key === key || IDEAL.busy || typeof window.LMIdealWeek !== "function") return;
     IDEAL.busy = true;
-    window.LMIdealWeek(nums).then(d => { IDEAL.data = d || {}; IDEAL.key = ((((window.LeadMiSalesIndex || {}).varianceImport) || {}).at) ? nums.join(",") + "|" + window.LeadMiSalesIndex.varianceImport.at : key; IDEAL.busy = false; rerenderLast(); })
+    window.LMIdealWeek(nums).then(d => { IDEAL.data = d || {}; IDEAL.key = ((((window.LeadMiSalesIndex || {}).varianceImport) || {}).at) ? nums.join(",") + "|" + window.LeadMiSalesIndex.varianceImport.at : key; IDEAL.busy = false; redrawSoon(); })
       .catch(() => { IDEAL.busy = false; IDEAL.key = key; });
   }
   window.addEventListener("leadmi-sales", () => { IDEAL.key = ""; });
@@ -674,6 +675,13 @@
     return { from: ws[0].from, to: ws[0].to, ih, ah, dh: ah - ih, pct: ih ? ah / ih - 1 : null, n: ws.length };
   }
 
+  /* Data arriving in the background (punches, bench notes, goals, suggestions) comes in bursts, and drawing for each piece made
+     the page stutter after sign-in. These draws wait for a quarter second of quiet, 1.5 seconds at most. A click draws at once. */
+  let soonT = 0, soonBy = 0;
+  function redrawSoon() {
+    const now = Date.now(); if (!soonBy) soonBy = now + 1500;
+    clearTimeout(soonT); soonT = setTimeout(() => { soonBy = 0; rerenderLast(); }, Math.max(0, Math.min(250, soonBy - now)));
+  }
   function rerenderLast() {
     if (!lastMount) return;
     if (DRAG.on) { pendingRender = true; return; }
@@ -719,7 +727,7 @@
     // again: mark the watch as started first so that doesn't start a second one (and a third, until the stack runs out).
     const w = {}; BENCH.unsub = () => { w.stop = true; if (w.u) w.u(); };
     w.u = global.FSync.watch("bench", d => {
-      BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); rerenderLast();
+      BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); redrawSoon();
       realignBench();
     }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); }, sc ? { field: "fmStore", values: sc } : null);
     if (w.stop && w.u) w.u();   // stopped (scope changed) while it was starting
@@ -744,7 +752,7 @@
     } catch (e) { console.warn("bench stores", e); } finally { realigning = false; }
   }
   global.addEventListener("leadmi-data", realignBench);
-  let goalT = 0; global.addEventListener("leadmi-goals", () => { clearTimeout(goalT); goalT = setTimeout(() => { rerenderLast(); benchChanged(); }, 300); });   // LeadMi's people counts arrived: redraw, and let the closer-to-home list rebuild
+  let goalT = 0; global.addEventListener("leadmi-goals", () => { clearTimeout(goalT); goalT = setTimeout(() => { redrawSoon(); benchChanged(); }, 300); });   // LeadMi's people counts arrived: redraw, and let the closer-to-home list rebuild
   // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
   function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
   // High potential is one flag shared with People & Certs: hipo true/false, or the older section "hipo" / an R–MIT code.
@@ -1849,7 +1857,7 @@
     if (!lastMount || lastMount.container !== container) {
       container.addEventListener("focusout", () => setTimeout(() => { if (pendingRender && !container.contains(document.activeElement)) { pendingRender = false; rerenderLast(); } }, 0));
     }
-    lastMount = { container, LM }; pendingRender = false;
+    lastMount = { container, LM }; pendingRender = false; clearTimeout(soonT); soonBy = 0;
     startBench();
     const edit = G.canEdit();
     // Admins can switch to Coverage (hours with crew and no manager, store by store). Everyone else sees the bench only;
@@ -1896,7 +1904,8 @@
     }
   };
   global.renderStaffing = render;
-  global.addEventListener("leadmi-home", () => rerenderLast());   // closer-store suggestions arrived (closer.js)
+  global.renderStaffingSoon = (c, LM) => { if (!lastMount) return render(c, LM); lastMount = { container: c, LM }; redrawSoon(); };
+  global.addEventListener("leadmi-home", redrawSoon);   // closer-store suggestions arrived (closer.js)
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };

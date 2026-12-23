@@ -267,6 +267,6 @@
   root.renderHomePane = renderHomePane;
 
   let t = 0;
-  const later = () => { clearTimeout(t); t = setTimeout(() => { H.at = 0; if (who()) { refresh(); root.dispatchEvent(new Event("leadmi-home")); } const p = $("setPaneHomes"); if (p && p.classList.contains("on")) renderHomePane(); }, 400); };
+  const later = () => { clearTimeout(t); t = setTimeout(() => { H.at = 0; if (who()) { const was = JSON.stringify(H.rows); refresh(); if (JSON.stringify(H.rows) !== was) root.dispatchEvent(new Event("leadmi-home")); } const p = $("setPaneHomes"); if (p && p.classList.contains("on")) renderHomePane(); }, 400); };
   ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope", "leadmi-goals"].forEach(ev => root.addEventListener(ev, later));
 })(window);
