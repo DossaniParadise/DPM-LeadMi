@@ -61,6 +61,9 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
+**District Manager cards** (`dmcard.js`): short labelled rows in the same order on every card, Burger King or C-store: Hire, Open seats, No punches, Clock-ins, Turnover, Shifts, Hours. A card shows only what needs action; what's fine is left out, and opening the District Manager shows all of it. Ready to move up, consider promoting and closer to home are one quiet line at the bottom. Every number has its stores on hover. `window.LMShiftLead.group(node)` adds shifts with no leader to the Shifts row when it's there.
+- Tests: `node --test tests/dmcard.test.js`.
+
 **Director and company cards** (`leaders.js`): alerts go up one level only, so open seats, hiring, at risk, promotions, closer to home and not clocking in stop at the District Manager's card. A Director's card says how their District Managers are doing, and names them on hover. A District Manager counts when it's a pattern:
 - Poor clock-ins, GM seats open, uneven experience: 2 or more of their stores, and at least a quarter of them.
 - High turnover: their stores together lose clearly more people than usual for that kind of store.
