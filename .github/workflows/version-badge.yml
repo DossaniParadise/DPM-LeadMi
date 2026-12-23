@@ -1,0 +1,25 @@
+# The version badge (LEADMI_VERSION in index.html) must equal this PR's number and be higher than main's,
+# so the number in the corner only goes up and always names the last PR that went live.
+# If main has moved past this PR's number, close it and open the same branch as a new PR.
+name: Version badge
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Check LEADMI_VERSION
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          ver() { grep -oE 'LEADMI_VERSION = "[0-9]+"' | grep -oE '[0-9]+'; }
+          mine=$(ver < index.html)
+          git fetch -q origin "$BASE"
+          live=$(git show "origin/$BASE:index.html" | ver)
+          echo "This PR: #$PR. Badge here: v$mine. Badge on $BASE: v$live."
+          if [ "$mine" != "$PR" ]; then echo "::error file=index.html::Set LEADMI_VERSION to \"$PR\" (this PR's number)."; exit 1; fi
+          if [ "$mine" -le "$live" ]; then echo "::error file=index.html::v$mine is not above v$live on $BASE. Close this PR and open the branch again as a new PR, then set LEADMI_VERSION to its number."; exit 1; fi
