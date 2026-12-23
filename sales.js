@@ -353,12 +353,16 @@
        open: {"MM-DD": "key,in,out,role;..."} in the same record: punches with no clock-in or no clock-out (that one is blank).
        timeoff_{code}_{year}: {off: {"MM-DD": "key,hours,earn code,role,pay;..."}}: any earn code but regular (R or blank) and overtime (O). HR hasn't said what each
        code means, and some may be sick leave, so these have records of their own, which the rules only let people who see every store read.
-     savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
+     savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too.
+     extra: {cs_extra_{code}_{year}: {...}} -> what no page uses yet, for admins of all stores only (saved in labor_hr, not with the punches):
+       {rows: {"MM-DD": "key,in,employee approved,supervisor approved,home store;..."}}. Approvals are days after the shift, blank when not approved; the approver's
+       code and name aren't kept. The home store is only there when it isn't the store worked at. Rows with none of these are left out. */
   const PUNCH_COLS = { last: "lastname", first: "firstname", pay: "pay class", a: "inpunchtime", b: "outpunchtime", code: "earncode", hrs: "earnhours", role: "dist department desc", store: "dist store desc" };
+  const EXTRA_COLS = { emp: "employee approved", sup: "supervisor approved", home: "home store desc" };   // a lighter copy of the report may not have them
   const isPunches = h => Object.values(PUNCH_COLS).every(x => h.includes(x));
   function csPunchDocs(rows, codeOf, today, savedFrom) {
     const hi = rows.slice(0, 15).findIndex(r => isPunches((r || []).map(norm))); if (hi < 0) return null;
-    const h = rows[hi].map(norm), c = Object.fromEntries(Object.entries(PUNCH_COLS).map(([k, x]) => [k, h.indexOf(x)]));
+    const h = rows[hi].map(norm), c = Object.fromEntries(Object.entries(Object.assign({}, PUNCH_COLS, EXTRA_COLS)).map(([k, x]) => [k, h.indexOf(x)])), more = Object.keys(EXTRA_COLS).some(k => c[k] >= 0);
     const clock = v => { const m = String(v == null ? "" : v).match(/^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2}) ([AP])M$/i); return m && m[1] > "0001" ? { d: m[1], m: (m[2] % 12 + (/p/i.test(m[4]) ? 12 : 0)) * 60 + +m[3] } : null; };
     const T = iso => Date.parse(iso + "T12:00:00Z") / 864e5, next = iso => new Date((T(iso) + 1) * 864e5).toISOString().slice(0, 10);
     const keyOf = n => { let x = 5381, y = 52711; for (const ch of n.toLowerCase()) { x = (x * 33 ^ ch.charCodeAt(0)) >>> 0; y = (y * 31 + ch.charCodeAt(0)) >>> 0; } return (x.toString(36) + y.toString(36)).slice(-8); };
@@ -373,8 +377,11 @@
       const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), role = roleOf(cell("role")), pay = /^sal/i.test(cell("pay")) ? "s" : "h";
       const put = (map, d, item) => {   // false: the same row is already in the file
         const once = code + map + d + item; if (seen.has(once)) { left.dupes++; return false; } seen.add(once);
-        const S = by[code] || (by[code] = { days: {}, open: {}, off: {}, names: {}, offNames: {} }), N = map === "off" ? S.offNames : S.names, y = d.slice(0, 4);
-        (S[map][d] || (S[map][d] = [])).push(item); (N[y] || (N[y] = {}))[key] = name; return true;
+        const S = by[code] || (by[code] = { days: {}, open: {}, off: {}, extra: {}, names: {}, offNames: {} }), N = map === "off" ? S.offNames : S.names, y = d.slice(0, 4);
+        (S[map][d] || (S[map][d] = [])).push(item); (N[y] || (N[y] = {}))[key] = name;
+        const after = k => { const m = cell(k).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? T(`${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`) - T(d) : ""; };
+        const home = cell("home"), x = [after("emp"), after("sup"), home && codeOf(home) !== code ? codeOf(home) || home.replace(/[,;]/g, " ") : ""];
+        if (x.some(v => v !== "")) (S.extra[d] || (S.extra[d] = [])).push([key, a && a.d === d ? a.m : "", ...x].join(",")); return true;
       };
       if (kind && kind !== "R" && kind !== "O") { const d = (a || b || {}).d; if (d && hrs > 0) { if (put("off", d, [key, hrs, kind.replace(/[^A-Z0-9]/g, ""), role, pay].join(","))) left.off++; } else left.bad++; continue; }
       if (!a || !b) { const d = (a || b || {}).d; if (!d || d > today) left.bad++; else if (put("open", d, [key, a ? a.m : "", b ? b.m : "", role].join(","))) { left.open++; if (d === today) left.today++; } continue; }
@@ -383,16 +390,17 @@
       if (!put("days", a.d, [key, len ? a.m : "", len ? a.m + len : "", hrs, role, pay].join(","))) continue;
       people.add(key); n++; hours += hrs; if (!len) typed++;
     }
-    const docs = {}, spans = {};
+    const docs = {}, extra = {}, spans = {};
     Object.entries(by).forEach(([code, S]) => {
       const all = Object.keys(Object.assign({}, S.days, S.open, S.off)).sort(), D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0] || all[0], to };
       for (let d = was && was <= from ? from : all[0]; d <= to; d = next(d)) {
         const y = d.slice(0, 4), md = d.slice(5), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {}, open: {} });
         const oid = "timeoff_" + code + "_" + y, away = docs[oid] || (docs[oid] = { store: code, year: y, cs: true, people: S.offNames[y] || {}, off: {} }), day = m => (m[d] || []).sort().join(";");
         doc.punches[md] = day(S.days); doc.open[md] = day(S.open); away.off[md] = day(S.off);
+        if (more) { const e = "cs_extra_" + code + "_" + y; (extra[e] || (extra[e] = { store: code, year: y, cs: true, rows: {} })).rows[md] = day(S.extra); }
       }
     });
-    return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
+    return { docs, extra, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
   }
   // One workbook with C-store daily sales, traffic by hour and counts by day and hour on sheets of their own -> an import for each. Other sheets are skipped.
   function csSheets(sheets, codeOf) {
@@ -727,7 +735,7 @@
   async function save(P) {
     const btn = $("salesImpApply");
     const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstoreHours: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
-    const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
+    const at = (c, docs) => Object.entries(docs || {}).map(([id, d]) => [c, id, Object.assign({}, d, { updatedAt: now })]), ops = at(col, P.docs).concat(at("labor_hr", P.extra));   // labor_hr: only admins of all stores can read it
     const batches = isCs(P) ? batchesOf(ops, 25, 1e6) : batchesOf(ops);   // a year of punches is a big record, so C-stores go in smaller pieces
     try {
       for (let i = written; i < batches.length; i++) {
