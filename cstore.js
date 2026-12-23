@@ -23,7 +23,7 @@
   const nameKey = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");   // "Paradise Quick Stop #05" = "Paradise Quick Stop 05"
 
   /* ---------- the stores ---------- */
-  let ROWS = [], byName = {}, stamp = 0;
+  let ROWS = [], known = [], byName = {}, stamp = 0;
   function build(M) {
     const coaches = (M && M.areaCoaches) || {}, dirs = (M && M.directors) || {};
     ROWS = []; byName = {}; stamp++;
@@ -36,13 +36,15 @@
         managers: (Array.isArray(r.managers) ? r.managers : []).filter(m => m && String(m.name || "").trim()).map(m => ({ name: m.name, title: m.title || "" })) };
       ROWS.push(row); byName[nameKey(row.name)] = code;
     });
+    known = ROWS.map(r => r.code);
     return ROWS;
   }
   // A store as CStorePro names it ("PQS #05 - Hope", "Scarborough Travel Stop") -> its code, or "" when it isn't a C-store of ours
-  function codeByName(name) {
-    const m = String(name || "").match(/^\s*PQS\s*#?\s*0*(\d+)\b/i), code = m ? "PQS" + m[1].padStart(2, "0") : byName[nameKey(name)] || "";
-    return ROWS.some(r => r.code === code) ? code : "";
-  }
+  const finder = B => name => {   // B: book(), so a background reader can look names up without FindMi
+    const m = String(name || "").match(/^\s*PQS\s*#?\s*0*(\d+)\b/i), code = m ? "PQS" + m[1].padStart(2, "0") : B.byName[nameKey(name)] || "";
+    return B.codes.includes(code) ? code : "";
+  };
+  const book = () => ({ codes: known, byName }), codeByName = name => finder(book())(name);
   // Who may see a C-store: the office and all-stores admins, C-store admins, and its own Director and District Manager
   function canSee(r, S) {
     if (!S) return false;
@@ -124,6 +126,6 @@
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }
-  root.LMCStore = { build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
+  root.LMCStore = { book, finder, build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);

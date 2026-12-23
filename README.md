@@ -92,6 +92,8 @@ The preview shows stores, dates, total sales and what will be replaced. It also 
 - **$0 or blank days:** left out, because they're closures or missing data, not slow days.
 - **Days with exactly the same sales as the day before:** flagged as possible re-polled days.
 
+Spreadsheets and Paycom reports are opened in a background worker (`LMReader` in `sales.js`), so a big one doesn't freeze the page. If the worker can't start, the page reads the file itself.
+
 Load the full history once, then add the latest week whenever you like. Days already saved are replaced, never doubled. Writes go out in small batches, about 1,300 records for the full hourly history, which is well inside Firestore's free daily write limit. If the upload stops partway, **Resume** continues where it left off.
 
 ## Consider promoting and Could work closer to home (Bench Plan)

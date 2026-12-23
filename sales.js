@@ -352,7 +352,33 @@
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  /* ---------- opening a file: the same steps run in the background (LMReader) or, if that can't start, on the page ---------- */
+  // A workbook's sheets as lists of rows. top: only the first rows. plain: a big table with nothing merged, which opens in half the time and memory.
+  function openBook(X, buf, top, plain) {
+    const wb = X.read(buf, Object.assign({ type: "array", cellDates: true }, top ? { sheetRows: 20 } : {}, plain ? { dense: true } : {}));
+    return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }));
+  }
+  // What a daily sales, CStorePro or Paycom file holds, or null when its columns aren't known. o: { today, saved } for csPunchDocs.
+  function organize(sheets, book, codeOf, o) {
+    const all = book ? csSheets(sheets, codeOf) : []; if (all.length) return all;
+    const rows = sheets[0] || [], exp = csExport(rows, codeOf); if (exp) return { kind: "cstoreExport", exp };
+    if (rows.slice(0, 15).some(r => isPunches((r || []).map(norm)))) return Object.assign({ kind: "cstorePunches" }, csPunchDocs(rows, codeOf, o.today, o.saved));
+    const res = dailyDocs(rows); return res && Object.assign({ kind: "daily" }, res);
+  }
+  const isBook = file => /\.xlsx?$/i.test(file.name);
+  // job: { file, top } gives the first rows of each sheet; { file, book, today, saved } gives organize()'s answer. step(name) says what's happening.
+  async function runJob(X, job, finder, step) {
+    const f = job.file, bk = isBook(f), wait = () => new Promise(r => setTimeout(r));
+    step("open"); await wait();
+    if (job.top) return openBook(X, await f.arrayBuffer(), true);
+    let sheets;
+    if (bk) { const buf = await f.arrayBuffer(); sheets = openBook(X, buf, false, f.size > 2e6 && ((openBook(X, buf, true)[0] || []).some(r => isPunches((r || []).map(norm))))); }
+    else sheets = [(await f.text()).split(/\r?\n/).map(splitCSVLine)];
+    step("sort"); await wait();
+    return organize(sheets, bk, finder(job.book), job);
+  }
+
+  const core = { openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -447,24 +473,48 @@
     if (!P.from) throw new Error(P.parts.includes("sales") ? "no store has sales entered for these dates yet" : "there are no sales saved for these days yet. Add the Sales and Services Activity report for the same dates");
     return P;
   }
+  /* Opening a big spreadsheet takes long enough to freeze the page, so it happens in a background worker, one per file, which is closed
+     when it's done or no longer wanted. It loads this same file for the reading code. */
+  const LMReader = (() => {
+    let stopNow = null;
+    const abs = u => new URL(u, document.baseURI).href, own = n => { const s = [...document.scripts].find(x => (x.getAttribute("src") || "").startsWith(n)); return s && s.src; };
+    const code = L => `let C, S; try { importScripts(${JSON.stringify(L[0])}); self.module = { exports: {} }; importScripts(${JSON.stringify(L[1])}); C = module.exports; module.exports = {}; importScripts(${JSON.stringify(L[2])}); S = module.exports; postMessage({ up: !!(self.XLSX && S.runJob && C.finder) }); } catch (e) { postMessage({ up: false }); }
+      onmessage = async e => { try { postMessage({ out: await S.runJob(XLSX, e.data, C.finder, s => postMessage({ step: s })) }); } catch (x) { postMessage({ err: String(x && x.message || x) }); } };`;
+    async function here(job, step) {
+      if (isBook(job.file) && !(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load");
+      return runJob(root.XLSX, job, LMCStore.finder, step);
+    }
+    function run(job, step = () => {}) {
+      stop();
+      return new Promise((ok, no) => {
+        let w, url, on = true; const end = () => { if (!on) return false; on = false; if (stopNow === quit) stopNow = null; if (w) w.terminate(); if (url) URL.revokeObjectURL(url); return true; };
+        const quit = () => { if (end()) no(new Error("stopped")); }, page = () => { if (end()) here(job, step).then(ok, no); };
+        try { url = URL.createObjectURL(new Blob([code([abs(lmLib.URLS.XLSX), own("cstore.js"), own("sales.js")])], { type: "text/javascript" })); w = new Worker(url); } catch (e) { return page(); }
+        stopNow = quit; let up = false;
+        w.onerror = e => { e.preventDefault(); if (!up) page(); else if (end()) no(new Error("the file couldn't be opened. It may be too big for this computer's memory")); };
+        w.onmessage = ({ data: m }) => {
+          if ("up" in m) { up = m.up; if (up) w.postMessage(job); else page(); }
+          else if (m.step) step(m.step); else if (end()) "err" in m ? no(new Error(m.err)) : ok(m.out);
+        };
+      });
+    }
+    function stop() { if (stopNow) stopNow(); }
+    return { run, stop, top: file => run({ file, top: true }) };
+  })();
+  root.LMReader = LMReader;
   async function readDaily(file) {
-    progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
-    let rows;
-    if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
-    else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); const sheet = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
-      rows = sheet(wb.SheetNames[0]);
-      const all = csSheets(wb.SheetNames.map((n, k) => k ? sheet(n) : rows), root.LMCStore ? LMCStore.codeByName : () => "");
-      if (all.length) { needCStores(); return all.map(x => Object.assign(x, { file: file.name })); }
-    }
-    progress("Organizing by store and year…", 1);
-    const exp = csExport(rows, root.LMCStore ? LMCStore.codeByName : () => "");
-    if (exp) { needCStores(); return { kind: "cstoreExport", file: file.name, exp }; }
-    if (rows.slice(0, 15).some(r => isPunches((r || []).map(norm)))) {
-      needCStores(); const now = new Date(), saved = Object.fromEntries(Object.entries(((INDEX || {}).cstorePunches || {}).stores || {}).map(([k, x]) => [k, x.from]));
-      return Object.assign({ kind: "cstorePunches", file: file.name }, csPunchDocs(rows, LMCStore.codeByName, isoDate(now), saved));
-    }
-    const res = dailyDocs(rows); if (!res) return null;
-    return Object.assign({ kind: "daily", file: file.name }, res);
+    const t0 = performance.now(), now = new Date(), me = taking; let at = "open";
+    const show = () => { const s = Math.round((performance.now() - t0) / 1000); progress(`Reading ${file.name} in the background. Step ${at === "open" ? "1 of 2: opening the file" : "2 of 2: organizing by store"}…${s > 2 ? ` ${s} seconds` : ""}`, at === "open" ? 0.3 : 0.8); };
+    const tick = setInterval(() => { if (me !== taking || !$("salesImpModal").classList.contains("active")) { taking += me === taking ? 1 : 0; LMReader.stop(); } else show(); }, 1000);
+    show();
+    let res;
+    try {
+      const saved = Object.fromEntries(Object.entries(((INDEX || {}).cstorePunches || {}).stores || {}).map(([k, x]) => [k, x.from]));
+      res = await LMReader.run({ file, book: root.LMCStore ? LMCStore.book() : { codes: [], byName: {} }, today: isoDate(now), saved }, s => { at = s; show(); });
+    } finally { clearInterval(tick); }
+    if (!res) return null;
+    if ([].concat(res).some(x => /^cstore/.test(x.kind))) needCStores();
+    [].concat(res).forEach(x => x.file = file.name); return res;
   }
   async function readVariance(file, text) {
     progress(`Reading ${file.name}…`, 0.5); await new Promise(r => setTimeout(r));
@@ -613,7 +663,7 @@
     const btn = $("salesImpApply");
     const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
     const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
-    const batches = batchesOf(ops);
+    const batches = isCs(P) ? batchesOf(ops, 25, 1e6) : batchesOf(ops);   // a year of punches is a big record, so C-stores go in smaller pieces
     try {
       for (let i = written; i < batches.length; i++) {
         progress(`Saving ${nf0.format(i * 100 / batches.length | 0)}% (${nf0.format(i)} of ${nf0.format(batches.length)} batches)`, i / batches.length);
