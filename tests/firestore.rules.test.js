@@ -430,5 +430,9 @@ test("a Director or District Manager reads the people of their own C-stores, by 
   await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_traffic"), { store: s, cs: true, traffic: {} }); });
   await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_traffic")));
   await assertFails(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "STS_traffic")));
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_2026_punches"), { store: s, cs: true, punches: {} }); });
+  await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_2026_punches")));
+  for (const db of [as("coach", ["PQS05", ""]), gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "STS_2026_punches")));
+  await assertFails(setDoc(doc(as("admin", ["PQS05"], { lmScope: "cstore" }), "sales_daily", "PQS05_2026_punches"), { punches: {} }, { merge: true }));
   await assertSucceeds(setDoc(doc(admin(), "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
 });

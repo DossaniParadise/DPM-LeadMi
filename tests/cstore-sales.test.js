@@ -92,3 +92,18 @@ test("a week without lottery or money orders loaded says so instead of showing z
   const wk = x => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-14", k), Object.assign({ i: 5, s: "" }, x)]));
   assert.deepEqual([V.week(wk({}), "2026-12-14").nol, V.week(wk({ lo: 0, li: 0, mc: 0, ma: 0, mf: 0 }), "2026-12-14").nol, V.week({ "2026-12-14": { lo: 1 } }, "2026-12-14").gaps], [7, 0, 7]);
 });
+
+test("Paycom's Time Detail Report becomes punches by store and day, without codes or badge numbers", () => {
+  const H = ["EECode", "Lastname", "Firstname", "Pay Class", "Badge", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Home Store Desc", "Dist Department Desc", "Dist Store Desc"];
+  const p = (l, a, b, hrs, x) => { const o = Object.assign({ pay: "HOU", code: "", role: "Team Member", store: "Paradise Quick Stop 05" }, x); return ["ZZ99", l, "Pat", o.pay, "77777", a, b, o.code, hrs, "Scarborough Travel Stop", o.role, o.store]; };
+  const rows = [H, p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5), p("Roe", "2026-03-02 10:00 PM", "2026-03-03 6:00 AM", 8, { role: "General Manager", pay: "SAL" }), p("Doe", "2026-03-04 12:00 AM", "2026-03-04 12:00 AM", 8, { code: "R" }),
+    p("Doe", "2026-03-04 12:00 AM", "2026-03-04 12:00 AM", 8, { code: "PCM" }), p("Doe", "2026-03-04 9:00 AM", "0000-00-00 00:00:00", 0), p("Doe", "0000-00-00 00:00:00", "2026-03-04 9:00 AM", 0), p("Doe", "2026-03-20 9:00 AM", "2026-03-20 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5), p("Doe", "2026-03-04 9:00 AM", "2026-03-04 5:00 PM", 8, { store: "Burger King Hope" })];
+  const r = S.csPunchDocs(rows, C.codeByName, "2026-03-05", {}), d = r.docs.PQS05_2026_punches, doe = Object.keys(d.people).find(k => d.people[k] === "Doe, Pat"), roe = Object.keys(d.people).find(k => d.people[k] === "Roe, Pat");
+  assert.deepEqual(d.punches, { "03-02": [`${doe},540,1050,8.5,T,h`, `${roe},1320,1800,8,G,s`].sort().join(";"), "03-03": "", "03-04": `${doe},,,8,T,h` });
+  assert.deepEqual([r.left, r.strangers, r.n, r.hours, r.typed], [{ off: 1, open: 2, future: 1, bad: 0, dupes: 1 }, ["Burger King Hope"], 3, 24.5, 1]);
+  assert.ok(!/ZZ99|77777/.test(JSON.stringify(r)));
+  const week = [H, p("Doe", "2026-03-03 9:00 AM", "2026-03-03 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:00 PM", 8, { store: "Scarborough Travel Stop" })];
+  assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", { PQS05: "2026-01-01" }).docs.PQS05_2026_punches.punches["03-02"], "", "a punch removed in Paycom is removed here");
+  assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", {}).docs.PQS05_2026_punches.punches["03-02"], undefined);
+  assert.equal(S.csPunchDocs([["Store", "Date"]], C.codeByName, "2026-03-05"), null);
+});
