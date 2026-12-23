@@ -52,7 +52,7 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **Turnover** (`turnover.js`): a badge on each store in Bench Plan, from punches alone. Someone with no punches at any store for 6 weeks left on their last punch, so the period ends 6 weeks before the newest punches and goes back a year, or to where the punches start (the badge says how long). The number is people who left ÷ the store's usual headcount. Salaried managers, moves between our stores, people who came back and people marked "still employed" aren't counted. Red or green means clearly off the average of its own kind, Burger Kings or C-stores. Stores with fewer than 4 people, under 4 weeks of punches, or no recent punches get no badge.
 - Burger Kings use `labor_people`, already loaded, so no extra reads per store. An all-stores admin's browser saves the averages in `config/turnover_avg` (no names, no store numbers) for people who see only some stores.
-- C-stores: after a punch upload, an all-stores admin's browser reads the period's `_punches` records once (about 40) and saves each store's result in `sales_daily/{code}_turnover`, which everyone else reads for their own stores.
+- C-stores: after a punch upload, an all-stores admin's browser reads the period's `_punches` records once (about 40, and as many for time off) and saves each store's result in `sales_daily/{code}_turnover`, which everyone else reads for their own stores.
 - Labor's "Left" (4 weeks) and "Check with GM" (2 weeks) come sooner than the badge's 6 weeks. Someone in between isn't in the badge's period yet.
 - Tests: `node --test tests/turnover.test.js`.
 
@@ -92,6 +92,8 @@ The preview shows stores, dates, total sales and what will be replaced. It also 
 - **$0 or blank days:** left out, because they're closures or missing data, not slow days.
 - **Days with exactly the same sales as the day before:** flagged as possible re-polled days.
 
+Spreadsheets and Paycom reports are opened in a background worker (`LMReader` in `sales.js`), so a big one doesn't freeze the page. If the worker can't start, the page reads the file itself.
+
 Load the full history once, then add the latest week whenever you like. Days already saved are replaced, never doubled. Writes go out in small batches, about 1,300 records for the full hourly history, which is well inside Firestore's free daily write limit. If the upload stops partway, **Resume** continues where it left off.
 
 ## Consider promoting and Could work closer to home (Bench Plan)
@@ -124,7 +126,8 @@ Home is the center of the ZIP code in the HR report and stores use their FindMi 
 | `sales_daily/{store}_{YYYY}` | one store's year of daily net sales, transactions, delivery, drive-thru count, discounts |
 | `sales_daily/{code}_{YYYY}` | one C-store's year (`cs: true`), by code (`PQS05`). `days["MM-DD"]`: `t` transactions (only when the file has a count; what C-store labor will go by), `i` inside sales (TXBL + NonTXBL), `lo`/`li` lottery online/instant, `mc`/`ma`/`mf` money order count/amount/fees, `s` flag: `""` normal, `z` no inside sales, `n` not entered, `c` catch-up (far above normal right after a missed day). Only `""` days should feed an average. What's loaded is in `config/sales_index.cstore`, apart from BK's stamps |
 | `sales_daily/{code}_traffic` | one C-store's transactions by hour of the day, added up over whole periods: `traffic["2026-06-23_2026-12-22"] = { from, to, h: [24 totals] }`. Totals, not daily counts (those are `t` above). Periods may overlap and are never added together; the Sales tab shows an average day from the newest, longest one. Stamped in `config/sales_index.cstoreTraffic` |
-| `sales_daily/{code}_{YYYY}_punches` | one C-store's punches for a year, from Paycom's Time Detail Report, by the store where each shift was worked. `punches["MM-DD"]` is one string, `key,in,out,hours,role,pay` joined by `;` (minutes after that day's midnight, blank for hours typed in without clock times; role `G`/`A`/`S`/`T`/`M`/`U`; pay `s`/`h`), and `people` maps each key to a name. No Paycom codes, badge numbers or pay. A day that's `""` was loaded and nobody worked. BK reads `labor_days` and never this. Stamped in `config/sales_index.cstorePunches` |
+| `sales_daily/{code}_{YYYY}_punches` | one C-store's punches for a year, from Paycom's Time Detail Report, by the store where each shift was worked. `punches["MM-DD"]` is one string, `key,in,out,hours,role,pay` joined by `;` (minutes after that day's midnight, blank for hours typed in without clock times; role `G`/`A`/`S`/`T`/`M`/`U`; pay `s`/`h`), and `people` maps each key to a name. No Paycom codes, badge numbers or pay. A day that's `""` was loaded and nobody worked. BK reads `labor_days` and never this. Stamped in `config/sales_index.cstorePunches`. `open["MM-DD"]` is `key,in,out,role` for punches with no clock-in or no clock-out |
+| `sales_daily/timeoff_{code}_{YYYY}` | the same report's time off and unpaid time, apart from hours worked: `off["MM-DD"]` is `key,hours,earn code,role,pay` joined by `;`. HR hasn't confirmed what each code means. Only people who see every store can read it |
 | `sales_daily/{code}_turnover` | one C-store's turnover result: `turnover = { from, to, days, left, quick, avg, rate }`, or null when there's too little to go by. Counts only, no names |
 | `sales_imports/{timestamp}` | sales import log (`config/sales_index` summarizes what's loaded) |
 

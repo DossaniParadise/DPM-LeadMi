@@ -127,9 +127,7 @@
   // A file's top rows, one list per sheet
   async function topRows(file) {
     if (!/\.xlsx?$/i.test(file.name)) return [(await file.slice(0, 65536).text()).split(/\r?\n/).slice(0, 20).map(l => l.split(",").map(x => x.replace(/^(\uFEFF?)"|"$/g, "$1")))];
-    if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load");
-    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", sheetRows: 20 });
-    return wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }));
+    return LMReader.top(file);   // in the background (sales.js)
   }
   // Which import reads this file. One nobody knows, or that can't be opened, stays where it was dropped, and that screen says what's wrong.
   async function whose(file, here) {

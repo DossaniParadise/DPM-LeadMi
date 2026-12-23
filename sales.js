@@ -305,8 +305,12 @@
      Hours belong to the store where they were worked (Dist Store), on the day the punch started. in and out are minutes after that day's midnight, so
      a shift that runs past midnight ends above 1440; both are blank for regular hours typed in without clock times. role: G general manager, A assistant,
      S shift manager, T team member, M above the store, U unknown. pay: s salaried, h hourly. A day that's "" was loaded and nobody worked.
-     Paycom codes, badge numbers, approvals and tax profiles are never kept; key comes from the name. Time off (any code but regular and overtime), punches with a
-     missing clock time and future dates are left out and counted. savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
+     Paycom codes, badge numbers, approvals and tax profiles are never kept; key comes from the name. Rows with no hours and future dates are left out and counted.
+     Two kinds of row aren't hours worked and are kept apart:
+       open: {"MM-DD": "key,in,out,role;..."} in the same record: punches with no clock-in or no clock-out (that one is blank).
+       timeoff_{code}_{year}: {off: {"MM-DD": "key,hours,earn code,role,pay;..."}}: any earn code but regular (R or blank) and overtime (O). HR hasn't said what each
+       code means, and some may be sick leave, so these have records of their own, which the rules only let people who see every store read.
+     savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
   const PUNCH_COLS = { last: "lastname", first: "firstname", pay: "pay class", a: "inpunchtime", b: "outpunchtime", code: "earncode", hrs: "earnhours", role: "dist department desc", store: "dist store desc" };
   const isPunches = h => Object.values(PUNCH_COLS).every(x => h.includes(x));
   function csPunchDocs(rows, codeOf, today, savedFrom) {
@@ -316,28 +320,33 @@
     const T = iso => Date.parse(iso + "T12:00:00Z") / 864e5, next = iso => new Date((T(iso) + 1) * 864e5).toISOString().slice(0, 10);
     const keyOf = n => { let x = 5381, y = 52711; for (const ch of n.toLowerCase()) { x = (x * 33 ^ ch.charCodeAt(0)) >>> 0; y = (y * 31 + ch.charCodeAt(0)) >>> 0; } return (x.toString(36) + y.toString(36)).slice(-8); };
     const roleOf = v => ({ "general manager": "G", "assistant general manager": "A", "shift manager": "S", "team member": "T" })[norm(v)] || (/area coach|leader|operations/.test(norm(v)) ? "M" : "U");
-    const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
+    const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, today: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
     for (let k = hi + 1; k < rows.length; k++) {
       const R = rows[k] || [], cell = j => String(R[c[j]] == null ? "" : R[c[j]]).trim(), place = cell("store"); if (!place && !cell("last")) continue;
       const code = codeOf(place); if (!code) { strangers[place || "no store"] = (strangers[place || "no store"] || 0) + 1; continue; }
       const a = clock(cell("a")), b = clock(cell("b")), kind = cell("code").toUpperCase(), hrs = Math.round((parseFloat(cell("hrs")) || 0) * 100) / 100;
       if (a && a.d > today) { left.future++; continue; }
       if (a) { if (!from || a.d < from) from = a.d; if (!to || a.d > to) to = a.d; }
-      if (kind && kind !== "R" && kind !== "O") { left.off++; continue; }
-      if (!a || !b) { left.open++; continue; }
+      const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), role = roleOf(cell("role")), pay = /^sal/i.test(cell("pay")) ? "s" : "h";
+      const put = (map, d, item) => {   // false: the same row is already in the file
+        const once = code + map + d + item; if (seen.has(once)) { left.dupes++; return false; } seen.add(once);
+        const S = by[code] || (by[code] = { days: {}, open: {}, off: {}, names: {}, offNames: {} }), N = map === "off" ? S.offNames : S.names, y = d.slice(0, 4);
+        (S[map][d] || (S[map][d] = [])).push(item); (N[y] || (N[y] = {}))[key] = name; return true;
+      };
+      if (kind && kind !== "R" && kind !== "O") { const d = (a || b || {}).d; if (d && hrs > 0) { if (put("off", d, [key, hrs, kind.replace(/[^A-Z0-9]/g, ""), role, pay].join(","))) left.off++; } else left.bad++; continue; }
+      if (!a || !b) { const d = (a || b || {}).d; if (!d || d > today) left.bad++; else if (put("open", d, [key, a ? a.m : "", b ? b.m : "", role].join(","))) { left.open++; if (d === today) left.today++; } continue; }
       const len = (T(b.d) - T(a.d)) * 1440 + b.m - a.m;
       if (!(hrs > 0) || len < 0 || hrs > 24) { left.bad++; continue; }
-      const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), item = [key, len ? a.m : "", len ? a.m + len : "", hrs, roleOf(cell("role")), /^sal/i.test(cell("pay")) ? "s" : "h"].join(",");
-      const once = code + a.d + item; if (seen.has(once)) { left.dupes++; continue; } seen.add(once);
-      const S = by[code] || (by[code] = { days: {}, names: {} }); (S.days[a.d] || (S.days[a.d] = [])).push(item); (S.names[a.d.slice(0, 4)] || (S.names[a.d.slice(0, 4)] = {}))[key] = name;
+      if (!put("days", a.d, [key, len ? a.m : "", len ? a.m + len : "", hrs, role, pay].join(","))) continue;
       people.add(key); n++; hours += hrs; if (!len) typed++;
     }
     const docs = {}, spans = {};
     Object.entries(by).forEach(([code, S]) => {
-      const D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0], to };
-      for (let d = was && was <= from ? from : D[0]; d <= to; d = next(d)) {
-        const y = d.slice(0, 4), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {} });
-        doc.punches[d.slice(5)] = (S.days[d] || []).sort().join(";");
+      const all = Object.keys(Object.assign({}, S.days, S.open, S.off)).sort(), D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0] || all[0], to };
+      for (let d = was && was <= from ? from : all[0]; d <= to; d = next(d)) {
+        const y = d.slice(0, 4), md = d.slice(5), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {}, open: {} });
+        const oid = "timeoff_" + code + "_" + y, away = docs[oid] || (docs[oid] = { store: code, year: y, cs: true, people: S.offNames[y] || {}, off: {} }), day = m => (m[d] || []).sort().join(";");
+        doc.punches[md] = day(S.days); doc.open[md] = day(S.open); away.off[md] = day(S.off);
       }
     });
     return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
@@ -352,7 +361,33 @@
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  /* ---------- opening a file: the same steps run in the background (LMReader) or, if that can't start, on the page ---------- */
+  // A workbook's sheets as lists of rows. top: only the first rows. plain: a big table with nothing merged, which opens in half the time and memory.
+  function openBook(X, buf, top, plain) {
+    const wb = X.read(buf, Object.assign({ type: "array", cellDates: true }, top ? { sheetRows: 20 } : {}, plain ? { dense: true } : {}));
+    return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }));
+  }
+  // What a daily sales, CStorePro or Paycom file holds, or null when its columns aren't known. o: { today, saved } for csPunchDocs.
+  function organize(sheets, book, codeOf, o) {
+    const all = book ? csSheets(sheets, codeOf) : []; if (all.length) return all;
+    const rows = sheets[0] || [], exp = csExport(rows, codeOf); if (exp) return { kind: "cstoreExport", exp };
+    if (rows.slice(0, 15).some(r => isPunches((r || []).map(norm)))) return Object.assign({ kind: "cstorePunches" }, csPunchDocs(rows, codeOf, o.today, o.saved));
+    const res = dailyDocs(rows); return res && Object.assign({ kind: "daily" }, res);
+  }
+  const isBook = file => /\.xlsx?$/i.test(file.name);
+  // job: { file, top } gives the first rows of each sheet; { file, book, today, saved } gives organize()'s answer. step(name) says what's happening.
+  async function runJob(X, job, finder, step) {
+    const f = job.file, bk = isBook(f), wait = () => new Promise(r => setTimeout(r));
+    step("open"); await wait();
+    if (job.top) return openBook(X, await f.arrayBuffer(), true);
+    let sheets;
+    if (bk) { const buf = await f.arrayBuffer(); sheets = openBook(X, buf, false, f.size > 2e6 && ((openBook(X, buf, true)[0] || []).some(r => isPunches((r || []).map(norm))))); }
+    else sheets = [(await f.text()).split(/\r?\n/).map(splitCSVLine)];
+    step("sort"); await wait();
+    return organize(sheets, bk, finder(job.book), job);
+  }
+
+  const core = { openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -447,24 +482,48 @@
     if (!P.from) throw new Error(P.parts.includes("sales") ? "no store has sales entered for these dates yet" : "there are no sales saved for these days yet. Add the Sales and Services Activity report for the same dates");
     return P;
   }
+  /* Opening a big spreadsheet takes long enough to freeze the page, so it happens in a background worker, one per file, which is closed
+     when it's done or no longer wanted. It loads this same file for the reading code. */
+  const LMReader = (() => {
+    let stopNow = null;
+    const abs = u => new URL(u, document.baseURI).href, own = n => { const s = [...document.scripts].find(x => (x.getAttribute("src") || "").startsWith(n)); return s && s.src; };
+    const code = L => `let C, S; try { importScripts(${JSON.stringify(L[0])}); self.module = { exports: {} }; importScripts(${JSON.stringify(L[1])}); C = module.exports; module.exports = {}; importScripts(${JSON.stringify(L[2])}); S = module.exports; postMessage({ up: !!(self.XLSX && S.runJob && C.finder) }); } catch (e) { postMessage({ up: false }); }
+      onmessage = async e => { try { postMessage({ out: await S.runJob(XLSX, e.data, C.finder, s => postMessage({ step: s })) }); } catch (x) { postMessage({ err: String(x && x.message || x) }); } };`;
+    async function here(job, step) {
+      if (isBook(job.file) && !(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load");
+      return runJob(root.XLSX, job, LMCStore.finder, step);
+    }
+    function run(job, step = () => {}) {
+      stop();
+      return new Promise((ok, no) => {
+        let w, url, on = true; const end = () => { if (!on) return false; on = false; if (stopNow === quit) stopNow = null; if (w) w.terminate(); if (url) URL.revokeObjectURL(url); return true; };
+        const quit = () => { if (end()) no(new Error("stopped")); }, page = () => { if (end()) here(job, step).then(ok, no); };
+        try { url = URL.createObjectURL(new Blob([code([abs(lmLib.URLS.XLSX), own("cstore.js"), own("sales.js")])], { type: "text/javascript" })); w = new Worker(url); } catch (e) { return page(); }
+        stopNow = quit; let up = false;
+        w.onerror = e => { e.preventDefault(); if (!up) page(); else if (end()) no(new Error("the file couldn't be opened. It may be too big for this computer's memory")); };
+        w.onmessage = ({ data: m }) => {
+          if ("up" in m) { up = m.up; if (up) w.postMessage(job); else page(); }
+          else if (m.step) step(m.step); else if (end()) "err" in m ? no(new Error(m.err)) : ok(m.out);
+        };
+      });
+    }
+    function stop() { if (stopNow) stopNow(); }
+    return { run, stop, top: file => run({ file, top: true }) };
+  })();
+  root.LMReader = LMReader;
   async function readDaily(file) {
-    progress(`Reading ${file.name}…`, 0.3); await new Promise(r => setTimeout(r));
-    let rows;
-    if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(splitCSVLine);
-    else { if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load"); const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); const sheet = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
-      rows = sheet(wb.SheetNames[0]);
-      const all = csSheets(wb.SheetNames.map((n, k) => k ? sheet(n) : rows), root.LMCStore ? LMCStore.codeByName : () => "");
-      if (all.length) { needCStores(); return all.map(x => Object.assign(x, { file: file.name })); }
-    }
-    progress("Organizing by store and year…", 1);
-    const exp = csExport(rows, root.LMCStore ? LMCStore.codeByName : () => "");
-    if (exp) { needCStores(); return { kind: "cstoreExport", file: file.name, exp }; }
-    if (rows.slice(0, 15).some(r => isPunches((r || []).map(norm)))) {
-      needCStores(); const now = new Date(), saved = Object.fromEntries(Object.entries(((INDEX || {}).cstorePunches || {}).stores || {}).map(([k, x]) => [k, x.from]));
-      return Object.assign({ kind: "cstorePunches", file: file.name }, csPunchDocs(rows, LMCStore.codeByName, isoDate(now), saved));
-    }
-    const res = dailyDocs(rows); if (!res) return null;
-    return Object.assign({ kind: "daily", file: file.name }, res);
+    const t0 = performance.now(), now = new Date(), me = taking; let at = "open";
+    const show = () => { const s = Math.round((performance.now() - t0) / 1000); progress(`Reading ${file.name} in the background. Step ${at === "open" ? "1 of 2: opening the file" : "2 of 2: organizing by store"}…${s > 2 ? ` ${s} seconds` : ""}`, at === "open" ? 0.3 : 0.8); };
+    const tick = setInterval(() => { if (me !== taking || !$("salesImpModal").classList.contains("active")) { taking += me === taking ? 1 : 0; LMReader.stop(); } else show(); }, 1000);
+    show();
+    let res;
+    try {
+      const saved = Object.fromEntries(Object.entries(((INDEX || {}).cstorePunches || {}).stores || {}).map(([k, x]) => [k, x.from]));
+      res = await LMReader.run({ file, book: root.LMCStore ? LMCStore.book() : { codes: [], byName: {} }, today: isoDate(now), saved }, s => { at = s; show(); });
+    } finally { clearInterval(tick); }
+    if (!res) return null;
+    if ([].concat(res).some(x => /^cstore/.test(x.kind))) needCStores();
+    [].concat(res).forEach(x => x.file = file.name); return res;
   }
   async function readVariance(file, text) {
     progress(`Reading ${file.name}…`, 0.5); await new Promise(r => setTimeout(r));
@@ -539,14 +598,14 @@
   }
   function punchHTML(P) {
     const L = P.left, warn = [], n = v => nf0.format(v), odd = Object.entries(P.strange);
-    if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}.`);
-    if (L.open) warn.push(`${n(L.open)} punches have no clock-in or clock-out and were left out. If any are recent, fix them in Paycom and load the report again.`);
-    if (L.off) warn.push(`${n(L.off)} rows are time off or unpaid time, not hours worked, and were left out.`);
+    if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}. If one is a store's old name, pick today's store for it in Settings → Stores, then drop the file again.`);
+    if (L.open) warn.push(`${n(L.open)} punches have no clock-in or no clock-out. They're saved as missing, not as hours${L.today ? `. ${n(L.today)} are from today, so those people may still be on shift` : ""}. Once they're fixed in Paycom, the next report replaces them.`);
+    if (L.off) warn.push(`${n(L.off)} rows are time off or unpaid time. They're saved apart from hours worked, and only people who see every store can read them.`);
     if (P.typed) warn.push(`${n(P.typed)} rows are regular hours typed in without clock times. They're saved, but can't show which hours of the day were worked.`);
     if (L.bad || L.dupes || L.future) warn.push([L.bad && `${n(L.bad)} rows with no hours`, L.dupes && `${n(L.dupes)} repeated rows`, L.future && `${n(L.future)} rows dated in the future`].filter(Boolean).join(", ") + " were left out.");
     return `<div class="simp-file"><span class="k">C-store punches</span><span>${esc(P.file)}<br>
       <b>${n(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${n(P.n)} punches by ${n(P.people)} people · ${n(P.hours)} hours<br>
-      Saves as ${n(Object.keys(P.docs).length)} records (one per store per year), at the store where each shift was worked. Days in this file replace the same days already saved. Paycom codes and badge numbers aren't saved.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
+      Saves as ${n(Object.keys(P.docs).length)} records (hours and time off, one of each per store per year), at the store where each shift was worked. Days in this file replace the same days already saved. Paycom codes and badge numbers aren't saved.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
   }
   function planHTML(P) {
     if (P.kind === "cstorePunches") return punchHTML(P);
@@ -613,7 +672,7 @@
     const btn = $("salesImpApply");
     const col = { hourly: "sales_hourly", cstore: "sales_daily", cstoreTraffic: "sales_daily", cstorePunches: "sales_daily", daily: "sales_daily", variance: "labor_variance" }[P.kind], now = Date.now(), who = typeof sessionName === "function" ? sessionName() : "admin";
     const ops = Object.entries(P.docs).map(([id, d]) => [col, id, Object.assign({}, d, { updatedAt: now })]);
-    const batches = batchesOf(ops);
+    const batches = isCs(P) ? batchesOf(ops, 25, 1e6) : batchesOf(ops);   // a year of punches is a big record, so C-stores go in smaller pieces
     try {
       for (let i = written; i < batches.length; i++) {
         progress(`Saving ${nf0.format(i * 100 / batches.length | 0)}% (${nf0.format(i)} of ${nf0.format(batches.length)} batches)`, i / batches.length);
@@ -628,6 +687,7 @@
       R.stores = R.stores || {};
       P.stores.forEach(s => { const o = R.stores[s] || {}, p = (P.spans || {})[s] || P; R.stores[s] = { from: !o.from || p.from < o.from ? p.from : o.from, to: !o.to || p.to > o.to ? p.to : o.to }; });
       R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
+      if (P.kind === "cstore" || P.kind === "cstorePunches") R.unknown = P.strangers.filter(x => !/^(default|no store)$/i.test(x)).slice(0, 20);   // Settings → Stores asks which store they are now
       I[P.kind] = R; I.kind = "sales_index";
       // the Today tab re-reads cached sales only when lastImport changes, so the variance report and C-stores keep their own stamps
       if (P.kind === "cstore") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); I.cstoreImport = { at: now, by: who, file: P.file }; }

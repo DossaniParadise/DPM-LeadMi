@@ -20,11 +20,12 @@
 /* The spreadsheet reader and the certificate uploader are big and most visits never use them, so each loads the first time it's needed. */
 window.lmLib = (() => {
   const URLS = { XLSX: "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", filestack: "https://static.filestackapi.com/filestack-js/3.x.x/filestack.min.js" }, P = {};
-  return name => window[name] ? Promise.resolve(window[name]) : P[name] || (P[name] = new Promise(ok => {
+  const get = name => window[name] ? Promise.resolve(window[name]) : P[name] || (P[name] = new Promise(ok => {
     const s = document.createElement("script"); s.src = URLS[name];
     s.onload = () => ok(window[name]); s.onerror = () => { delete P[name]; ok(undefined); };   // the caller says it didn't load; the next try asks again
     document.head.appendChild(s);
   }));
+  return Object.assign(get, { URLS });
 })();
 /* The loading circle, bottom left. lmWait("sales", true, "Building sales forecasts…") when a wait starts and lmWait("sales", false) when it
    ends; the circle only shows once something has been going for 2 seconds, so quick loads never flash it. */
@@ -299,6 +300,7 @@ window.lmWait = (() => {
   .fg { margin-bottom: 10px; } .fg label { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
   .fg input, .fg select { width: 100%; }
   .err { color: var(--bad); font-size: .76rem; margin-top: 6px; min-height: 1em; }
+  #labImpModal .mb, #salesImpModal .mb { overflow-wrap: anywhere; } .imp-file > span, .simp-file > span, .implog .il > div { min-width: 0; }  /* long file names wrap */
 
   /* gate */
   .gate { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--navy), #0f172a); padding: 20px; }
@@ -842,6 +844,11 @@ Matches by name are made for you and listed below. Check them.
 For stores that didn&#x27;t match, pick the FindMi store.">i</span></div>
       <div id="aliasRows"></div>
       <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
+      <div class="sect">Old C-store names <span class="itip" tabindex="0" role="img" aria-label="What this is" data-tip="Files can still use a name a C-store had before.
+Type that name, pick today's store and save. Then load the file again.
+Names from the last upload that no store matched are listed for you.">i</span></div>
+      <div id="csNameRows"></div>
+      <button class="btn xs" onclick="addCsNameRow()">+ Add old name</button>
 
       </div>
       <div class="set-pane" data-pane="access">
@@ -2665,7 +2672,7 @@ window.openSettings = function () {
   renderReqGrid();
   $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
   $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
-  renderAliasRows();
+  renderAliasRows(); renderCsNameRows();
   renderLoginPicker();
   renderAdmins();
   renderEditors();
@@ -2813,6 +2820,21 @@ window.addAliasRow = function (payroll, fm, kind, hint) {
   $("aliasRows").appendChild(d);
 };
 function readAliasRows() { const o = {}; document.querySelectorAll("#aliasRows .cert-row").forEach(r => { const p = digits(r.querySelector(".al-pay").value), f = r.querySelector(".al-fm").value; if (p && f) o[p] = f; }); return o; }
+function renderCsNameRows() {
+  $("csNameRows").innerHTML = "";
+  const saved = LMCStore.oldNames();
+  Object.keys(saved).sort().forEach(n => addCsNameRow(n, saved[n]));
+  LMCSales.whole().then(W => {
+    const I = window.LeadMiSalesIndex || W, have = new Set([...document.querySelectorAll("#csNameRows .cn-old")].map(x => x.value));
+    [...new Set(["cstore", "cstorePunches"].flatMap(k => (I[k] || {}).unknown || []))].filter(n => !have.has(n) && !LMCStore.codeByName(n)).forEach(n => addCsNameRow(n, "", true));
+  }).catch(e => console.warn("old C-store names", e));
+}
+window.addCsNameRow = function (name, code, found) {
+  const d = document.createElement("div"); d.className = "cert-row"; d.style.gridTemplateColumns = "1fr 1fr 36px";
+  d.innerHTML = `<div><input class="cn-old" placeholder="Name in the file" aria-label="Name in the file" value="${esc(name || "")}" style="width:100%">${found ? '<div class="sub" style="font-size:.66rem;">in the last upload <span class="pill warn">no store matched</span></div>' : ""}</div><select class="cn-now" aria-label="Today's store"><option value="">Pick today's store</option>${LMCStore.all().map(s => `<option value="${esc(s.code)}" ${s.code === code ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><button class="x" title="Remove" onclick="this.parentNode.remove()">×</button>`;
+  $("csNameRows").appendChild(d);
+};
+function readCsNameRows() { const o = {}; document.querySelectorAll("#csNameRows .cert-row").forEach(r => { const n = r.querySelector(".cn-old").value.replace(/\s+/g, " ").trim(), c = r.querySelector(".cn-now").value; if (n && c) o[n] = c; }); return o; }
 window.addCertRow = function (key, c) {
   const k = key || ("cert_" + Date.now().toString(36));
   const d = document.createElement("div"); d.className = "cert-row"; d.dataset.key = k;
@@ -2840,7 +2862,7 @@ window.saveSettings = async function () {
   const clean = bag => { const o = {}; Object.keys(bag).forEach(p => { const a = (bag[p] || []).filter(k => certs[k]); if (a.length) o[p] = a; }); return o; };
   const next = { certs, requirements: clean(reqDraft.r), trainingRequirements: clean(reqDraft.t),
                  warnDays: Number($("sWarnDays").value) || 30, greenPct: Number($("sGreen").value) || 90, amberPct: Number($("sAmber").value) || 70,
-                 storeAliases: readAliasRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
+                 storeAliases: readAliasRows(), cstoreNames: readCsNameRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
   try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); config = Object.assign({}, config, next); applyEditAccess(); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
   catch (e) { $("setErr").textContent = "Couldn't save: " + e.message; }
 };
@@ -3218,16 +3240,16 @@ function syncEmployeeWatch() {
 </script>
 <script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261224c"></script>
-<script src="uploads.js?v=20261224a"></script>
-<script src="cstore.js?v=20261224i"></script>
+<script src="uploads.js?v=20261224b"></script>
+<script src="cstore.js?v=20261224j"></script>
 <script src="cstore-sales.js?v=20261224h"></script>
 <script src="org.js?v=20261224c"></script>
 <script src="staffing.js?v=20261224k" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224a" onerror="this.remove()"></script>
-<script src="turnover.js?v=20261224b" onerror="this.remove()"></script>
+<script src="turnover.js?v=20261224c" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
-<script src="sales.js?v=20261224g"></script>
+<script src="sales.js?v=20261224h"></script>
 <script src="home.js?v=20261224k"></script>
 <script src="closer.js?v=20261224k"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
