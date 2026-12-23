@@ -915,16 +915,21 @@
   }
   // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
-  // An alert goes up one level only: their District Manager can fix it, so it's on the store and the District Manager's card, not a Director's or the company's.
   const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
   const habits = (f, ...a) => global.LMHabits ? LMHabits[f](...a) : "";   // how well people clock in and out (habits.js)
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
-  const benchFor = (n, list) => { const a = benchAgg(list); if (n.kind !== "dm") a.clock = []; return a; };
+  // Alerts go up one level only: the District Manager can fix them, so they stop at that card. A Director's or the company's says how the District Managers are doing (leaders.js).
+  const benchFor = (n, list) => Object.assign(benchAgg(list), n.kind === "dm" ? {} : { clock: [], up: true });
+  const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo) : null; return s._ex; };   // experience mostly on one shift
+  function levelPills(n, byNum, a, T) {
+    if (n.kind !== "dm") return global.LMLeaders ? LMLeaders.pills(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }) : "";
+    return aggPills(a, T) + (global.LMTurnover ? LMTurnover.group(n) : "") + habits("groupPill", n) + (global.LMShift ? LMShift.group(n, num => byNum[num] ? unevenAt(byNum[num]) : null) : "");
+  }
   function aggPills(a, T) {
-    T = T || {};
+    if (a.up) return ""; T = T || {};
     const P = (c, t, k) => `<span class="pill ${c}${T[k] ? " stf-tp" : ""}"${T[k] ? ` tabindex="0" data-tip="${esc(T[k])}"` : ""}>${t}</span>`;
     return [clockPill(a.clock || [], T.clock || "Salaried managers with no punches last week."), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("bad", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : "", a.promo ? P("ok", `⬆ ${a.promo} to consider promoting`, "promo") : "", a.near ? P("lmhome", `📍 ${a.near} closer to home`, "near") : ""].join("");
   }
@@ -936,7 +941,7 @@
     const seat = (k, t) => LMOrg.tipLines(n, g => { const o = sum(g, s => k(s) ? 0 : 1); return o ? { v: o, t: atDm ? "" : `${pl(o, "store")}` } : null; },
       `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
     const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} to consider promoting)` : "") } : null; };
-    const T = {
+    const T = a.up ? {} : {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
       agm: a.agmOpen ? seat(agmHeld, "AGM") : "",
       hire: a.hire ? LMOrg.tipLines(n, hireLine, "Most needed first:", "")
@@ -1014,7 +1019,7 @@
     const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}${habits("groupPill", n)}</div>${foot(a, T)}`; }
+        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${levelPills(n, byNum, a, T)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num);
@@ -1022,7 +1027,7 @@
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}${habits("groupPill", f)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${levelPills(f, byNum, a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });

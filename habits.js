@@ -1,5 +1,5 @@
 /* LeadMi: how well each store clocks in and out. One small badge that says more the further you zoom in:
-     company, Director, District Manager   "Clock-ins: 3 poor", with which ones on hover
+     a District Manager                    "Clock-ins: 3 poor", with which ones on hover (Directors: leaders.js)
      a store's card                        "Clock-ins: poor", with the reasons on hover
      an opened store                       the same badge, and a list of who and why
      a person                              "5 of 12 not clocked"
@@ -124,6 +124,6 @@
     root.document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("lm-habits")) shown = e.target.open; }, true);   // stays open when the page redraws
     ["leadmi-data", "leadmi-scope"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMHabits = { tally, grade, bkFind, csFind, pill, groupPill, panel, bkPerson, csPerson };
+  root.LMHabits = { tally, grade, gradeOf, bkFind, csFind, pill, groupPill, panel, bkPerson, csPerson };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMHabits;
 })(typeof window !== "undefined" ? window : globalThis);

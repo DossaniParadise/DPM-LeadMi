@@ -177,7 +177,7 @@
   // A tab's own words only ever cover its BK stores. C-stores have their own words (cstore.js) until their formulas arrive.
   function withCs(opts) {
     const o = Object.assign({}, opts || {}), C = root.LMCStore; if (!C) return o;
-    const bkOf = n => { const L = n.stores.filter(s => !s.cs); return L.length === n.stores.length ? n : Object.assign({}, n, { stores: L, nums: new Set(L.map(s => s.num)) }); };
+    const bkOf = n => { const L = n.stores.filter(s => !s.cs); return L.length === n.stores.length ? n : Object.assign({}, n, { all: n.stores, stores: L, nums: new Set(L.map(s => s.num)) }); };
     const wrap = (f, mine) => n => csOnly(n) ? mine(n) : `${f ? f(bkOf(n)) || "" : ""}${n.stores.some(s => s.cs) ? C.note(n) : ""}`;
     o.card = wrap(o.card, C.card); o.focus = wrap(o.focus, C.card);
     const chip = o.chip, panel = o.panel;

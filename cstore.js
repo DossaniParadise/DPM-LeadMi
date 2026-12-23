@@ -102,14 +102,16 @@
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
-  // A Director's, District Manager's or the company's C-stores together: turnover, clock-ins, and stores with experience on one shift
-  const badges = n => [root.LMTurnover ? root.LMTurnover.csGroup(n) : "", root.LMHabits ? root.LMHabits.groupPill(n) : "", root.LMShift ? root.LMShift.csGroup(n) : ""].join("");
+  // A District Manager's C-stores together: turnover, clock-ins, and stores with experience on one shift. A Director's or the company's card says how the District Managers are doing (leaders.js).
+  const T = () => root.LMTurnover, badges = n => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.pills(n) : "") : [T() ? T().group(n) : "", root.LMHabits ? root.LMHabits.groupPill(n) : "", root.LMShift && T() ? root.LMShift.group(n, T().shift) : ""].join("");
+  const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
   const row = b => `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
   // the line under BK's numbers on a card that has both
   function note(n) {
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
-    const b = sales() ? "" : badges(Object.assign({}, n, { stores: cs }));
-    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() || b ? "" : none}</span></div>${b ? row(b) : ""}${sales() ? sales().slot("card", codes(n)) : ""}`;
+    const up = n.kind !== "dm" && onBench();   // Bench Plan's own badges there already count the C-stores' District Managers
+    const b = sales() || up ? "" : badges(Object.assign({}, n, { stores: cs }));
+    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in ${up ? "the shift manager count" : "the numbers above"}${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() || up || b ? "" : none}</span></div>${b ? row(b) : ""}${sales() ? sales().slot("card", codes(n)) : ""}`;
   }
   /* An opened store: Bench Plan's own panel, role boxes and person cards (the stf- classes in staffing.js), so the two kinds of
      store look alike. No goals, open seats, hours or promotion hints until C-stores have rules of their own, and nothing to drag or edit. */

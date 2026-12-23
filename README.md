@@ -54,14 +54,20 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Burger Kings use `labor_people`, already loaded, so no extra reads per store. An all-stores admin's browser saves the averages in `config/turnover_avg` (no names, no store numbers) for people who see only some stores.
 - C-stores: after a punch upload, an all-stores admin's browser reads the period's `_punches` records once (about 40, and as many for time off) and saves each store's result in `sales_daily/{code}_turnover`, which everyone else reads for their own stores.
 - Labor's "Left" (4 weeks) and "Check with GM" (2 weeks) come sooner than the badge's 6 weeks. Someone in between isn't in the badge's period yet.
-- A Director's, District Manager's or the company's card adds its C-stores together: turnover, clock-ins, and how many stores have experience mostly on one shift. "No data yet" shows only when there are none of these.
+- A District Manager's card adds their stores together, Burger Kings or C-stores: turnover, clock-ins, and how many stores have experience mostly on one shift. "No data yet" shows on a C-store card only when there are none of these.
 - Tests: `node --test tests/turnover.test.js`.
 
 **Auto-filled clock times** (`autofill.js`): HR can have Paycom fill in the same shift every day for certain people. An "Auto-filled?" tag on a person's card, with the reason on hover, marks someone with 8 or more shifts in the latest 6 weeks when at least 9 in 10 start at the same exact minute with both ends on a quarter hour, or (C-stores) have hours but no clock times. The store gets a tag when half its hours or more come from flagged people. District Managers, Directors and admins see it.
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
-**Clock-in badge** (`habits.js`): "Clock-ins: good", "fair" or "poor" on each store in Bench Plan, from the latest 30 days. A shift counts against the store when someone missed a clock-in or clock-out, a manager typed the time in, the hours have no clock times, or the times look auto-filled. RTI's "Import Failed" doesn't count. Poor is 15% of shifts or more, fair is 5% or more. Directors, District Managers and the company show how many stores are poor; an opened store lists who and why. District Managers, Directors and admins see it.
+**Director and company cards** (`leaders.js`): alerts go up one level only, so open seats, hiring, at risk, promotions, closer to home and not clocking in stop at the District Manager's card. A Director's card says how their District Managers are doing, and names them on hover. A District Manager counts when it's a pattern:
+- Poor clock-ins, GM seats open, uneven experience: 2 or more of their stores, and at least a quarter of them.
+- High turnover: their stores together lose clearly more people than usual for that kind of store.
+- Short-staffed: their stores need 3 or more people each, on average.
+- Tests: `node --test tests/leaders.test.js`.
+
+**Clock-in badge** (`habits.js`): "Clock-ins: good", "fair" or "poor" on each store in Bench Plan, from the latest 30 days. A shift counts against the store when someone missed a clock-in or clock-out, a manager typed the time in, the hours have no clock times, or the times look auto-filled. RTI's "Import Failed" doesn't count. Poor is 15% of shifts or more, fair is 5% or more. A District Manager's card shows how many of their stores are poor; an opened store lists who and why. District Managers, Directors and admins see it.
 - Burger Kings: from the punches already loaded. C-stores: worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`clock`, with names), so there are no extra reads. Paycom's report doesn't mark punches that were already fixed, so C-stores show only the ones still open.
 - Tests: `node --test tests/habits.test.js`.
 

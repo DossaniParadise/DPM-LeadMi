@@ -135,11 +135,10 @@
     const r = root.LMTurnover && root.LMTurnover.shift ? root.LMTurnover.shift(code) : null; if (!r) return "";
     return `<span class="pill warn tmtip lm-shift" style="text-decoration:none" tabindex="0" data-tip="${esc(expTip(r, `${day(r.from)} to ${day(r.to)}`, "GMs, AGMs and clock times that look auto-filled aren't counted."))}">Less experience on ${r.lo.name}</span>`;
   }
-  // Several C-stores together (a node from org.js): how many have less experience on one shift, and which
-  function csGroup(n) {
-    if (!root.LMTurnover || !root.LMOrg) return "";
-    const get = L => L.map(s => root.LMTurnover.shift(s.num)).filter(Boolean), k = get(n.stores).length; if (!k) return "";
-    const tip = root.LMOrg.tipLines(n, g => { const r = get(g.stores); return r.length ? { v: r.length, t: n.kind === "dm" ? `less on ${r[0].lo.name}` : `${r.length} store${r.length === 1 ? "" : "s"}` } : null; }, "Stores where people with a year or more with us mostly work other shifts:", "Open a store to see its shifts.");
+  // Several stores together (a node from org.js): how many have less experience on one shift, and which. get(num) -> { lo, hi } or null
+  function group(n, get) {
+    const of = L => L.map(s => get(s.num)).filter(Boolean), k = root.LMOrg ? of(n.stores).length : 0; if (!k) return "";
+    const tip = root.LMOrg.tipLines(n, g => { const r = of(g.stores); return r.length ? { v: r.length, t: n.kind === "dm" ? `less on ${r[0].lo.name}` : `${r.length} store${r.length === 1 ? "" : "s"}` } : null; }, "Stores where people with a year or more with us mostly work other shifts:", "Open a store to see its shifts.");
     return `<span class="pill warn tmtip lm-shift" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Uneven experience: ${k} store${k === 1 ? "" : "s"}</span>`;
   }
 
@@ -148,6 +147,15 @@
   let memo = {};
   function data() { const P = (root.LM || {}).punches; if (!P || !P.length) return null; if (memo.P !== P || memo.n !== P.length) memo = { P, n: P.length, C: collect(P, numOf, looksAuto) }; return memo.C; }
   const mine = () => { const C = data(); if (!C) return null; if (memo.co === undefined) memo.co = company(C); return memo.co; };   // only right in a browser that loaded every store (home.js saves it)
+  // The experience part alone: { hi, lo }, or null. s and tenure as in store() below.
+  function exper(s, tenure) {
+    const C = data(), S = C && C.by[s.num]; if (!S || S.days < 14 || s.noPunch) return null;
+    const wk = (gapDays(C.from, C.to) + 1) / 7;
+    const P = [{ name: "days", h: 0, x: 0 }, { name: "nights", h: 0, x: 0 }]; let old = 0, all = 0, known = 0;
+    s.shift.concat(s.tm).forEach(p => { const w = S.who[p.eid]; if (!w || w.auto) return; const m = tenure(p), t = w.d + w.n; all += t; if (m == null) return; known += t; P[0].h += w.d; P[1].h += w.n; if (m >= 12) { old++; P[0].x += w.d; P[1].x += w.n; } });
+    P.forEach(p => { p.h /= 60 * wk; p.x /= 60 * wk; });
+    return old >= EXP.people && known >= EXP.known * all ? lopsided(P, EXP.hours) : null;
+  }
   // s: a benchModel store; tenure(person): months with us, or null. -> { tm, shift, exp, when }, each null when there's nothing to say
   function store(s, tenure) {
     const C = data(), S = C && C.by[s.num], out = { tm: null, shift: null, exp: null, when: C ? `${day(C.from)} to ${day(C.to)}` : "" };
@@ -162,10 +170,7 @@
       const L = s[k].map(p => ({ w: F ? F.share(p.eid, s.num) : 1, d: one(p.eid) })).concat(F ? F.into(s).filter(r => F.boxOf(r, s.num) === k).map(r => ({ w: F.shareOf(r, s.num), d: one(r.e) })) : []);
       out[k] = split(g, N[k], L.filter(x => x.w > 0), gap);
     });
-    const P = [{ name: "days", h: 0, x: 0 }, { name: "nights", h: 0, x: 0 }]; let old = 0, all = 0, known = 0;
-    s.shift.concat(s.tm).forEach(p => { const w = S.who[p.eid]; if (!w || w.auto) return; const m = tenure(p), t = w.d + w.n; all += t; if (m == null) return; known += t; P[0].h += w.d; P[1].h += w.n; if (m >= 12) { old++; P[0].x += w.d; P[1].x += w.n; } });
-    P.forEach(p => { p.h /= 60 * wk; p.x /= 60 * wk; });
-    if (old >= EXP.people && known >= EXP.known * all) out.exp = lopsided(P, EXP.hours);
+    out.exp = exper(s, tenure);
     return out;
   }
   const n1 = v => String(Math.round(v * 10) / 10), HOW = "Someone who works both counts part in each.\nIt's when people usually work, not when they're available.";
@@ -184,6 +189,6 @@
     const C = data(), w = C && C.by[num] && C.by[num].who[eid], u = usual(w); if (!u) return "";
     return `<span class="stf-tp lm-usual" tabindex="0" data-tip="${esc(`${pct(w.d / (w.d + w.n))} of their hours here were before 4 PM, in ${w.shifts} shifts from ${day(C.from)} to ${day(C.to)}.\nIt's when they usually work, not when they're available.`)}">${u === "both" ? "Days and nights" : "Usually " + u}</span>`;
   }
-  root.LMShift = { collect, company, dayNeed, split, words, usual, lopsided, changes, csFind, csPill, csGroup, mine, store, why, chips, tag };
+  root.LMShift = { collect, company, dayNeed, split, words, usual, lopsided, changes, csFind, csPill, group, exper, mine, store, why, chips, tag };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMShift;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -149,18 +149,26 @@
   const shift = code => { csStart(); return (CS && (CS.shift || {})[code]) || null; };
   const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
-  // Several C-stores together: everyone who left ÷ how many people those stores usually have. n: a node from org.js.
+  // Several stores together: everyone who left ÷ how many people those stores usually have.
   function together(L) {
     const avg = L.reduce((t, s) => t + s.avg, 0); if (!avg) return null;
     return { left: L.reduce((t, s) => t + s.left, 0), avg, days: L.reduce((t, s) => t + s.days * s.avg, 0) / avg, rate: L.reduce((t, s) => t + s.left, 0) / avg };
   }
-  function csGroup(n) {
-    csStart(); if (!CS || !root.LMOrg) return "";
-    const of = g => together(g.stores.map(s => CS.by[s.num]).filter(Boolean)), s = of(n); if (!s) return "";
+  // one kind of store's numbers: { by, pace }, or null while they load
+  function numbers(isCs) { if (isCs) { csStart(); return CS; } const x = bkResult(); return x ? { by: x.r.by, pace: full() ? x.r.pace : (AVG || {}).bk } : null; }
+  // n: a node from org.js whose stores are all one kind
+  function group(n) {
+    if (!n.stores.length || !root.LMOrg) return "";
+    const isCs = !!n.stores[0].cs, N = numbers(isCs), of = g => together(g.stores.map(s => N.by[s.num]).filter(Boolean)), s = N && of(n); if (!s) return "";
     const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
     const tip = root.LMOrg.tipLines(n, g => { const x = of(g); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left` } : null; },
-      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, [CS.pace ? `Average for our C-stores over the same time: ${pct(CS.pace * s.days)}.` : "", "Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
-    return `<span class="pill ${tone(s, CS.pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, [N.pace ? `Average for our ${isCs ? "C-stores" : "Burger Kings"} over the same time: ${pct(N.pace * s.days)}.` : "", "Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
+    return `<span class="pill ${tone(s, N.pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+  }
+  // Do these stores together lose clearly more people than usual? Burger Kings and C-stores are each judged against their own kind. -> { high, rate } or null
+  function high(stores) {
+    const R = [true, false].map(k => { const L = stores.filter(s => !!s.cs === k), N = L.length ? numbers(k) : null, s = N && together(L.map(x => N.by[x.num]).filter(Boolean)); return s ? { high: tone(s, N.pace) === "bad", rate: s.rate } : null; }).filter(Boolean);
+    return R.sort((a, b) => b.high - a.high || b.rate - a.rate)[0] || null;
   }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
@@ -168,6 +176,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, csGroup, auto, shift, clock: clockOf };
+  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, group, high, auto, shift, clock: clockOf };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);
