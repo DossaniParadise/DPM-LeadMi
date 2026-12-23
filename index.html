@@ -709,9 +709,9 @@ window.lmWait = (() => {
     <div class="mh"><h3>Import payroll &amp; time punches</h3><button class="x" onclick="closeModal('labImpModal')">×</button></div>
     <div class="mb">
       <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. You can also drop the <b>HR report</b> (.xlsx) once for seniority dates, salaried managers' pay and home ZIP codes (admins only); hourly pay rates in it are not saved. <b>Nothing is saved until you press Apply.</b>
+        Drop <b>Payroll.csv</b> (pay period totals and pay rates) and <b>TimePunches.csv</b> (every punch). Each file is recognized by its columns, so the names don't matter. Import a new punch file every pay period: it's added to what's saved (dates already on file are replaced, not doubled) and compared with the saved roster to find new hires, departures and transfers. Employee IDs are stored only as a one-way code. You can also drop the <b>HR report</b> (.xlsx) once for seniority dates, salaried managers' pay and home ZIP codes (admins only); hourly pay rates in it are not saved. A sales or C-store file dropped here opens in the sales import. <b>Nothing is saved until you press Apply.</b>
       </p>
-      <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files (or the HR report .xlsx) here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,text/csv,.xlsx" multiple style="display:none;"></div>
+      <div class="drop" id="labImpDrop"><div style="font-size:1.6rem;">📄</div><div style="font-weight:700;margin-top:4px;">Drop .csv files (or the HR report .xlsx) here, or click to choose</div><input type="file" id="labImpInput" accept=".csv,.gz,.xlsx,.xls,text/csv" multiple style="display:none;"></div>
       <div id="labImpList" style="margin-top:10px;"></div>
       <div class="err" id="labImpErr"></div>
       <div id="labImpLog"></div>
@@ -3206,8 +3206,8 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="labor.js?v=20261224b"></script>
-<script src="uploads.js?v=20261223a"></script>
+<script src="labor.js?v=20261224c"></script>
+<script src="uploads.js?v=20261224a"></script>
 <script src="cstore.js?v=20261224i"></script>
 <script src="cstore-sales.js?v=20261224h"></script>
 <script src="org.js?v=20261224c"></script>
@@ -3216,13 +3216,13 @@ function syncEmployeeWatch() {
 <script src="autofill.js?v=20261224a" onerror="this.remove()"></script>
 <script src="turnover.js?v=20261224b" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
-<script src="sales.js?v=20261224f"></script>
+<script src="sales.js?v=20261224g"></script>
 <script src="home.js?v=20261224c"></script>
 <script src="closer.js?v=20261223j"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "146";
+window.LEADMI_VERSION = "147";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

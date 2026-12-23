@@ -113,3 +113,12 @@ test("one workbook can hold daily sales and traffic on two sheets", () => {
   assert.deepEqual(r.map(x => [x.kind, Object.keys(x.docs)]), [["cstore", ["PQS05_2026"]], ["cstoreTraffic", ["PQS05_traffic"]]]);
   assert.deepEqual(S.csSheets([[["Store #", "Business Date", "Net Sales Amount"]]], C.codeByName), []);
 });
+test("the sales import knows its files by their column names, and leaves the labor import's alone", () => {
+  const yes = { hourly: ["Store Number", "Business Date", "Point Of PurchaseName", "QuarterHourID", "Sales", "CustomerCounts"], daily: ["Store #", "Store Description", "Business Date", "Net Sales Amount"], variance: ["StoreNumber", "Business Date", "Ideal Labor Hours", "Actual Labor Hours"],
+    cstore: HEAD, traffic: ["Store", "From", "To", "Hour", "Transactions"], export: ["Store", "Date", "Grocery", "Notes"], lottery: ["Store", "Date", "Online Sales", "Instant Sales"],
+    punches: ["LastName", "FirstName", "Pay Class", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Dist Department Desc", "Dist Store Desc"] };
+  const no = { punches: ["Store Number", " Business Date", " Punch In Date", " Punch In Time", " Hours"], payroll: ["Store", "EmployeeID", "PayRate", "RegularHours"], hr: ["Legal_Lastname", "Legal_Firstname", "Hire_Date", "Seniority_Date", "Store_Desc"], other: ["Store", "Date", "Notes"] };
+  Object.entries(yes).forEach(([k, h]) => assert.equal(S.isSales([[["A title"], [], h]]), true, k));
+  Object.entries(no).forEach(([k, h]) => assert.equal(S.isSales([[h]]), false, k));
+  assert.equal(S.isSales([[["Notes"]], [HEAD]]), true);
+});

@@ -4,15 +4,20 @@
    banner until everything due is in.
 
      Every Monday   TimePunches.csv, Payroll.csv, BK Labor Variance report
-                    (last week, Mon–Sun)
+                    (last week, Mon–Sun), and the C-stores' two:
+                    CStorePro sales and Paycom punches
      First Monday   Hourly sales for last month
      of the month
 
    "Loaded through" comes from what's already saved:
      punches  LM.available.to          (labor.js)
      payroll  last LM.payrollPeriods.to (labor.js)
-     variance / hourly sales  config/sales_index (sales.js; window.LeadMiSalesIndex when sales.js sets it)
+     variance / hourly / C-store files  config/sales_index (sales.js; window.LeadMiSalesIndex when sales.js sets it)
    Shows: a banner under the header, and Settings → Uploads.
+
+   Any import screen takes any file LeadMi loads. Each importer signs up here
+   with importer(); sort() reads the top rows of what was dropped, leaves the
+   screen its own files and hands the rest to the other import.
    ============================================================ */
 (function (root) {
   "use strict";
@@ -29,7 +34,8 @@
     table.upl th { text-align: left; font-size: .64rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
     table.upl td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
     table.upl td .sub { font-size: .7rem; color: var(--muted); }
-    table.upl td:last-child { text-align: right; }`;
+    table.upl td:last-child { text-align: right; }
+    .upl-note { margin-top: 10px; font-size: .78rem; line-height: 1.6; color: var(--ink-2); overflow-wrap: anywhere; }`;
   document.head.appendChild(st);
   let salesIdx = null, salesAsked = false;
   async function salesIndex() {
@@ -72,6 +78,8 @@
           go: "openSalesImport()", btn: "Sales import" });
       list.push({ id: "hourly", label: "Hourly sales", file: "Hourly sales for last month", every: "First Monday of the month", need: P.month, monthly: true,
         loaded: SI && SI.hourly ? SI.hourly.to || "" : "", go: "openSalesImport()", btn: "Sales import" });
+      [["cstore", "C-store sales", "Sales and Services Activity (CStorePro)"], ["cstorePunches", "C-store punches", "Time Detail Report (Paycom)"]].forEach(([id, label, file]) =>
+        list.push({ id, label, file, every: "Every Monday", need: P.week, loaded: ((SI || {})[id] || {}).to || "", go: "openSalesImport()", btn: "Sales import" }));
     }
     list.forEach(x => {
       const n = x.need, through = x.monthly ? n.to : add(n.to, -1);   // a weekly file through Saturday counts
@@ -113,8 +121,56 @@
       </tbody></table></div>`;
   }
 
+  /* ---------- the right import for each file ---------- */
+  const KNOWN = "It loads TimePunches.csv, Payroll.csv, the HR report, hourly or daily sales, the BK Labor Variance report, CStorePro's sales reports and Paycom's Time Detail Report for C-stores.";
+  const IMP = {}; let waiting = null, asking = 0;   // waiting: { to, files } for the other import, once this one is applied. asking goes up when an import is opened afresh
+  // A file's top rows, one list per sheet
+  async function topRows(file) {
+    if (!/\.xlsx?$/i.test(file.name)) return [(await file.slice(0, 65536).text()).split(/\r?\n/).slice(0, 20).map(l => l.split(",").map(x => x.replace(/^(\uFEFF?)"|"$/g, "$1")))];
+    if (!(await lmLib("XLSX"))) throw new Error("the spreadsheet reader didn't load");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", sheetRows: 20 });
+    return wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }));
+  }
+  // Which import reads this file. One nobody knows, or that can't be opened, stays where it was dropped, and that screen says what's wrong.
+  async function whose(file, here) {
+    if (/\.gz$/i.test(file.name)) return "sales";   // only hourly sales come compressed
+    try { const top = await topRows(file), book = /\.xlsx?$/i.test(file.name); return [here].concat(Object.keys(IMP)).find(k => IMP[k].reads(top, book)) || here; }
+    catch (e) { console.warn("upload peek", e); return here; }
+  }
+  function note(html) {
+    document.querySelectorAll(".upl-note").forEach(x => x.remove());
+    if (html) Object.values(IMP).forEach(m => { if ($(m.modal).classList.contains("active")) $(m.list).insertAdjacentHTML("beforebegin", `<div class="upl-note">${html}</div>`); });
+  }
+  const names = L => L.map(f => `<b>${esc(f.name)}</b>`).join(", ");
+  /* Returns the dropped files that belong to the import they were dropped on. The rest open in the other import: right away when there's
+     nothing else here, or after this one is applied. busy: this screen already has a preview, so it stays open. */
+  async function sort(files, here, busy) {
+    const L = [...files], me = asking, open = () => me === asking && $(IMP[here].modal).classList.contains("active");
+    note("Checking what's in " + (L.length === 1 ? names(L) : L.length + " files") + "…"); await new Promise(r => setTimeout(r));
+    const to = []; for (const f of L) to.push(await whose(f, here));
+    if (!open()) return [];   // closed or opened afresh meanwhile
+    note("");
+    const mine = L.filter((f, i) => to[i] === here), other = to.find(k => k !== here); if (!other) { if (waiting) showWaiting(); return mine; }
+    const moved = L.filter((f, i) => to[i] === other);
+    waiting = { to: other, files: (busy && waiting ? waiting.files.filter(f => !moved.some(x => x.name === f.name)) : []).concat(moved) };
+    if (mine.length || busy) showWaiting(); else next();
+    return mine;
+  }
+  function showWaiting() {
+    const W = waiting, one = W.files.length === 1;
+    note(`${names(W.files)} ${one ? "goes" : "go"} in the ${IMP[W.to].name}, which opens with ${one ? "it" : "them"} after you press Apply here. <button type="button" class="btn xs" onclick="LMUploads.next()">Skip this and open ${one ? "it" : "them"} now</button>`);
+  }
+  // Opens the other import with the files waiting for it
+  function next() {
+    const W = waiting; if (!W) return;
+    Object.values(IMP).forEach(m => $(m.modal).classList.remove("active"));
+    IMP[W.to].open(); IMP[W.to].take(W.files);
+    toast(`Opened the ${IMP[W.to].name} for ${W.files.length === 1 ? W.files[0].name : W.files.length + " files"}`);
+  }
+  function clear() { waiting = null; asking++; note(""); }
+
   function refresh() { banner(); if ($("setModal") && $("setModal").classList.contains("active")) pane(); }
-  root.LMUploads = { refresh, items, pane, periods };
+  root.LMUploads = { refresh, items, pane, periods, KNOWN, importer: (k, m) => { IMP[k] = m; }, sort, next, clear };
   root.labWeeklyPrompt = refresh;   // labor.js and sales.js call this after data loads or an import
   root.addEventListener("leadmi-data", () => setTimeout(refresh, 300));
 })(window);
