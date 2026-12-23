@@ -155,3 +155,12 @@ test("a day with a hole in its busy hours is left out, and slow nights and early
   assert.deepEqual(r.left.holes, [{ code: "PQS05", iso: "2026-01-10" }, { code: "PQS05", iso: "2026-01-11" }, { code: "STS", iso: "2026-01-10" }]);
   assert.deepEqual([Object.keys(r.docs.PQS05_2026.days), Object.keys(r.docs.PQS05_2026_hours.hours)], Array(2).fill(["01-05", "01-06", "01-07", "01-08", "01-09", "01-12", "01-13"])); assert.equal(r.docs.STS_2026, undefined);
 });
+test("approvals and a different home store are kept apart from the punches, without approver names or codes", () => {
+  const H = ["Lastname", "Firstname", "Pay Class", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Employee Approved", "Supervisor Approved", "Home Store Desc", "Dist Department Desc", "Dist Store Desc"];
+  const p = (l, d, e, s, home) => [l, "Pat", "Hourly", d + " 9:00 AM", d + " 5:00 PM", "R", 8, e, s, home, "Team Member", "Paradise Quick Stop 05"];
+  const rows = [H, p("Doe", "2026-03-02", "0AB1C2D3E(03/03/2026)", "JaneB(03/16/2026)", "Paradise Quick Stop 05"), p("Roe", "2026-03-02", "No", "No", "Scarborough Travel Stop"), p("Poe", "2026-03-03", "No", "No", "Paradise Quick Stop 05")];
+  const r = S.csPunchDocs(rows, C.codeByName, "2026-03-05", {}), k = Object.fromEntries(Object.entries(r.docs.PQS05_2026_punches.people).map(([a, n]) => [n.slice(0, 3), a]));
+  assert.deepEqual(r.extra, { cs_extra_PQS05_2026: { store: "PQS05", year: "2026", cs: true, rows: { "03-02": [`${k.Doe},540,1,14,`, `${k.Roe},540,,,STS`].sort().join(";"), "03-03": "" } } });
+  assert.doesNotMatch(JSON.stringify([r.docs, r.extra]), /0AB1C2D3E|JaneB/);
+  assert.deepEqual(S.csPunchDocs(rows.map(x => x.filter((_, i) => ![7, 8, 9].includes(i))), C.codeByName, "2026-03-05", {}).extra, {}, "a lighter copy without those columns leaves what was saved alone");
+});

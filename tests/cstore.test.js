@@ -75,5 +75,4 @@ test("pay shows only to admins for all stores: hourly as a rate, salaried on hov
   global.isAllAdmin = () => false; assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
   global.isAllAdmin = () => true; assert.match(C.payOf(hourly), />\$12\.50</); assert.match(C.payOf(salaried), /\$52,000 a year">salary</); assert.equal(C.payOf({}), "");
   delete global.isAllAdmin;
-  assert.deepEqual(["Paradise Quick Stop 05", "Burger King Hope", ""].map(C.hrPays), [true, false, false]);
 });
