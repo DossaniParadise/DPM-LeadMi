@@ -44,16 +44,25 @@
     return t;
   }
 
+  // Traffic totals for a whole period -> what an average day looks like. first: the store's first day in the daily sales, when it opened partway through.
+  // The newest period wins; of periods ending the same day, the longest. They can overlap, so they're never added together.
+  function typical(doc, first) {
+    const p = Object.values((doc && doc.traffic) || {}).sort((a, b) => a.to < b.to ? 1 : a.to > b.to ? -1 : a.from < b.from ? -1 : 1)[0]; if (!p) return null;
+    const from = first && first > p.from && first <= p.to ? first : p.from, days = Math.round((Date.parse(p.to) - Date.parse(from)) / 864e5) + 1, h = p.h.map(v => v / days);
+    return { from, to: p.to, days, h, day: h.reduce((a, b) => a + b, 0) };
+  }
+
   /* ---------- reading it ---------- */
   let idx = null, asked = null, mem = {}, dbp = null;
   const idb = () => dbp || (dbp = new Promise(res => { try { const r = indexedDB.open("leadmi-cs-sales", 1); r.onupgradeneeded = () => r.result.createObjectStore("docs"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }));
   const kept = async id => { const d = await idb(); if (!d) return null; return new Promise(res => { try { const q = d.transaction("docs").objectStore("docs").get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); };
   const keep = async (id, v) => { const d = await idb(); if (d) try { d.transaction("docs", "readwrite").objectStore("docs").put(v, id); } catch (e) {} };
-  function index() {
+  function whole() {
     if (idx) return Promise.resolve(idx);
-    const I = root.LeadMiSalesIndex; if (I) return Promise.resolve(idx = I.cstore || {});
-    return asked || (asked = FS.getDoc(FS.doc(FS.db, "config", "sales_index")).then(s => idx = (s.exists() && s.data().cstore) || {}).finally(() => { asked = null; }));
+    const I = root.LeadMiSalesIndex; if (I) return Promise.resolve(idx = I);
+    return asked || (asked = FS.getDoc(FS.doc(FS.db, "config", "sales_index")).then(s => idx = (s.exists() && s.data()) || {}).finally(() => { asked = null; }));
   }
+  const index = () => whole().then(I => I.cstore || {});
   async function readYear(id, at) {
     const hit = await kept(id); if (hit && hit.at === at) return hit.data;
     const s = await FS.getDoc(FS.doc(FS.db, "sales_daily", id)), data = s.exists() ? s.data() : null; keep(id, { at, data }); return data;
@@ -72,6 +81,22 @@
     return out;
   }
 
+  // { code: typical day } for the C-stores with traffic loaded. D: their daily sales, if loaded, for the day a store opened
+  async function traffic(codes, D) {
+    const W = await whole(), X = W.cstoreTraffic || {}, I = W.cstore || {}, out = {};
+    await Promise.all(codes.filter(c => (X.stores || {})[c]).map(async c => {
+      const id = c + "_traffic", k = id + "|" + X.at, d = await (mem[k] || (mem[k] = readYear(id, X.at).catch(e => { delete mem[k]; throw e; })));
+      const days = Object.keys((D || {})[c] || {}).sort(), has = (I.stores || {})[c], t = typical(d, days.length && has && days[0] > has.from ? days[0] : ""); if (t) out[c] = t;
+    }));
+    return out;
+  }
+  // several stores' typical days added up
+  function addUp(X) {
+    const L = Object.values(X); if (!L.length) return null;
+    const from = L.map(t => t.from).sort()[0], to = L.map(t => t.to).sort().pop();
+    return { n: L.length, from, to, day: L.reduce((a, t) => a + t.day, 0), h: Array.from({ length: 24 }, (_, k) => L.reduce((a, t) => a + t.h[k], 0)) };
+  }
+
   /* ---------- showing it ---------- */
   const pct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v * 100)) + "%";
   const vs = (v, words) => v == null ? "" : `<b class="c-${root.LMTone ? root.LMTone.ly(v) : ""}">${pct(v)}</b>${words}`;
@@ -79,21 +104,37 @@
   const span = mon => `${day(mon)} to ${day(add(mon, 6))}`;
   const yearsFor = mons => mons.flatMap(m => [m, add(m, 6), lastYear(m), add(lastYear(m), 6)]).map(d => d.slice(0, 4));
   const NONE = `<div class="foot"><span>No sales loaded yet</span></div>`;
+  const tile = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  const avgTile = t => tile("Transactions a day", nf.format(t.day), `average, ${day(t.from)} to ${day(t.to)}`);
+  const avgLine = (t, codes) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`An average day, ${day(t.from)} to ${day(t.to)}, not last week's count.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`)}">Transactions a day <b>${nf.format(t.day)}</b></span><span>average</span></div>`;
+  const COVERS = "Counts sales with something other than gas in them. Pay-at-the-pump and gas-only customers aren't counted.";
+  const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
+  // an average day, hour by hour: one bar per hour, the busiest one named above
+  function hours(t) {
+    const top = Math.max(...t.h, 0.1), peak = t.h.indexOf(Math.max(...t.h)), n = v => v < 10 ? String(Math.round(v * 10) / 10) : nf.format(v);
+    return `<div style="margin:0 0 16px"><div class="l" style="font-weight:700;margin-bottom:2px">Average transactions by hour</div>
+      <div class="sub" style="margin-bottom:10px">Busiest at ${hour(peak)}, about ${n(t.h[peak])} an hour. Average day, ${day(t.from)} to ${day(t.to)}. ${COVERS}</div>
+      <div style="display:flex;gap:2px;align-items:flex-end;height:120px;border-bottom:1px solid var(--line)">${t.h.map((v, h) => `<div tabindex="0" role="img" aria-label="${hour(h)}: ${n(v)} transactions" data-tip="${hour(h)} to ${hour((h + 1) % 24)}: about ${n(v)} transactions" style="flex:1;height:100%;display:flex;align-items:flex-end"><div style="width:100%;height:${(v / top * 100).toFixed(1)}%;background:var(--navy);opacity:${h === peak ? 1 : .55};border-radius:4px 4px 0 0"></div></div>`).join("")}</div>
+      <div class="sub" aria-hidden="true" style="display:flex;margin-top:4px">${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<span style="flex:1">${hour(h)}</span>`).join("")}</div></div>`;
+  }
   async function html(kind, codes) {
-    const I = await index(), mine = codes.filter(c => (I.stores || {})[c]); if (!mine.length) return NONE;
+    const I = await index(), mine = codes.filter(c => (I.stores || {})[c]);
+    if (!mine.length) {
+      const t = addUp(await traffic(codes)); if (!t) return NONE;
+      return kind === "card" ? avgLine(t, codes) : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${hours(t)}`;
+    }
     const mon = lastWeek(I.to);
     if (kind === "card") {
-      const t = together(await load(mine, yearsFor([mon])), mine, mon); if (!t.n) return NONE;
+      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
       const line = (label, tip, v, ch, n) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} last week <b>${v}</b></span><span>${ch == null ? "" : `<span class="tmtip" tabindex="0" data-tip="${esc(`${label} vs the same week last year.` + some(n))}">${vs(ch, " vs LY")}</span>`}</span></div>`;
       if (t.t) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>Inside sales <b>${usd(t.i)}</b> · Lottery <b>${usd(t.lo + t.li)}</b> · Money orders <b>${usd(t.ma)}</b></span><span>${missing(t.tgaps)}</span></div>`;
-      return line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + `<div class="foot"><span>Lottery <b>${usd(t.lo + t.li)}</b> · Money orders <b>${usd(t.ma)}</b></span><span>${missing(t.gaps)}</span></div>`;
+      return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + `<div class="foot"><span>Lottery <b>${usd(t.lo + t.li)}</b> · Money orders <b>${usd(t.ma)}</b></span><span>${missing(t.gaps)}</span></div>`;
     }
-    const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0];
-    const tile = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+    const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
     const seen = T.some(t => t.t), change = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
-    return `<div class="strip" style="margin-top:10px">${seen ? tile("Transactions", a.t ? nf.format(a.t) : "–", change(a.tvs, a.tgaps)) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", usd(a.lo + a.li), `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", usd(a.ma), `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
-      <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>
+    return `<div class="strip" style="margin-top:10px">${seen ? tile("Transactions", a.t ? nf.format(a.t) : "–", change(a.tvs, a.tgaps)) : avg ? avgTile(avg) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", usd(a.lo + a.li), `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", usd(a.ma), `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
+      <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>${avg ? hours(avg) : ""}
       <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Inside sales</th><th>vs last year</th><th>Lottery</th><th>Money orders</th><th>Fees</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.t ? nf.format(t.t) : "–"}</td><td>${vs(t.tvs, "") || "–"}</td>` : ""}<td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td><td>${usd(t.lo + t.li)}</td><td>${usd(t.ma)}</td><td>${usd(t.mf)}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store sales
@@ -103,6 +144,6 @@
       .catch(e => { console.warn("C-store sales", e); s.innerHTML = `<div class="foot"><span>Couldn't load sales. Reload to try again.</span></div>`; }));
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
-  root.LMCSales = { load, index, slot, fill, week, together, lastWeek, lastYear };
+  root.LMCSales = { load, index, traffic, typical, slot, fill, week, together, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
