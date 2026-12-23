@@ -77,6 +77,8 @@ Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `Tim
 
 Nothing is written until **Apply to database**. The first import is the baseline roster.
 
+Either import screen takes any file LeadMi loads. A file dropped on the wrong one opens in the right one, right away if it came alone, or after **Apply** if the screen has files of its own.
+
 ## Sales history
 
 Settings → **Sales history** → **Import sales data** loads the sales that LeadMi learns from to suggest labor. Drop either file; it's recognized by its columns:

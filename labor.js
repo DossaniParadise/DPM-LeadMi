@@ -165,6 +165,12 @@
     if (k.includes("PayRate") && k.includes("RegularHours")) return "payroll";
     return null;
   }
+  // Does a file with these sheets (the top rows are enough) belong to the labor import? The HR report comes as a workbook, the RTI files as .csv.
+  function isLabor(sheets, book) {
+    const h = ((sheets[0] || [])[0] || []).map(x => String(x == null ? "" : x).replace(/^\uFEFF/, "").trim());
+    return book ? isHrReport(h) : !!detectKind([Object.fromEntries(h.map(x => [x, ""]))]);
+  }
+  const isHrReport = h => ["Legal_Lastname", "Hire_Date", "Seniority_Date"].every(x => h.includes(x));
   function normPayroll(rows) {
     return rows.filter(r => r.Store).map(r => ({
       store: digits(r.Store), empId: String(r.EmployeeExtRef || r.EmployeeID || "").trim(), timecard: r.TimeCard,
@@ -736,7 +742,7 @@
   let pending = {}, plan = null;
   window.openLaborImport = function () {
     if (typeof isAllAdmin === "function" && !isAllAdmin()) { toast("Only admins for all stores can import labor files"); return; }
-    pending = {}; plan = null; IL.lines = []; logRender(); $("labImpList").innerHTML = ""; hrWide(); $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
+    pending = {}; plan = null; LMUploads.clear(); IL.lines = []; logRender(); $("labImpList").innerHTML = ""; hrWide(); $("labImpErr").textContent = ""; $("labImpApply").disabled = true; $("labImpInput").value = ""; $("labImpModal").classList.add("active");
   };
   const serialDay = v => {   // Excel serial number or M/D/YYYY text -> YYYY-MM-DD ("00/00/0000" -> "")
     if (typeof v === "number" && v > 0) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
@@ -781,7 +787,7 @@
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
     const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
     const head = (grid[0] || []).map(h => String(h).trim()), col = k => head.indexOf(k);
-    if (col("Legal_Lastname") < 0 || col("Seniority_Date") < 0 || col("Hire_Date") < 0) return null;
+    if (!isHrReport(head)) return null;
     const out = [];
     grid.slice(1).forEach(r => {
       const g = k => col(k) < 0 ? "" : r[col(k)];
@@ -795,19 +801,21 @@
     return out;
   }
   async function takeFiles(files) {
+    files = await LMUploads.sort(files, "labor", !!Object.keys(pending).length);
+    if (!files.length) return;   // they belong to the sales import, which opens with them now or after this one
     $("labImpErr").textContent = ""; logReset();
     for (const f of files) {
       try {
         log("info", `Reading ${f.name}`, `${(f.size / 1048576).toFixed(1)} MB`);
         if (/\.xlsx?$/i.test(f.name)) {
           const rows = await readHrReport(f);
-          if (!rows) { $("labImpErr").textContent += `${f.name}: columns don't look like the HR report (Legal_Lastname, Hire_Date, Seniority_Date). `; log("error", `${f.name} isn't the HR report`, "Needs columns Legal_Lastname, Legal_Firstname, Hire_Date, Seniority_Date."); continue; }
+          if (!rows) { $("labImpErr").textContent += `${f.name}: LeadMi doesn't know these columns. ${LMUploads.KNOWN} `; log("error", `${f.name}: couldn't tell what this file is`, "The HR report needs columns Legal_Lastname, Legal_Firstname, Hire_Date, Seniority_Date."); continue; }
           const noDate = rows.filter(r => !r.n).length;
           log("ok", `HR report: ${rows.length} people`, noDate ? `${noDate} rows have no hire or seniority date` : "");
           pending.hr = { name: f.name, rows }; continue;
         }
         const rows = parseCSV(await f.text()); const kind = detectKind(rows);
-        if (!kind) { $("labImpErr").textContent += `${f.name}: columns don't look like Payroll or TimePunches. Paycom's C-store punches go in Settings, Sales history. `; log("error", `${f.name}: couldn't tell what this file is`, "Columns found: " + Object.keys(rows[0] || {}).join(", ") + "\nTimePunches needs: Business Date, Punch In Time. Payroll needs: PayRate, RegularHours."); continue; }
+        if (!kind) { $("labImpErr").textContent += `${f.name}: LeadMi doesn't know these columns. ${LMUploads.KNOWN} `; log("error", `${f.name}: couldn't tell what this file is`, "Columns found: " + Object.keys(rows[0] || {}).join(", ") + "\nTimePunches needs: Business Date, Punch In Time. Payroll needs: PayRate, RegularHours."); continue; }
         const norm = kind === "payroll" ? normPayroll(rows) : normPunches(rows);
         const dropped = rows.length - norm.length, noId = norm.filter(r => !r.empId).length;
         log("ok", `${f.name}: ${kind === "payroll" ? "Payroll" : "Time punches"} · ${norm.length.toLocaleString()} rows`, [dropped ? `${dropped} rows skipped (no store number${kind === "punches" ? " or business date" : ""})` : "", noId ? `${noId} rows have no employee ID` : ""].filter(Boolean).join("\n"));
@@ -1075,6 +1083,7 @@
       log("ok", "Import finished");
       toast(P ? `Imported ${dayLabel(plan.from, true)} – ${dayLabel(plan.to, true)}` : R ? "Payroll imported" : "HR report imported: start dates and salaries");
       $("labImpModal").classList.remove("active");
+      LMUploads.next();   // sales files from the same drop
       loadedMonths = new Set(); dayDocs = {}; if (FSync.refresh) FSync.refresh("labor_days");
       if (P && FSync.markMoved) await FSync.markMoved("labor_people");   // someone may have changed store: GMs' copies reload once
       await loadData();
@@ -1295,6 +1304,7 @@
     dz.addEventListener("dragleave", () => dz.classList.remove("over"));
     dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); takeFiles([...e.dataTransfer.files]); });
     $("labImpApply").addEventListener("click", applyImport);
+    LMUploads.importer("labor", { name: "labor import", modal: "labImpModal", list: "labImpList", open: openLaborImport, take: takeFiles, reads: isLabor });
     const rerange = async () => { await ensureRange(); cache = null; renderLabor(); window.dispatchEvent(new CustomEvent("leadmi-data")); };
     const av = () => LM.available || LM.range || {};
     $("labFrom").addEventListener("change", e => { ui.from = e.target.value || av().from || ""; if (ui.to < ui.from) ui.to = ui.from; rerange(); });

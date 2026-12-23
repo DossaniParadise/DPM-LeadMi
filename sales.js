@@ -108,6 +108,13 @@
   }
   const r2 = v => Math.round(v * 100) / 100;
   const packArr = (a, from, n, dp) => { let s = ""; for (let i = 0; i < n; i++) { const v = a[from + i]; s += (i ? "," : "") + (v ? (dp ? String(r2(v)) : String(Math.round(v))) : ""); } return s; };
+  // Do these sheets (arrays of rows; the top of a file is enough) hold anything this import reads? Only the column names are looked at.
+  const isSales = sheets => sheets.some(rows => rows.some(r => {
+    const h = (r || []).map(norm), has = (...L) => L.every(x => h.includes(x));
+    return !!hourlyColumns(h) || isTraffic(h) || isPunches(h) || has("ideal labor hours", "business date")
+      || (has("business date") && (has("store #") || has("store number")) && (has("net sales amount") || has("true net sales amount")))
+      || (has("store") && (Object.values(EXPORTS).some(x => has(...Object.values(x))) || (has("date") && h.some(x => /^inside sales/.test(x)))));
+  }));
   // Turns aggregated store-days into {docId: {store, month, days:{DD:{...}}}} plus a summary.
   function hourlyDocs(days) {
     const docs = {}, untimed = {}, stores = new Set(); let from = "", to = "";
@@ -345,7 +352,7 @@
     ops.forEach(op => { const sz = JSON.stringify(op[2]).length + 200; if (cur.length && (cur.length >= maxDocs || bytes + sz > maxBytes)) { out.push(cur); cur = []; bytes = 0; } cur.push(op); bytes += sz; });
     if (cur.length) out.push(cur); return out;
   }
-  const core = { csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
@@ -371,7 +378,7 @@
       <div class="mh"><h3>Import sales history</h3><button class="x" onclick="closeModal('salesImpModal')">×</button></div>
       <div class="mb">
         <p style="font-size:.78rem;color:var(--muted);line-height:1.5;margin-bottom:10px;">
-          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store</b> files: CStorePro's Sales and Services Activity report and Paycom's Time Detail Report, both just as they download, or the C-store sales and traffic history file. You can drop several files at once. C-store files are kept apart from Burger King's. Each file is recognized by its columns.
+          Drop <b>hourly sales</b> (Hourlysales.csv, or the same file gzip-compressed as .csv.gz) or <b>daily sales</b> (the RTI cash sheet .xlsx), or <b>C-store</b> files: CStorePro's Sales and Services Activity report and Paycom's Time Detail Report, both just as they download, or the C-store sales and traffic history file. You can drop several files at once. C-store files are kept apart from Burger King's. Each file is recognized by its columns, and a labor file dropped here opens in the labor import.
           Days already saved are <b>replaced, never doubled</b>, so loading the same file twice is safe. Large files are read in pieces. A 2 GB hourly file takes a few minutes and should stay in this tab.
           <b>Nothing is saved until you press Apply.</b>
         </p>
@@ -406,7 +413,7 @@
   function progress(txt, frac) { $("salesImpProg").style.display = ""; $("salesImpProgTxt").textContent = txt; $("salesImpProgBar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
   root.openSalesImport = function () {
     if (typeof isAllAdmin === "function" && !isAllAdmin()) { toast("Only admins for all stores can import sales"); return; }
-    pending = null; written = 0; taking++;
+    pending = null; written = 0; taking++; LMUploads.clear();
     $("salesImpList").innerHTML = ""; $("salesImpErr").textContent = ""; $("salesImpProg").style.display = "none";
     const b = $("salesImpApply"); b.disabled = true; b.textContent = "Apply to database"; $("salesImpInput").value = "";
     $("salesImpModal").classList.add("active");
@@ -496,14 +503,18 @@
   // Everything dropped together is read first. If one file can't go in, none do, so what was saved is never in doubt.
   let taking = 0;
   async function takeFiles(files) {
-    const L = [...files], me = ++taking, plan = [], reports = []; if (!L.length) return;
+    let L = [...files]; const me = ++taking, plan = [], reports = []; if (!L.length) return;
+    const btn = $("salesImpApply"), was = btn.disabled; btn.disabled = true;
+    const mine = await LMUploads.sort(L, "sales", !!pending); if (me !== taking) return;
+    if (!mine.length) { btn.disabled = was; return; }   // they belong to the labor import, which opens with them now or after this one
+    L = mine;
     $("salesImpErr").textContent = ""; $("salesImpList").innerHTML = ""; $("salesImpApply").disabled = true; $("salesImpApply").textContent = "Apply to database"; pending = null; written = 0;
     const fail = (name, why) => { $("salesImpErr").textContent = `${name}: ${why}${L.length > 1 ? " Leave that file out and drop the others again." : ""}`; $("salesImpProg").style.display = "none"; };
     let name = "";
     try {
       for (const file of L) {
         name = file.name; const res = await readFile(file); if (me !== taking) return;
-        if (!res) return fail(name, "the columns don't look like hourly sales, daily sales, the BK Labor Variance report, C-store sales, C-store traffic by hour or Paycom's Time Detail Report for C-stores. Nothing was saved.");
+        if (!res) return fail(name, "LeadMi doesn't know these columns. " + LMUploads.KNOWN + " Nothing was saved.");
         if (res.kind === "cstoreExport") { reports.push(res); continue; }
         for (const P of [].concat(res)) { const stop = wrongBusiness(P); if (stop) return fail(name, stop + " Nothing was saved."); plan.push(P); }
       }
@@ -592,6 +603,7 @@
     progress("Saved", 1);
     toast(done.length > 1 ? `${done.length} files saved` : `${done[0].kind === "variance" ? "Labor variance" : done[0].kind === "cstoreTraffic" ? "C-store traffic" : done[0].kind === "cstorePunches" ? "C-store punches" : "Sales"} saved: ${span(done[0])}`);
     $("salesImpModal").classList.remove("active"); pending = null;
+    LMUploads.next();   // labor files from the same drop
     refreshStatus();
     if (done.some(isCs)) root.dispatchEvent(new CustomEvent("leadmi-cs-sales"));   // C-store sales don't touch BK's forecasts
     if (done.some(P => !isCs(P))) root.dispatchEvent(new CustomEvent("leadmi-sales"));
@@ -653,6 +665,7 @@
     dz.addEventListener("dragleave", () => { dz.style.borderColor = ""; });
     dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = ""; takeFiles(e.dataTransfer.files); });
     $("salesImpApply").addEventListener("click", apply);
+    root.LMUploads.importer("sales", { name: "sales import", modal: "salesImpModal", list: "salesImpList", open: root.openSalesImport, take: takeFiles, reads: isSales });
     const orig = root.openSettings;
     if (typeof orig === "function") root.openSettings = function () { const r = orig.apply(this, arguments); refreshStatus(); return r; };
   }
