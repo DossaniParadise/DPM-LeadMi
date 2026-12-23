@@ -1896,7 +1896,7 @@
   global.addEventListener("leadmi-home", () => rerenderLast());   // closer-store suggestions arrived (closer.js)
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
-  global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) LMOrg.go({}); rerenderLast(); window.scrollTo({ top: 0 }); };
+  global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
   global.LeadMiStaffing = { history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);

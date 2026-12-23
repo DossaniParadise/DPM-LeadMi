@@ -92,10 +92,10 @@ test("each admin gets the stores set for them", async () => {
   const it = await signIn("itsupport@dossaniparadise.com"), cl = await signIn("claudia@dossaniparadise.com"), ra = await signIn("rahim@dossaniparadise.com");
   assert.deepEqual([it.lmScope, it.lmStores], ["all", undefined]);
   assert.deepEqual([cl.lmRole, cl.lmScope, cl.lmStores], ["admin", "bk", ["101", "102", "103", "104", "900", ""]]);
-  assert.deepEqual([ra.lmRole, ra.lmScope, ra.lmStores], ["admin", "cstore", ["PQS01", "PQS02", "STS"]], "codes, so C-store #01 is never car wash #01");
+  assert.deepEqual([ra.lmRole, ra.lmScope, ra.lmStores], ["admin", "cstore", ["PCW01", "PQS01", "PQS02", "STS"]], "codes, so C-store #01 is never car wash #01");
   assert.equal((await signIn("cee@dossaniparadise.com")).lmScope, undefined);
   db["config/admins"] = { fields: { scope: { mapValue: { fields: { "claudia@dossaniparadise.com": { stringValue: "cstore" } } } } } };
-  assert.deepEqual((await signIn("claudia@dossaniparadise.com")).lmStores, ["PQS01", "PQS02", "STS"]);
+  assert.deepEqual((await signIn("claudia@dossaniparadise.com")).lmStores, ["PCW01", "PQS01", "PQS02", "STS"]);
   // a District Manager's C-stores come along by code; nobody else's do
   MASTER.restaurants.c1.assignedAreaCoachIds = ["c1"];
   const dm = t.storesFor(MASTER, MASTER.areaCoaches.c1.email, "coach");

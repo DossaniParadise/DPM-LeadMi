@@ -120,11 +120,12 @@ function coachIds(r) {
   return ids.filter(Boolean);
 }
 const divisionOf = r => String(r.division || "").trim() || (/burger\s*king|\bbk\b/i.test(r.storeName || "") ? "bk" : "");
-/** C-stores go by a code (PQS05, STS), the same one cstore.js makes, because car washes are numbered from 1 too. */
-const isCStore = r => String(r.division || "").trim() === "cstore";
+/** C-stores, car washes included, go by a code (PQS05, STS, PCW01), the same one cstore.js makes, because both are numbered from 1. */
+const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim());
 function cstoreCode(r) {
   const raw = String(r.storeNumber || "").replace(/[^a-z0-9]/gi, "").toUpperCase(), d = digits(raw);
   if (/quick\s*stop/i.test(r.storeName || "") && d) return "PQS" + d.padStart(2, "0");
+  if (/paradise\s*car\s*wash/i.test(r.storeName || "") && d) return "PCW" + d.padStart(2, "0");
   return /^[A-Z]{3}\d*$/.test(raw) ? raw : "";
 }
 /** Store numbers an admin limited to one kind of store may read, or null for every store: C-store codes, or

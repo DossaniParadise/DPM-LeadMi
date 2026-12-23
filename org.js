@@ -31,7 +31,7 @@
   /* ---------- the stores and the tree ---------- */
   let memo = { key: null, list: [] };
   // Every store this person can see: FindMi's (through LM.stores) plus any store that only shows up in the punches.
-  function stores() {
+  function every() {
     const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session(), C = root.LMCStore;
     const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll(), C ? C.key() : ""].join("|");
     if (memo.key === key && memo.list.length) return memo.list;
@@ -54,7 +54,28 @@
     memo = { key, list };
     return list;
   }
-  function storeByNum(num) { num = strip(num); return stores().find(s => s.num === num) || null; }
+  /* The All / Fast food / C-store toggle. Fast food is Burger King and Subway; C-store is C-stores and car washes.
+     It narrows every tab's tree at once, and with it what the cards add up. It never changes how a store is worked out.
+     Only someone with both kinds of stores gets it; a browser tab starts on All and keeps its pick until it's closed. */
+  const SHOW_KEY = "leadmi-show", KINDS = [["all", "All"], ["ff", "Fast food"], ["cs", "C-store"]];
+  let show = "all", shown = { from: null, show: "", list: [] };
+  try { const v = sessionStorage.getItem(SHOW_KEY); if (KINDS.some(k => k[0] === v)) show = v; } catch (e) {}
+  const mixed = () => { const L = every(); return L.some(s => s.cs) && L.some(s => !s.cs); };
+  const showing = () => show !== "all" && mixed() ? show : "all";
+  function setShow(v) { show = v; try { sessionStorage.setItem(SHOW_KEY, v); } catch (e) {} }
+  // the stores on screen: every one this person can see, narrowed by the toggle
+  function stores() {
+    const L = every(), k = showing(); if (k === "all") return L;
+    if (shown.from !== L || shown.show !== k) shown = { from: L, show: k, list: L.filter(s => !!s.cs === (k === "cs")) };
+    return shown.list;
+  }
+  // a link or search to a store the toggle is hiding turns the toggle back to All
+  function reach(p) {
+    const hit = s => p.store ? s.num === strip(p.store) : p.dm ? s.dm === p.dm : !p.do || s.do === p.do;
+    if (!stores().some(hit) && every().some(hit)) setShow("all");
+  }
+  const toggle = () => mixed() ? `<div class="org-show"><div class="seg" role="group" aria-label="Which stores to show">${KINDS.map(([k, t]) => `<button type="button" data-orgshow="${k}" class="${k === showing() ? "on" : ""}" aria-pressed="${k === showing()}">${t}</button>`).join("")}</div></div>` : "";
+  function storeByNum(num) { num = strip(num); return every().find(s => s.num === num) || null; }
   const node = (kind, name, list, extra) => Object.assign({ kind, name, stores: list, nums: new Set(list.map(s => s.num)) }, extra || {});
   function dosOf(list) { return [...new Set(list.map(s => s.do))]; }
   function dmsOf(list) { return [...new Set(list.map(s => s.dm))]; }
@@ -123,6 +144,7 @@
   }
   function go(p) {
     p = Object.assign({ do: "", dm: "", store: "" }, p || {});
+    reach(p);
     try { if (typeof savePlace === "function") savePlace(p); } catch (e) { console.warn("place", e); }
     const t = G.tab(), fn = listeners[t];
     if (fn) fn(p);
@@ -171,13 +193,13 @@
     if (!stores().length) return `<div class="empty">${esc(o.empty || "No stores yet.")}</div>`;
     if (p.level === "store") {
       const sibs = p.floor === "store" ? [] : A.kids;
-      return `${upBtn(A)}<div class="org org-at-store">
+      return `${toggle()}${upBtn(A)}<div class="org org-at-store">
         ${A.above.length ? `<nav class="org-crumbs" aria-label="Where you are">${A.above.map(pill).join('<span class="org-sep">›</span>')}</nav>` : ""}
         ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b>${csOnly(n) ? "" : ` <span class="org-num">#${esc(n.num)}</span>`}${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
     const f = A.focus;
-    return `${upBtn(A)}<div class="chart org">
+    return `${toggle()}${upBtn(A)}<div class="chart org">
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
         ${o.focus ? o.focus(f) : ""}</div>
@@ -189,6 +211,8 @@
     if (!el) return;
     const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
     if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
+    el.querySelectorAll("[data-orgshow]").forEach(b => b.addEventListener("click", () => { setShow(b.dataset.orgshow); const t = G.tab(), fn = listeners[t]; if (fn) fn(place());
+      const again = [...document.querySelectorAll(`[data-orgshow="${show}"]`)].find(x => x.offsetParent); if (again) again.focus({ preventScroll: true }); }));
     el.querySelectorAll("[data-orgp]").forEach(t => {
       const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
         if (e && e.type === "click" && e.target.closest("[data-tip]") && e.target.closest("[data-tip]") !== t && matchMedia("(hover: none)").matches) return;   /* phones: a tap on a number shows its tip; tap the card's name to open it */
@@ -248,5 +272,5 @@
     idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
   };
 
-  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
+  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);

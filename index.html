@@ -275,6 +275,7 @@ window.lmWait = (() => {
   .org-ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .org-ph .ttl { font-size: 1.1rem; font-weight: 800; }
   .org-ph .grow { flex: 1; }
+  .org-show { display: flex; justify-content: center; margin: 0 0 10px; }
   .org-upbar { position: sticky; top: calc(var(--lm-hdr, 60px) + 8px); z-index: 30; width: fit-content; margin: 0 0 10px; }
   .org-up { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 12px; border: 0; border-radius: 12px; background: var(--navy); color: #fff; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 6px 18px rgba(20,16,74,.28); }
   .org-up:hover, .org-up:focus-visible { background: var(--navy-900, #14104a); outline: 3px solid rgba(37,29,127,.3); outline-offset: 2px; }
@@ -1303,7 +1304,7 @@ function render() {
   if (currentTab !== "people") return;   // not on screen: setTab draws it when someone opens Certifications
   turnMemo = null;
   const cs = orgOn() && LMOrg.atCs();
-  $("strip").style.display = $("viewSeg").style.display = cs ? "none" : "";
+  ["strip", "viewSeg"].forEach(id => cs ? $(id).style.setProperty("display", "none", "important") : $(id).style.removeProperty("display"));
   if (cs) { $("crumbs").innerHTML = ""; selectedId = null; renderDetail(); $("layout").classList.remove("has-detail"); LMOrg.csView($("tree")); return; }
   renderStrip();
   renderCrumbs();
@@ -2545,7 +2546,7 @@ function readPlace(tab) {
 // only the parts of a place this person can see (after "View as", or someone else signing in on this browser tab)
 function placeInScope(p) {
   if (!SESSION || seesAll() || !SESSION.stores) return p;
-  if (window.LMOrg && LMOrg.stores().some(s => s.cs && (p.store ? s.num === p.store : p.dm ? s.dm === p.dm : p.do && s.do === p.do))) return p;   // a C-store place (stores() holds only their own)
+  if (window.LMOrg && LMOrg.every().some(s => s.cs && (p.store ? s.num === p.store : p.dm ? s.dm === p.dm : p.do && s.do === p.do))) return p;   // a C-store place (every() holds only their own)
   const mine = new Set([...SESSION.stores].map(String)), stores = (window.LM && LM.stores) || {};
   const has = (kind, name) => { if (!name) return false;
     if (Object.entries(stores).some(([n, x]) => mine.has(n) && (kind === "dm" ? x.dmName : x.doName) === name)) return true;
@@ -2635,7 +2636,7 @@ window.jumpToEmp = function (id) {
   const e = employees[id] || Object.values(storeIndex).map(n => storeEmployees(n).find(x => x.id === id)).find(Boolean); clearSearch();
   const st = e && resolveStore(e);
   focusId = st ? st.id : "orphans";
-  if (st && orgOn()) savePlace({ store: digits(st.num) });   // the shared place follows, so the other tabs open at this store too
+  if (st && orgOn()) { savePlace({ store: digits(st.num) }); LMOrg.reach({ store: digits(st.num) }); }   // the shared place follows, so the other tabs open at this store too
   selectedId = id; selectedVirtualNode = null; render();
   setTimeout(() => { const el = document.querySelector(".leaf.sel"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60);
 };

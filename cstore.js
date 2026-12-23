@@ -1,18 +1,19 @@
-/* LeadMi: C-stores in the same tree as the Burger Kings.
+/* LeadMi: C-stores in the same tree as the Burger Kings. Car washes count as C-stores.
    Which stores are C-stores, and who their Director and District Manager are, comes from FindMi, like every other store.
    Their people and jobs come from the HR report (Settings → Uploads), because they have no RTI punches.
    C-stores stay out of storeIndex and LM.stores, so none of BK's goals, averages, forecasts or totals count them.
    Until C-store formulas are set, their cards show who works there and say "No data yet" for everything else.
-   A C-store goes by a code (PQS05, STS): C-stores and car washes are both numbered from 1. api/leadmi-login.js makes the same codes. */
+   A C-store goes by a code (PQS05, STS, PCW01): C-stores and car washes are both numbered from 1. api/leadmi-login.js makes the same codes. */
 (function (root) {
   "use strict";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const vals = o => Object.values(o || {}).filter(Boolean);
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const isCStore = r => String(r.division || "").trim() === "cstore";
+  const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim());
   function codeOf(r) {
     const name = String(r.storeName || ""), raw = String(r.storeNumber || "").replace(/[^a-z0-9]/gi, "").toUpperCase(), d = raw.replace(/\D/g, "").replace(/^0+/, "");
     if (/quick\s*stop/i.test(name) && d) return "PQS" + d.padStart(2, "0");
+    if (/paradise\s*car\s*wash/i.test(name) && d) return "PCW" + d.padStart(2, "0");
     return /^[A-Z]{3}\d*$/.test(raw) ? raw : "";
   }
   function coachIds(r) {
