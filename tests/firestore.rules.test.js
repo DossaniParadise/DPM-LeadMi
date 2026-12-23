@@ -433,6 +433,10 @@ test("a Director or District Manager reads the people of their own C-stores, by 
   await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_2026_punches"), { store: s, cs: true, punches: {} }); });
   await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_2026_punches")));
   for (const db of [as("coach", ["PQS05", ""]), gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "STS_2026_punches")));
+  // time off by its Paycom code: only people who see every store
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), "sales_daily", "timeoff_PQS05_2026"), { store: "PQS05", cs: true, off: {} }); });
+  for (const db of [as("coach", ["PQS05", ""]), as("admin", ["PQS05"], { lmScope: "cstore" }), gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "timeoff_PQS05_2026")));
+  await assertSucceeds(getDoc(doc(admin(), "sales_daily", "timeoff_PQS05_2026")));
   await assertFails(setDoc(doc(as("admin", ["PQS05"], { lmScope: "cstore" }), "sales_daily", "PQS05_2026_punches"), { punches: {} }, { merge: true }));
   await assertSucceeds(setDoc(doc(admin(), "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
 });

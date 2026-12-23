@@ -305,8 +305,12 @@
      Hours belong to the store where they were worked (Dist Store), on the day the punch started. in and out are minutes after that day's midnight, so
      a shift that runs past midnight ends above 1440; both are blank for regular hours typed in without clock times. role: G general manager, A assistant,
      S shift manager, T team member, M above the store, U unknown. pay: s salaried, h hourly. A day that's "" was loaded and nobody worked.
-     Paycom codes, badge numbers, approvals and tax profiles are never kept; key comes from the name. Time off (any code but regular and overtime), punches with a
-     missing clock time and future dates are left out and counted. savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
+     Paycom codes, badge numbers, approvals and tax profiles are never kept; key comes from the name. Rows with no hours and future dates are left out and counted.
+     Two kinds of row aren't hours worked and are kept apart:
+       open: {"MM-DD": "key,in,out,role;..."} in the same record: punches with no clock-in or no clock-out (that one is blank).
+       timeoff_{code}_{year}: {off: {"MM-DD": "key,hours,earn code,role,pay;..."}}: any earn code but regular (R or blank) and overtime (O). HR hasn't said what each
+       code means, and some may be sick leave, so these have records of their own, which the rules only let people who see every store read.
+     savedFrom: { code: first day already saved }, so a day someone cleared in Paycom is cleared here too. */
   const PUNCH_COLS = { last: "lastname", first: "firstname", pay: "pay class", a: "inpunchtime", b: "outpunchtime", code: "earncode", hrs: "earnhours", role: "dist department desc", store: "dist store desc" };
   const isPunches = h => Object.values(PUNCH_COLS).every(x => h.includes(x));
   function csPunchDocs(rows, codeOf, today, savedFrom) {
@@ -316,28 +320,33 @@
     const T = iso => Date.parse(iso + "T12:00:00Z") / 864e5, next = iso => new Date((T(iso) + 1) * 864e5).toISOString().slice(0, 10);
     const keyOf = n => { let x = 5381, y = 52711; for (const ch of n.toLowerCase()) { x = (x * 33 ^ ch.charCodeAt(0)) >>> 0; y = (y * 31 + ch.charCodeAt(0)) >>> 0; } return (x.toString(36) + y.toString(36)).slice(-8); };
     const roleOf = v => ({ "general manager": "G", "assistant general manager": "A", "shift manager": "S", "team member": "T" })[norm(v)] || (/area coach|leader|operations/.test(norm(v)) ? "M" : "U");
-    const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
+    const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, today: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
     for (let k = hi + 1; k < rows.length; k++) {
       const R = rows[k] || [], cell = j => String(R[c[j]] == null ? "" : R[c[j]]).trim(), place = cell("store"); if (!place && !cell("last")) continue;
       const code = codeOf(place); if (!code) { strangers[place || "no store"] = (strangers[place || "no store"] || 0) + 1; continue; }
       const a = clock(cell("a")), b = clock(cell("b")), kind = cell("code").toUpperCase(), hrs = Math.round((parseFloat(cell("hrs")) || 0) * 100) / 100;
       if (a && a.d > today) { left.future++; continue; }
       if (a) { if (!from || a.d < from) from = a.d; if (!to || a.d > to) to = a.d; }
-      if (kind && kind !== "R" && kind !== "O") { left.off++; continue; }
-      if (!a || !b) { left.open++; continue; }
+      const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), role = roleOf(cell("role")), pay = /^sal/i.test(cell("pay")) ? "s" : "h";
+      const put = (map, d, item) => {   // false: the same row is already in the file
+        const once = code + map + d + item; if (seen.has(once)) { left.dupes++; return false; } seen.add(once);
+        const S = by[code] || (by[code] = { days: {}, open: {}, off: {}, names: {}, offNames: {} }), N = map === "off" ? S.offNames : S.names, y = d.slice(0, 4);
+        (S[map][d] || (S[map][d] = [])).push(item); (N[y] || (N[y] = {}))[key] = name; return true;
+      };
+      if (kind && kind !== "R" && kind !== "O") { const d = (a || b || {}).d; if (d && hrs > 0) { if (put("off", d, [key, hrs, kind.replace(/[^A-Z0-9]/g, ""), role, pay].join(","))) left.off++; } else left.bad++; continue; }
+      if (!a || !b) { const d = (a || b || {}).d; if (!d || d > today) left.bad++; else if (put("open", d, [key, a ? a.m : "", b ? b.m : "", role].join(","))) { left.open++; if (d === today) left.today++; } continue; }
       const len = (T(b.d) - T(a.d)) * 1440 + b.m - a.m;
       if (!(hrs > 0) || len < 0 || hrs > 24) { left.bad++; continue; }
-      const name = (cell("last") + ", " + cell("first")).replace(/\s+/g, " "), key = keyOf(name), item = [key, len ? a.m : "", len ? a.m + len : "", hrs, roleOf(cell("role")), /^sal/i.test(cell("pay")) ? "s" : "h"].join(",");
-      const once = code + a.d + item; if (seen.has(once)) { left.dupes++; continue; } seen.add(once);
-      const S = by[code] || (by[code] = { days: {}, names: {} }); (S.days[a.d] || (S.days[a.d] = [])).push(item); (S.names[a.d.slice(0, 4)] || (S.names[a.d.slice(0, 4)] = {}))[key] = name;
+      if (!put("days", a.d, [key, len ? a.m : "", len ? a.m + len : "", hrs, role, pay].join(","))) continue;
       people.add(key); n++; hours += hrs; if (!len) typed++;
     }
     const docs = {}, spans = {};
     Object.entries(by).forEach(([code, S]) => {
-      const D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0], to };
-      for (let d = was && was <= from ? from : D[0]; d <= to; d = next(d)) {
-        const y = d.slice(0, 4), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {} });
-        doc.punches[d.slice(5)] = (S.days[d] || []).sort().join(";");
+      const all = Object.keys(Object.assign({}, S.days, S.open, S.off)).sort(), D = Object.keys(S.days).sort(), was = (savedFrom || {})[code]; spans[code] = { from: D[0] || all[0], to };
+      for (let d = was && was <= from ? from : all[0]; d <= to; d = next(d)) {
+        const y = d.slice(0, 4), md = d.slice(5), id = code + "_" + y + "_punches", doc = docs[id] || (docs[id] = { store: code, year: y, cs: true, people: S.names[y] || {}, punches: {}, open: {} });
+        const oid = "timeoff_" + code + "_" + y, away = docs[oid] || (docs[oid] = { store: code, year: y, cs: true, people: S.offNames[y] || {}, off: {} }), day = m => (m[d] || []).sort().join(";");
+        doc.punches[md] = day(S.days); doc.open[md] = day(S.open); away.off[md] = day(S.off);
       }
     });
     return { docs, stores: Object.keys(by), strangers: Object.keys(strangers), strange: strangers, spans, left, people: people.size, n, hours, typed, from, to };
@@ -589,14 +598,14 @@
   }
   function punchHTML(P) {
     const L = P.left, warn = [], n = v => nf0.format(v), odd = Object.entries(P.strange);
-    if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}.`);
-    if (L.open) warn.push(`${n(L.open)} punches have no clock-in or clock-out and were left out. If any are recent, fix them in Paycom and load the report again.`);
-    if (L.off) warn.push(`${n(L.off)} rows are time off or unpaid time, not hours worked, and were left out.`);
+    if (odd.length) warn.push(`Left out, because they weren't worked at a C-store in FindMi: ${esc(odd.map(([s, k]) => `${s} (${n(k)})`).join(", "))}. If one is a store's old name, pick today's store for it in Settings → Stores, then drop the file again.`);
+    if (L.open) warn.push(`${n(L.open)} punches have no clock-in or no clock-out. They're saved as missing, not as hours${L.today ? `. ${n(L.today)} are from today, so those people may still be on shift` : ""}. Once they're fixed in Paycom, the next report replaces them.`);
+    if (L.off) warn.push(`${n(L.off)} rows are time off or unpaid time. They're saved apart from hours worked, and only people who see every store can read them.`);
     if (P.typed) warn.push(`${n(P.typed)} rows are regular hours typed in without clock times. They're saved, but can't show which hours of the day were worked.`);
     if (L.bad || L.dupes || L.future) warn.push([L.bad && `${n(L.bad)} rows with no hours`, L.dupes && `${n(L.dupes)} repeated rows`, L.future && `${n(L.future)} rows dated in the future`].filter(Boolean).join(", ") + " were left out.");
     return `<div class="simp-file"><span class="k">C-store punches</span><span>${esc(P.file)}<br>
       <b>${n(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${n(P.n)} punches by ${n(P.people)} people · ${n(P.hours)} hours<br>
-      Saves as ${n(Object.keys(P.docs).length)} records (one per store per year), at the store where each shift was worked. Days in this file replace the same days already saved. Paycom codes and badge numbers aren't saved.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
+      Saves as ${n(Object.keys(P.docs).length)} records (hours and time off, one of each per store per year), at the store where each shift was worked. Days in this file replace the same days already saved. Paycom codes and badge numbers aren't saved.</span></div>` + warn.map(w => `<div class="simp-warn">⚠ ${w}</div>`).join("");
   }
   function planHTML(P) {
     if (P.kind === "cstorePunches") return punchHTML(P);
@@ -678,6 +687,7 @@
       R.stores = R.stores || {};
       P.stores.forEach(s => { const o = R.stores[s] || {}, p = (P.spans || {})[s] || P; R.stores[s] = { from: !o.from || p.from < o.from ? p.from : o.from, to: !o.to || p.to > o.to ? p.to : o.to }; });
       R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
+      if (P.kind === "cstore" || P.kind === "cstorePunches") R.unknown = P.strangers.filter(x => !/^(default|no store)$/i.test(x)).slice(0, 20);   // Settings → Stores asks which store they are now
       I[P.kind] = R; I.kind = "sales_index";
       // the Today tab re-reads cached sales only when lastImport changes, so the variance report and C-stores keep their own stamps
       if (P.kind === "cstore") { R.yearAt = Object.assign({}, R.yearAt); Object.values(P.docs).forEach(d => R.yearAt[d.year] = now); I.cstoreImport = { at: now, by: who, file: P.file }; }

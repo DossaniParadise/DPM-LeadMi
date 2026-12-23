@@ -100,7 +100,11 @@ test("Paycom's Time Detail Report becomes punches by store and day, without code
     p("Doe", "2026-03-04 12:00 AM", "2026-03-04 12:00 AM", 8, { code: "PCM" }), p("Doe", "2026-03-04 9:00 AM", "0000-00-00 00:00:00", 0), p("Doe", "0000-00-00 00:00:00", "2026-03-04 9:00 AM", 0), p("Doe", "2026-03-20 9:00 AM", "2026-03-20 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5), p("Doe", "2026-03-04 9:00 AM", "2026-03-04 5:00 PM", 8, { store: "Burger King Hope" })];
   const r = S.csPunchDocs(rows, C.codeByName, "2026-03-05", {}), d = r.docs.PQS05_2026_punches, doe = Object.keys(d.people).find(k => d.people[k] === "Doe, Pat"), roe = Object.keys(d.people).find(k => d.people[k] === "Roe, Pat");
   assert.deepEqual(d.punches, { "03-02": [`${doe},540,1050,8.5,T,h`, `${roe},1320,1800,8,G,s`].sort().join(";"), "03-03": "", "03-04": `${doe},,,8,T,h` });
-  assert.deepEqual([r.left, r.strangers, r.n, r.hours, r.typed], [{ off: 1, open: 2, future: 1, bad: 0, dupes: 1 }, ["Burger King Hope"], 3, 24.5, 1]);
+  assert.deepEqual([r.left, r.strangers, r.n, r.hours, r.typed], [{ off: 1, open: 2, today: 0, future: 1, bad: 0, dupes: 1 }, ["Burger King Hope"], 3, 24.5, 1]);
+  assert.deepEqual(d.open, { "03-02": "", "03-03": "", "03-04": [`${doe},540,,T`, `${doe},,540,T`].sort().join(";") }, "a missing clock-in or clock-out is kept apart");
+  assert.deepEqual([r.docs.timeoff_PQS05_2026.off, r.docs.timeoff_PQS05_2026.people], [{ "03-02": "", "03-03": "", "03-04": `${doe},8,PCM,T,h` }, { [doe]: "Doe, Pat" }]);
+  assert.ok(!/PCM/.test(JSON.stringify(d)), "time off codes never reach the record stores can read");
+  const ot = S.csPunchDocs([H, p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:30 PM", 8.5, { code: "O" })], C.codeByName, "2026-03-05", {}); assert.deepEqual([ot.n, ot.hours, ot.left.off], [1, 8.5, 0], "overtime is worked time");
   assert.ok(!/ZZ99|77777/.test(JSON.stringify(r)));
   const week = [H, p("Doe", "2026-03-03 9:00 AM", "2026-03-03 5:00 PM", 8), p("Doe", "2026-03-02 9:00 AM", "2026-03-02 5:00 PM", 8, { store: "Scarborough Travel Stop" })];
   assert.equal(S.csPunchDocs(week, C.codeByName, "2026-03-05", { PQS05: "2026-01-01" }).docs.PQS05_2026_punches.punches["03-02"], "", "a punch removed in Paycom is removed here");
@@ -121,4 +125,11 @@ test("the sales import knows its files by their column names, and leaves the lab
   Object.entries(yes).forEach(([k, h]) => assert.equal(S.isSales([[["A title"], [], h]]), true, k));
   Object.entries(no).forEach(([k, h]) => assert.equal(S.isSales([[h]]), false, k));
   assert.equal(S.isSales([[["Notes"]], [HEAD]]), true);
+});
+test("a store's old name counts as today's store once it's set in Settings", () => {
+  assert.equal(C.codeByName("Corner Mart 1234 Main St"), "");
+  global.config = { cstoreNames: { "Corner Mart 1234 Main St": "PQS05", "Gone Mart": "PQS77", "Scarborough Travel Stop": "PQS05" } };
+  assert.deepEqual(["Corner Mart 1234 Main St", "corner mart 1234 main st.", "Gone Mart", "Scarborough Travel Stop"].map(C.codeByName), ["PQS05", "PQS05", "", "STS"]);
+  assert.equal(C.finder(C.book())("Corner Mart 1234 Main St"), "PQS05");
+  delete global.config;
 });

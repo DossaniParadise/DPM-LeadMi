@@ -44,7 +44,10 @@
     const m = String(name || "").match(/^\s*PQS\s*#?\s*0*(\d+)\b/i), code = m ? "PQS" + m[1].padStart(2, "0") : B.byName[nameKey(name)] || "";
     return B.codes.includes(code) ? code : "";
   };
-  const book = () => ({ codes: known, byName }), codeByName = name => finder(book())(name);
+  // Names a store had before, from Settings → Stores. OLD is what's there until someone saves that list.
+  const OLD = { "7-Eleven 39309 White Settlement": "PQS14" };
+  const olds = () => { try { return (typeof config !== "undefined" && config && config.cstoreNames) || OLD; } catch (e) { return OLD; } };
+  const book = () => ({ codes: known, byName: Object.assign(Object.fromEntries(Object.entries(olds()).map(([n, c]) => [nameKey(n), c])), byName) }), codeByName = name => finder(book())(name);
   // Who may see a C-store: the office and all-stores admins, C-store admins, and its own Director and District Manager
   function canSee(r, S) {
     if (!S) return false;
@@ -93,11 +96,12 @@
   function card(n) {
     if (sales()) return sales().slot("card", codes(n));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
-    const auto = n.kind === "store" ? autoStore(n.stores[0].num) : "";
-    return `${who ? `<div class="sub">${who}</div>` : ""}${auto ? `<div class="sub">${auto}</div>` : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${(n.kind === "store" && turn(n.stores[0].num)) || none}</span></div>`;
+    const auto = n.kind === "store" ? autoStore(n.stores[0].num) : "", open = n.kind === "store" ? openStore(n.stores[0].num) : "";
+    return `${who ? `<div class="sub">${who}</div>` : ""}${auto || open ? `<div class="sub">${auto} ${open}</div>` : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${(n.kind === "store" && turn(n.stores[0].num)) || none}</span></div>`;
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
+  const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
   // the line under BK's numbers on a card that has both
   function note(n) {
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
@@ -122,10 +126,10 @@
       return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${autoStore(n.num)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${autoStore(n.num)} ${openStore(n.num)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }
-  root.LMCStore = { book, finder, build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
+  root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);
