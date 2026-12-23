@@ -74,7 +74,7 @@
      Never when moving would leave their own store short (the owner's rule): only stores over their goal in that box,
      so a GM or AGM never shows. The nearest store that fits wins. Someone with both kinds gets the growth one. */
   const BOX = ["gm", "agm", "shift", "tm"];
-  const OPEN = { gm: s => s.gm.length ? 0 : 1, agm: s => s.agm.length ? 0 : 1, shift: s => Math.max(0, -s.varShift), tm: s => Math.max(0, -s.varTeam) };
+  const OPEN = { gm: s => s.gm.length ? 0 : 1, agm: s => s.agm.length || s.gm.length >= 2 ? 0 : 1, shift: s => Math.max(0, -s.varShift), tm: s => Math.max(0, -s.varTeam) };
   const SPARE = { gm: () => 0, agm: () => 0, shift: s => Math.max(0, s.varShift), tm: s => Math.max(0, s.varTeam) };
   const ABOVE = { tm: { seat: "shift", one: "shift manager" }, shift: { seat: "agm", one: "AGM" } };
   // A goal nobody typed is LeadMi's count from sales, which loads store by store. Until every store's has loaded, a store can
