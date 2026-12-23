@@ -2,7 +2,7 @@
 const test = require("node:test"), assert = require("node:assert");
 const L = require("../leaders.js");
 const st = (dm, n, o) => Array.from({ length: n }, (_, i) => Object.assign({ num: dm + i, dm, do: "D" }, o));
-const none = { grade: () => "good", turnover: () => null, uneven: () => false, seat: () => null };
+const none = { grade: () => "good", turnover: () => null, uneven: () => false, lead: () => false, seat: () => null };
 const find = (stores, read) => L.find(stores, Object.assign({}, none, read), "None");
 
 test("a pattern counts, one store doesn't", () => {
