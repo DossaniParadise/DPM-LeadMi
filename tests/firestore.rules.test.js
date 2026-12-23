@@ -419,4 +419,13 @@ test("a Director or District Manager reads the people of their own C-stores, by 
     await assertFails(getDoc(doc(db, "labor_hr_store", "STS"))); await assertFails(getDoc(doc(db, "labor_hr", "roster")));
   }
   await assertFails(getDoc(doc(gm(), "labor_hr_store", "PQS05")));
+  // C-store sales: the same people, by the code the record's name starts with; only an all-stores admin uploads
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_2026"), { store: s, year: "2026", cs: true, days: {} }); });
+  for (const db of [as("director", ["PQS05", ""]), as("coach", ["PQS05", ""]), as("admin", ["PQS05"], { lmScope: "cstore" })]) {
+    await assertSucceeds(getDoc(doc(db, "sales_daily", "PQS05_2026")));
+    await assertFails(getDoc(doc(db, "sales_daily", "STS_2026")));
+    await assertFails(setDoc(doc(db, "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
+  }
+  for (const db of [gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "PQS05_2026")));
+  await assertSucceeds(setDoc(doc(admin(), "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
 });
