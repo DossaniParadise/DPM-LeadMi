@@ -289,7 +289,7 @@
       const targets = storeTargets(fnum, LM);
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || (bp && bp.dm ? bp.dm + " (bench plan)" : "") || "Unassigned";
-      const short = { gm: Math.max(0, targets.gm - gm.length), agm: Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length) };
+      const short = { gm: Math.max(0, targets.gm - gm.length), agm: gm.length >= 2 ? 0 : Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length) };
       const status = short.gm ? "bad" : (short.agm || short.shift >= 3) ? "warn" : short.shift ? "watch" : "ok";
       rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, joined, left, otherSal, crew, targets, short, status, ready, bench: bp || null,
                   hasPunches: !!stores[num], gapHours, openHours, gapByDowHour, heat, empCount: emps.length });
@@ -578,10 +578,10 @@
       const n = Math.abs(v), w = n === 1 ? one : many;
       return (v < 0 ? `You should have ${n} more ${w}.` : v > 0 ? `You have ${n} extra ${w}.` : `You have the right number of ${many}.`) + ` (Have ${have}, goal ${goal})`;
     };
-    const U = s.varShift < 0 ? promoOf(s) : [], A = !s.agm.length ? promoOf(s, false, "shift") : [];
+    const U = s.varShift < 0 ? promoOf(s) : [], A = !agmHeld(s) ? promoOf(s, false, "shift") : [];
     return [
       !s.gm.length ? "You need a GM. (Have 0, goal 1)" : "",
-      !s.agm.length ? "You need an AGM. (Have 0, goal 1)" : "",
+      !agmHeld(s) ? "You need an AGM. (Have 0, goal 1)" : "",
       A.length ? moveUpWords(A) : "",
       line(s.varShift, "shift manager", "shift managers", s.have.shift, s.target),
       U.length ? moveUpWords(U) : "",
@@ -602,7 +602,7 @@
      GMs, DMs and Directors, who only see their own stores, use the same cutoff. */
   const PROMO = { live: null, saved: null, asked: false, wrote: "" }, PROMO_PCT = 90;
   // People to consider promoting into a store's open seats: team members into shift manager seats, shift managers into the AGM seat.
-  const upCount = s => (s.varShift < 0 ? promoOf(s).length : 0) + (!s.agm.length ? promoOf(s, false, "shift").length : 0);
+  const upCount = s => (s.varShift < 0 ? promoOf(s).length : 0) + (!agmHeld(s) ? promoOf(s, false, "shift").length : 0);
   const ROLE_WORD = { tm: "team members", shift: "shift managers" };   // a saved cutoff from another percentile is ignored until an all-stores admin replaces it
   const fmtMo = m => m >= 12 ? (m / 12).toFixed(1).replace(/\.0$/, "") + " years" : Math.round(m) + " months";
   const brandOf = num => { const n = (G.storeIndex() || {})[num]; const b = String((n && n.brand) || "bk").toLowerCase(); return /^(bk|burger)/.test(b) ? "bk" : /c-?store|car ?wash|^c$/.test(b) ? "cstore" : b; };
@@ -880,8 +880,10 @@
   }
 
   // How badly a store needs people: an open GM seat outranks an open AGM seat, which outranks shift and crew gaps.
-  function need(s) { return (s.gm.length ? 0 : 1000) + (s.agm.length ? 0 : 500) + shortOf(s); }
+  function need(s) { return (s.gm.length ? 0 : 1000) + (agmHeld(s) ? 0 : 500) + shortOf(s); }
   // People to hire, the same count as the store's badge: extra team members don't cover missing shift managers.
+  // A store with two GMs and no AGM: the second GM holds the AGM seat, so there's no AGM to hire or promote into.
+  function agmHeld(s) { return s.agm.length > 0 || s.gm.length >= 2; }
   function shortOf(s) { return Math.max(0, -s.varShift) + Math.max(0, -s.varTeam); }
   // Who is looking: a GM sees their store, a DM their district, a DO all of their districts, office roles everything.
   function viewer() {
@@ -893,7 +895,7 @@
   const NODO = "No Director of Operations";
   function benchAgg(list) {
     const sum = f => list.reduce((a, s) => a + f(s), 0);
-    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
+    return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => agmHeld(s) ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
   }
   // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
@@ -916,7 +918,7 @@
     const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} to consider promoting)` : "") } : null; };
     const T = {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
-      agm: a.agmOpen ? seat(s => s.agm.length, "AGM") : "",
+      agm: a.agmOpen ? seat(agmHeld, "AGM") : "",
       hire: a.hire ? LMOrg.tipLines(n, hireLine, "Most needed first:", "")
         : "Every store has the people it needs.",
       ready: a.ready ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.R + s.counts.R1); return r ? { v: r, t: `${r} ready` } : null; }, "Ready to move up now or within a month:", "") : "",
@@ -1001,7 +1003,7 @@
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
       focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
-      chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !st.agm.length ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
+      chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
   }
@@ -1011,7 +1013,7 @@
     M.stores.forEach(s => { (by[s.dm] = by[s.dm] || { dm: s.dm, doName: s.doName, list: [] }).list.push(s); });
     const rows = Object.values(by).map(g => {
       const L = g.list, sum = f => L.reduce((a, s) => a + f(s), 0);
-      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => s.agm.length ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
+      return Object.assign(g, { n: L.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => agmHeld(s) ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR) });
     });
     if (rows.length < 2) return "";
     rows.sort((a, b) => (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || a.dm.localeCompare(b.dm));
@@ -1064,7 +1066,7 @@
   // Stat cards on the Bench plan double as filters for the store list.
   const BF = {
     gm: { txt: "a GM seat open", fn: s => !s.gm.length },
-    agm: { txt: "an AGM seat open", fn: s => !s.agm.length },
+    agm: { txt: "an AGM seat open", fn: s => !agmHeld(s) },
     shift: { txt: "shift managers to hire", fn: s => s.varShift < 0 },
     ready: { txt: "someone coded R or R1", fn: s => s.counts.R + s.counts.R1 > 0 },
     risk: { txt: "someone coded AR (at risk)", fn: s => s.counts.AR > 0 },
@@ -1118,14 +1120,14 @@
     const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`, ready = s.counts.R + s.counts.R1;
     const items = [
       !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
-      !s.agm.length ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
+      !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
       s.T.counting ? { text: "Counting the goal…", tip: "LeadMi is still loading sales, punches or HR for this store." } : null,
       s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})` } : null,
       s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})` } : null,
       s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
       ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
       (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
-      (P => P.length && !s.agm.length ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift")),
+      (P => P.length && !agmHeld(s) ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift")),
     ];
     if (global.LMOrg) return LMOrg.actions(items, "✓ Fully staffed");
     return "";
@@ -1143,7 +1145,7 @@
     // Past the cutoff with no open seat above them here: where they could step up instead (closer.js), or why nowhere.
     // GMs don't see other stores or home ZIPs, so they get only the first line.
     const upWhere = (p, sec) => {
-      if (sec !== "tm" && sec !== "shift" || (sec === "tm" ? s.varShift < 0 : !s.agm.length)) return "";
+      if (sec !== "tm" && sec !== "shift" || (sec === "tm" ? s.varShift < 0 : !agmHeld(s))) return "";
       const seat = sec === "tm" ? "shift manager" : "AGM";
       if (!(global.LMHome && LMHome.who())) return `\nNo open ${seat} seat at this store right now.`;
       const r = LMHome.personRow(p.eid, p.name, s.num);
@@ -1180,14 +1182,18 @@
     const team = s.have.team;
     const bucket = (k, title, list, have, tk, note) => {
       const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
-      const v = target == null ? null : k === "shift" ? s.varShift : k === "tm" ? s.varTeam : have - target;
+      // Two GMs and no AGM: the second GM holds the AGM seat, so the GM box isn't "extra" and the AGM box isn't open.
+      const cov = !s.agm.length && s.gm.length >= 2 ? (k === "gm" ? -1 : k === "agm" ? 1 : 0) : 0;
+      const v = target == null ? null : k === "shift" ? s.varShift : k === "tm" ? s.varTeam : have + cov - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       // people whose main store is another one but who work here too (floaters.js)
       const fl = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
-      const empty = !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
+      const covBy = k === "agm" && cov > 0 ? s.gm[s.gm.length - 1] : null;
+      const empty = covBy ? `<div class="stf-seat stf-tp" tabindex="0" data-tip="${esc(`This store has two GMs and no AGM, so ${covBy.name} covers the AGM seat.`)}">Covered by ${esc(covBy.name)} (GM)</div>`
+        : !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
       return `<section class="stf-bk ${k}" data-bk="${k}"><header><span class="n">${title}</span>
-        <span class="c">${have}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}${sp && sp.n ? ` <span class="stf-goal stf-tp" tabindex="0" data-tip="${esc(sp.tip)}">⇄ ${sp.n} floater${sp.n === 1 ? "" : "s"}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
+        <span class="c">${have + Math.max(0, cov)}${target == null ? "" : tgt(Object.assign({}, T, { shift: s.target }), tk)}${note ? ` <span class="stf-muted" style="font-weight:600;font-size:.72rem">${note}</span>` : ""}${sp && sp.n ? ` <span class="stf-goal stf-tp" tabindex="0" data-tip="${esc(sp.tip)}">⇄ ${sp.n} floater${sp.n === 1 ? "" : "s"}</span>` : ""}</span>${badge}${v != null && v < 0 && global.LMHome ? LMHome.seatPill(s.num, k) : ""}</header>
         <div class="stf-tiles">${list.map(p => tile(p, k)).join("")}${fl.html}${whatIfTiles(k)}${seats}${empty}</div></section>`;
     };
     const pick = state.bpick && s.people.find(p => p.eid === state.bpick);
@@ -1468,14 +1474,14 @@
     else state.hereNums = null;
     const sel = M.stores.find(s => s.num === state.bsel);
     const scoped = P ? M.stores.filter(s => state.hereNums.has(s.num)) : M.stores;
-    const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !s.agm.length).length, shift: tenth(scoped.reduce((a, s) => a + s.have.shift, 0)), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
+    const tot = { gmOpen: scoped.filter(s => !s.gm.length).length, agmOpen: scoped.filter(s => !agmHeld(s)).length, shift: tenth(scoped.reduce((a, s) => a + s.have.shift, 0)), target: scoped.reduce((a, s) => a + s.target, 0), ready: scoped.reduce((a, s) => a + s.counts.R + s.counts.R1, 0), risk: scoped.reduce((a, s) => a + s.counts.AR, 0) };
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls}${!+v && cls !== "bad" && cls !== "warn" && k ? " quiet" : ""} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const clk = global.LMClock && LMClock.canSee() && LMClock.result(), clkOut = clk && clk.week ? clockOut(scoped) : null;
     if (!clkOut && state.blist === "clock") state.blist = "";
     const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`Salaried managers with no punches, ${LMClock.weekText(clk)}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
     const solo = P ? P.floor === "store" : who === "gm" && M.stores.length === 1 && !!sel;
     // Two lists of names (the stores at this level): who to consider promoting, who could work closer to home
-    const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !s.agm.length ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
+    const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !agmHeld(s) ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
       .sort((a, b) => a.s.name.localeCompare(b.s.name) || tenureMo(b.p) - tenureMo(a.p));
     const fl = global.LMFloat ? LMFloat.summary(scoped.map(s => s.num)) : null;   // people who work at more than one store (floaters.js)
     const nearL = nearOf(scoped);
