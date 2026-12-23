@@ -175,7 +175,7 @@
     return rows.filter(r => r.Store).map(r => ({
       store: digits(r.Store), empId: String(r.EmployeeExtRef || r.EmployeeID || "").trim(), timecard: r.TimeCard,
       name: r.EmployeeName, role: roleKey(r.Description), rate: +r.PayRate || 0, rateType: r.RateType || "Hourly",
-      reg: +r.RegularHours || 0, ot: +r.OvertimeHours || 0, prem: +r.PremiumHours || 0, total: +r.TotalHours || 0
+      reg: +r.RegularHours || 0, ot: +r.OvertimeHours || 0, prem: +r.PremiumHours || 0, total: +r.TotalHours || 0, minor: +r.Minor ? 1 : 0, brk: +r.BreakTime || 0
     }));
   }
   function normPunches(rows) {
@@ -192,7 +192,8 @@
   }
 
   /* ---------- HR report (one-time): seniority/hire dates and salaries, matched to punch people by name ---------- */
-  // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y, r }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only), hourly rate (hourly C-store and car wash people only).
+  // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y, r }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only), hourly rate (hourly only). Also rh = rehire date and co = payroll company, which no page uses yet.
+  // Only C-store cards show r: BK's rates come from RTI payroll.
   let hrIdx = {};
   const normN = v => String(v || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/-/g, " ").replace(/[^a-z\s]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
   // Does an HR report store ("Burger King Plano-Coit", "Burger King 3714 Lakeshore") mean this store number?
@@ -527,6 +528,7 @@
   const unpackP = (store, group, x) => ({ store, date: x.d, empId: x.e, first: x.f, last: x.l, role: x.r, inAt: x.i, outAt: x.o, hours: x.h, adj: x.a, timecard: x.tc, group });
   // tot is hours, not pay
   const packR = r => ({ store: r.store, e: r.empId, tc: r.timecard || "", n: r.name, r: r.role, rate: r.rate, reg: r.reg, ot: r.ot, prem: r.prem, tot: r.total });
+  const packPay = r => Object.assign(packR(r), r.minor ? { m: 1 } : {}, r.brk ? { b: r.brk } : {});   // under-18 flag and break time: kept in labor_payroll only, no page uses them yet
   const unpackR = x => ({ store: x.store, empId: x.e, timecard: x.tc, name: x.n, role: x.r, rate: x.rate, reg: x.reg, ot: x.ot, prem: x.prem, total: x.tot });
   const fsReady = () => window.FS && FS.db && FS.getDocs;
 
@@ -796,8 +798,9 @@
       const salaried = /salar/i.test(String(g("Pay_Type"))), y = salaried ? +String(g("Annual_Salary")).replace(/[^0-9.]/g, "") || 0 : 0;
       const z = (String(g("Zipcode")).match(/\d+/) || [""])[0], zip = z && z.length <= 5 ? z.padStart(5, "0") : z.slice(0, 5);   // 5-digit ZIP only (Excel drops leading zeros)
       const x = { l, f, s: String(g("Store_Desc")).trim(), d: String(g("Department_Desc")).trim(), h, n }; if (y) x.y = y; if (/^\d{5}$/.test(zip) && zip !== "00000") x.z = zip;
-      // BK's hourly rates come from RTI payroll, so they're left out here. C-stores have no RTI payroll: this report is their only source.
-      const rate = salaried || !(window.LMCStore && LMCStore.hrPays(x.s)) ? 0 : +String(g("Rate_1")).replace(/[^0-9.]/g, "") || 0; if (rate) x.r = rate;
+      // C-stores have no RTI payroll, so this is the only source of their hourly rates. BK's are kept but not used: RTI payroll is their source.
+      const rh = serialDay(g("Rehire_Date")), co = String(g("Payroll_Profile_Desc")).trim(); if (rh) x.rh = rh; if (co) x.co = co;
+      const rate = salaried ? 0 : +String(g("Rate_1")).replace(/[^0-9.]/g, "") || 0; if (rate) x.r = rate;
       out.push(x);
     });
     return out;
@@ -929,7 +932,7 @@
     const sal = HR.rows.filter(r => r.y).length, { act, hit, sugg, miss } = hrPlan(HR.rows);
     const sg = sugg.sort((a, b) => (b.strong - a.strong) || String(a.p.name).localeCompare(b.p.name));
     const hrName = r => cleanName(r.f + " " + r.l);
-    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes · hourly rates for ${nf0.format(HR.rows.filter(r => r.r).length)} C-store and car wash people. Pay and ZIPs are shown to admins only. Burger King's hourly rates come from RTI payroll, not from here.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
+    return `<div class="imp-file"><span class="k">HR report</span><span>${esc(HR.name)} · ${nf0.format(HR.rows.length)} people · seniority and hire dates · ${nf0.format(sal)} annual salaries for salaried staff · ${nf0.format(HR.rows.filter(r => r.z).length)} home ZIP codes · hourly rates for ${nf0.format(HR.rows.filter(r => r.r).length)} people · rehire dates and payroll companies. Pay and ZIPs are for admins only. Burger King cards and labor cost still use the hourly rates from RTI payroll.${LM.hrFile ? " Replaces the HR report saved earlier." : ""}</span></div>
       <div style="margin-top:6px;font-size:.8rem;">Matched by name to <b>${nf0.format(hit.length)}</b> of ${nf0.format(act.length)} people in the punch roster.</div>
       ${sg.length ? `<details style="margin-top:6px;"><summary><b>${sg.length}</b> possible matches, not applied: names spelled differently in RTI and the HR report. Only exact matches are saved unless you open this and tick the ones that are the same person.</summary>
         <div style="margin-top:6px;font-size:.76rem;">Grouped by District Manager. Each line: <b>RTI name</b> ↔ <b>HR report name</b> · store, with the reason underneath. ${sg.some(x => x.strong) ? `<button type="button" class="btn xs" data-hrtick="strong">Tick the ${sg.filter(x => x.strong).length} close spellings</button> ` : ""}<button type="button" class="btn xs" data-hrtick="none">Untick all</button></div>
@@ -1014,7 +1017,7 @@
       if (R) {
         const pf = ($("labPayFrom") || {}).value || plan.payFrom, pt = ($("labPayTo") || {}).value || plan.payTo;
         payRows = R.rows;
-        ops.push(["labor_payroll", pf + "_" + pt, { from: pf, to: pt, rows: R.rows.map(packR), importedAt: now, by: who, file: R.name, updatedAt: now }]);
+        ops.push(["labor_payroll", pf + "_" + pt, { from: pf, to: pt, rows: R.rows.map(packPay), importedAt: now, by: who, file: R.name, updatedAt: now }]);
       }
       // people
       const people = Object.assign({}, LM.people || {});
