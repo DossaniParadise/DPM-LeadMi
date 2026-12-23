@@ -915,12 +915,14 @@
   }
   // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
-  const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${l.length} not clocking in</span>` : "";
+  // An alert goes up one level only: their District Manager can fix it, so it's on the store and the District Manager's card, not a Director's or the company's.
+  const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
   const habits = (f, ...a) => global.LMHabits ? LMHabits[f](...a) : "";   // how well people clock in and out (habits.js)
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
+  const benchFor = (n, list) => { const a = benchAgg(list); if (n.kind !== "dm") a.clock = []; return a; };
   function aggPills(a, T) {
     T = T || {};
     const P = (c, t, k) => `<span class="pill ${c}${T[k] ? " stf-tp" : ""}"${T[k] ? ` tabindex="0" data-tip="${esc(T[k])}"` : ""}>${t}</span>`;
@@ -945,7 +947,7 @@
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
-    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: atDm ? o.map(e => titleName(e.name)).join(", ") : C.kinds(o) } : null; }, `No punches, ${C.weekText(C.result())}:`, "");
+    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: o.map(e => `${titleName(e.name)} (${e.title})`).join(", ") } : null; }, `These managers have no punches, ${C.weekText(C.result())}:`, "");
     // shift managers: each store (or group) against its goal, short ones first
     const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: tenth(sum(g, s => s.have.shift)), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
     const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
@@ -989,12 +991,12 @@
     } else if (fDo) {
       const list = M.stores.filter(s => doOf(s) === fDo), dms = [...new Set(list.map(s => s.dm))];
       if (who === "all") anc.push(ancPill("vp", "All", "All Directors", 'data-orgtop'));
-      focus = { kind: "do", label: "DO", name: fDo, sub: `${dms.length} District Manager${dms.length === 1 ? "" : "s"} · ${list.length} stores`, a: benchAgg(list) };
+      focus = { kind: "do", label: "DO", name: fDo, sub: `${dms.length} District Manager${dms.length === 1 ? "" : "s"} · ${list.length} stores`, a: benchFor({ kind: "do" }, list) };
       kids = dms.map(d => ({ d, L: list.filter(s => s.dm === d) })).sort((x, y) => { const a = benchAgg(x.L), b = benchAgg(y.L); return (b.gmOpen * 1000 + b.agmOpen * 500 + b.hire) - (a.gmOpen * 1000 + a.agmOpen * 500 + a.hire) || x.d.localeCompare(y.d); })
         .map(({ d, L }) => orgLeaf("dm", "DM", d, `${L.length} store${L.length === 1 ? "" : "s"}`, benchAgg(L), `data-dmpick="${esc(d)}"`)).join("");
     } else {
-      focus = { kind: "vp", label: "All", name: "All Directors", sub: `${dos.length} Directors of Operations · ${M.stores.length} stores`, a: benchAgg(M.stores) };
-      kids = dos.map(d => { const L = M.stores.filter(s => doOf(s) === d), n = new Set(L.map(s => s.dm)).size; return orgLeaf("do", "DO", d, `${n} District Manager${n === 1 ? "" : "s"} · ${L.length} stores`, benchAgg(L), `data-dopick="${esc(d)}"`); }).join("");
+      focus = { kind: "vp", label: "All", name: "All Directors", sub: `${dos.length} Directors of Operations · ${M.stores.length} stores`, a: benchFor({ kind: "all" }, M.stores) };
+      kids = dos.map(d => { const L = M.stores.filter(s => doOf(s) === d), n = new Set(L.map(s => s.dm)).size; return orgLeaf("do", "DO", d, `${n} District Manager${n === 1 ? "" : "s"} · ${L.length} stores`, benchFor({ kind: "do" }, L), `data-dopick="${esc(d)}"`); }).join("");
     }
     const f = focus;
     return `<div class="chart stf-org">${anc.length ? `<div class="ancestors">${anc.join('<div class="anc-link"></div>')}</div>` : ""}
@@ -1012,7 +1014,7 @@
     const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}${habits("groupPill", n)}</div>${foot(a, T)}`; }
+        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}${habits("groupPill", n)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num);
@@ -1020,7 +1022,7 @@
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}${habits("groupPill", f)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); return `<div class="fm"><div class="stf-pills">${aggPills(a, T)}${habits("groupPill", f)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
