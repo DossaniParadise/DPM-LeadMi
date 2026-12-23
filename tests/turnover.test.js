@@ -38,3 +38,9 @@ test("red or green only when a store is clearly off its own kind", () => {
   assert.deepEqual([1, 2, 4, 6, 7].map(n => T.tone(s(n), pace)), ["ok", "ok", "na", "na", "bad"]);
   assert.equal(T.tone(s(9), null), "na");
 });
+test("C-stores: a day off counts like a punch, and missing clock times are listed, but not from the report's last day", () => {
+  const L = T.csPeople([{ store: "PQS05", year: "2026", punches: { "01-05": "a,1,2,8,T,h" } }, { store: "PQS05", year: "2026", off: { "03-01": "a,8,XX,T,h", "03-02": "m,8,XX,M,s" } }, null]);
+  assert.deepEqual(L.map(x => [x.store, x.first, x.last]), [["PQS05", "2026-01-05", "2026-03-01"]]);
+  const o = T.csOpen([{ store: "PQS05", year: "2026", people: { a: "Doe, Pat" }, open: { "10-01": "a,1,,T", "12-10": "a,905,,T", "12-20": "a,,300,T", "12-22": "a,540,,T" } }, null], "2026-12-22");
+  assert.deepEqual(o, { PQS05: [{ name: "Doe, Pat", date: "2026-12-20", a: null, b: 300 }, { name: "Doe, Pat", date: "2026-12-10", a: 905, b: null }] });
+});

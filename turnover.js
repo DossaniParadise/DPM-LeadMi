@@ -11,11 +11,12 @@
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
    numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js). Everyone else reads that,
-   for their own stores only.
+   for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
+   A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, V = 2;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, V = 3;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -47,16 +48,35 @@
   }
   // C-store punch records (sales.js, csPunchDocs) -> the people calc() takes. Their store is where they worked the most hours in their last 2 weeks.
   function csPeople(docs) {
-    const who = {};
-    docs.forEach(d => Object.entries((d && d.punches) || {}).forEach(([md, s]) => { if (s) s.split(";").forEach(x => {
-      const [k, , , h, role, pay] = x.split(","), date = d.year + "-" + md; if (role === "M") return;   // above the store
-      (who[k] = who[k] || []).push({ date, store: d.store, h: +h || 0, sal: pay === "s" });
-    }); }));
+    const who = {}, add1 = (d, md, k, h, role, pay) => { if (role !== "M") (who[k] = who[k] || []).push({ date: d.year + "-" + md, store: d.store, h: +h || 0, sal: pay === "s" }); };   // M: above the store
+    docs.forEach(d => { if (!d) return;
+      Object.entries(d.punches || {}).forEach(([md, s]) => { if (s) s.split(";").forEach(x => { const [k, , , h, role, pay] = x.split(","); add1(d, md, k, h, role, pay); }); });
+      Object.entries(d.off || {}).forEach(([md, s]) => { if (s) s.split(";").forEach(x => { const [k, , , role, pay] = x.split(","); add1(d, md, k, 0, role, pay); }); });
+    });
     return Object.values(who).map(L => {
       L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
       const z = L[L.length - 1], since = add(z.date, -13), hrs = {}; L.forEach(x => { if (x.date >= since) hrs[x.store] = (hrs[x.store] || 0) + x.h; });
       return { store: Object.entries(hrs).sort((a, b) => b[1] - a[1])[0][0], first: L[0].date, last: z.date, sal: z.sal };
     });
+  }
+  /* Punches with no clock-in or no clock-out in the 30 days before the report's last day `to` -> { store: [{ name, date, a, b }] }, newest first; a or b is
+     null, whichever is missing. That last day is left out, because people were still on shift when the report was run. */
+  function csOpen(docs, to) {
+    const out = {}, since = add(to, -OPEN_DAYS);
+    docs.forEach(d => Object.entries((d && d.open) || {}).forEach(([md, s]) => {
+      const date = d.year + "-" + md; if (!s || date < since || date >= to) return;
+      s.split(";").forEach(x => { const [k, a, b] = x.split(","); (out[d.store] = out[d.store] || []).push({ name: (d.people || {})[k] || "", date, a: a === "" ? null : +a, b: b === "" ? null : +b }); });
+    }));
+    Object.values(out).forEach(L => L.sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : x.name.localeCompare(y.name)));
+    return out;
+  }
+  const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m % 1440 < 720 ? "AM" : "PM"}`;
+  // District Managers, Directors and admins see it, so they can get the times fixed.
+  function openPill(code) {
+    csStart(); const L = CS && (CS.open || {})[code]; if (!L || !L.length || !(root.LMClock && root.LMClock.canSee())) return "";
+    const nice = s => { const [l, f] = s.split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
+    const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${nice(x.name)}, ${day(x.date)}: ${x.a == null ? `out at ${clock(x.b)}, no clock-in` : `in at ${clock(x.a)}, no clock-out`}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
+    return `<span class="pill warn tmtip lm-open" style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
   // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
   function tone(s, pace) {
@@ -101,20 +121,20 @@
     const A = await average(), by = {}, codes = root.LMCStore.rows().map(r => r.code).filter(c => (P.stores || {})[c]); if (me !== run) return null;
     if (saver() && (A.csAt !== P.at || A.csV !== V)) {
       const from = add(P.to, -GONE - YEAR - 60), jobs = [];   // a little before the period, so people hired just before it aren't taken for new
-      Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0)); });
-      const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {};
+      Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0), X.readDoc("timeoff_" + c + "_" + y, (P.yearAt || {})[y] || 0)); });
+      const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to);
       const r = calc(csPeople(docs), { from: P.from, to: P.to, opened: Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from])) });
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, updatedAt: Date.now() }));
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto };
+      return { by: r.by, pace, auto, open };
     }
     if (!A.csAt) return null;
-    const auto = {};
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; }));
-    return me === run ? { by, pace: A.cs, auto } : null;
+    const auto = {}, open = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; }));
+    return me === run ? { by, pace: A.cs, auto, open } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -130,6 +150,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, tone, pill, bk, cs, auto };
+  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, auto };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);
