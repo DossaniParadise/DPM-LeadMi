@@ -1,0 +1,54 @@
+/* C-store sales: reading the file, marking gaps and catch-ups, and the weekly numbers. Made-up numbers only. Run: node --test tests/cstore-sales.test.js */
+const test = require("node:test"), assert = require("node:assert");
+const S = require("../sales.js"), C = require("../cstore.js"), V = require("../cstore-sales.js");
+C.build({ restaurants: [{ division: "cstore", storeName: "Paradise Quick Stop #05", storeNumber: "#05", latitude: "33.1", longitude: "-94.2" }, { division: "cstore", storeName: "Scarborough Travel Stop", storeNumber: "#STS" }, { division: "bk", storeName: "Burger King Hope", storeNumber: "#104" }] });
+const HEAD = ["Store", "Date", "Inside sales (TXBL + NonTXBL)", "Lottery online", "Lottery instant", "Money orders sold (count)", "Money order amount", "Money order fees", "Status"];
+const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const row = (s, d, i, st) => [s, d, String(i), "10.00", "20.00", "2", "300.00", "1.50", st || "OK"];
+const read = rows => S.csDailyDocs([HEAD].concat(rows), C.codeByName);
+
+test("stores are matched by number or FindMi name, and strangers are named", () => {
+  assert.deepEqual(["PQS #05 - Hope", "PQS #5-Hope", "PQS #05 Hope", "Scarborough Travel Stop", "PQS #55 - X", "Burger King Hope", ""].map(C.codeByName), ["PQS05", "PQS05", "PQS05", "STS", "", "", ""]);
+  const r = read([row("PQS #05 - Hope", "2026-01-02", 1000), row("Burger King Hope", "2026-01-02", 5)]);
+  assert.deepEqual([r.stores, r.strangers], [["PQS05"], ["Burger King Hope"]]);
+  assert.deepEqual([C.find("PQS05").storeNumber, C.find("PQS05").ll], ["#05", [33.1, -94.2]]);
+});
+test("one record per store per year, every column on its own", () => {
+  const r = read([row("PQS #05 - Hope", "2025-12-31", 900), row("PQS #05 - Hope", "2026-01-01", 1000)]);
+  assert.deepEqual(Object.keys(r.docs).sort(), ["PQS05_2025", "PQS05_2026"]);
+  assert.deepEqual(r.docs.PQS05_2026, { store: "PQS05", year: "2026", cs: true, days: { "01-01": { i: 1000, lo: 10, li: 20, mc: 2, ma: 300, mf: 1.5, s: "" } } });
+});
+test("gaps and catch-up days are marked; days before the first sale are left out", () => {
+  const L = Array.from({ length: 30 }, (_, k) => row("PQS #05 - Hope", add("2026-03-01", k), 1000));
+  L[9][2] = "0"; L[9][8] = "Zero inside sales"; L[10][2] = "2100"; L[20][2] = "2100"; L[25][2] = "0"; L[25][8] = "Not entered";
+  const r = read([row("PQS #05 - Hope", "2026-02-28", 0, "Before first sale")].concat(L)), d = r.docs.PQS05_2026.days;
+  assert.deepEqual([d["03-10"].s, d["03-11"].s, d["03-21"].s, d["03-26"].s, d["03-27"].s, d["02-28"]], ["z", "c", "", "n", "", undefined]);
+  assert.deepEqual([r.flagged, r.before], [{ z: 1, n: 1, c: 1 }, 1]);
+});
+test("transactions are read when the file has them, and a day without a count is missing, not zero", () => {
+  const r = S.csDailyDocs([HEAD.concat("Transactions"), row("PQS #05 - Hope", "2026-01-05", 1000).concat("1,234"), row("PQS #05 - Hope", "2026-01-06", 1000).concat(""), row("PQS #05 - Hope", "2026-01-07", 0, "Not entered").concat("310")], C.codeByName), d = r.docs.PQS05_2026.days;
+  assert.deepEqual([r.counted, d["01-05"].t, "t" in d["01-06"], d["01-07"].t, d["01-07"].s], [true, 1234, false, 310, "n"]);
+  assert.equal(read([row("PQS #05 - Hope", "2026-01-05", 1000)]).counted, false);
+  const wk = (mon, t) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { t, i: 1, s: "" }]));
+  const D = { A: Object.assign(wk("2026-12-14", 120), wk("2025-12-15", 100)), B: Object.assign(wk("2026-12-14", 50), wk("2025-12-15", 100)) };
+  delete D.B["2026-12-16"].t;
+  const t = V.together(D, ["A", "B"], "2026-12-14");
+  assert.deepEqual([t.t, t.tgaps, t.tcompared, Math.round(t.tvs * 100), t.gaps, t.compared], [1140, 1, 1, 20, 0, 2]);
+});
+test("other files aren't taken for C-store sales, and a missing column stops it", () => {
+  assert.equal(S.csDailyDocs([["Store #", "Business Date", "Net Sales Amount"], ["2390", "2026-01-01", "5"]], C.codeByName), null);
+  assert.throws(() => S.csDailyDocs([["Store", "Date", "Inside sales"], ["PQS #05", "2026-01-01", "5"]], C.codeByName), /Money order fees/);
+});
+test("weeks run Monday to Sunday, against the same week last year, only when both are complete", () => {
+  assert.deepEqual(["2026-12-20", "2026-12-22", "2026-12-26"].map(V.lastWeek), ["2026-12-14", "2026-12-14", "2026-12-14"]);
+  assert.equal(V.lastYear("2026-12-14"), "2025-12-15");
+  const fill = (mon, i) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { i, lo: 1, li: 1, mc: 1, ma: 10, mf: 1, s: "" }]));
+  const D = { A: Object.assign(fill("2026-12-14", 110), fill("2025-12-15", 100)), B: Object.assign(fill("2026-12-14", 500), fill("2025-12-15", 100)), N: {} };
+  D.B["2025-12-16"].s = "z";
+  const t = V.together(D, ["A", "B", "N"], "2026-12-14");
+  assert.deepEqual([t.n, t.i, t.compared, Math.round(t.vs * 100), t.gaps], [2, 4270, 1, 10, 0]);
+  const s = (d, v) => { D.A["2026-12-" + d].s = v; }, w = () => { const x = V.week(D.A, "2026-12-14"); return [x.gaps, x.late]; };
+  s(16, "z"); assert.deepEqual(w(), [1, 0]); assert.equal(V.together(D, ["A"], "2026-12-14").vs, null);
+  s(17, "c"); assert.deepEqual(w(), [0, 0], "the missed day's sales came in the next day");
+  s(16, ""); s(17, ""); s(14, "c"); assert.deepEqual(w(), [0, 1], "holds last week's sales");
+});

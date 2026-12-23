@@ -1662,7 +1662,7 @@
   async function drawHome() {
     const el = $("homeView"); if (!el) return;
     const seq = ++renderSeq;
-    if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: no sales or forecasts of theirs yet, and none of BK's
+    if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: their own sales (cstore-sales.js), and none of BK's forecasts
       LMOrg.on("home", () => renderHome());
       el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg")); return;
     }
