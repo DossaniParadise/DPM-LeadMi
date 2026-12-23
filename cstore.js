@@ -97,24 +97,24 @@
   // the Sales tab says sales, every other tab says people
   const sales = () => { try { return typeof currentTab !== "undefined" && currentTab === "home" && root.LMCSales ? root.LMCSales : null; } catch (e) { return null; } };
   const codes = n => n.stores.filter(s => s.cs).map(s => s.num);
-  function card(n) {
+  function card(n, open) {
     if (sales()) return sales().slot("card", codes(n));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
-    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") : badges(n);   // the opened store has the details
+    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") : badges(n, open);   // the opened store has the details
     return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${b ? "" : none}</span></div>`;
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
   // A District Manager's C-stores together: turnover, clock-ins, and stores with experience on one shift. A Director's or the company's card says how the District Managers are doing (leaders.js).
-  const T = () => root.LMTurnover, badges = n => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.pills(n) : "") : [T() ? T().group(n) : "", root.LMHabits ? root.LMHabits.groupPill(n) : "", root.LMShift && T() ? root.LMShift.group(n, T().shift) : ""].join("");
+  const T = () => root.LMTurnover, badges = (n, open) => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.pills(n) : "") : root.LMDmCard ? root.LMDmCard.html(root.LMDmCard.shared(n, T() ? T().shift : () => null), [], open) : "";
   const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
-  const row = b => `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
+  const row = b => /class="dmc/.test(b) ? b : `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
   // the line under BK's numbers on a card that has both
-  function note(n) {
+  function note(n, open) {
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
     const up = n.kind !== "dm" && onBench();   // Bench Plan's own badges there already count the C-stores' District Managers
-    const b = sales() || up ? "" : badges(Object.assign({}, n, { stores: cs }));
+    const b = sales() || up ? "" : badges(Object.assign({}, n, { stores: cs }), open);
     return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in ${up ? "the shift manager count" : "the numbers above"}${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() || up || b ? "" : none}</span></div>${b ? row(b) : ""}${sales() ? sales().slot("card", codes(n)) : ""}`;
   }
   /* An opened store: Bench Plan's own panel, role boxes and person cards (the stf- classes in staffing.js), so the two kinds of

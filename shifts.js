@@ -137,9 +137,9 @@
   }
   // Several stores together (a node from org.js): how many have less experience on one shift, and which. get(num) -> { lo, hi } or null
   function group(n, get) {
-    const of = L => L.map(s => get(s.num)).filter(Boolean), k = root.LMOrg ? of(n.stores).length : 0; if (!k) return "";
+    const of = L => L.map(s => get(s.num)).filter(Boolean), k = root.LMOrg ? of(n.stores).length : 0; if (!k) return null;
     const tip = root.LMOrg.tipLines(n, g => { const r = of(g.stores); return r.length ? { v: r.length, t: n.kind === "dm" ? `less on ${r[0].lo.name}` : `${r.length} store${r.length === 1 ? "" : "s"}` } : null; }, "Stores where people with a year or more with us mostly work other shifts:", "Open a store to see its shifts.");
-    return `<span class="pill warn tmtip lm-shift" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Uneven experience: ${k} store${k === 1 ? "" : "s"}</span>`;
+    return { text: `${k} store${k === 1 ? "" : "s"} uneven`, tone: "warn", tip };
   }
 
   /* ---------- Burger Kings, in the app ---------- */
