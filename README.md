@@ -56,6 +56,10 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Labor's "Left" (4 weeks) and "Check with GM" (2 weeks) come sooner than the badge's 6 weeks. Someone in between isn't in the badge's period yet.
 - Tests: `node --test tests/turnover.test.js`.
 
+**Auto-filled clock times** (`autofill.js`): HR can have Paycom fill in the same shift every day for certain people. An "Auto-filled?" tag on a person's card, with the reason on hover, marks someone with 8 or more shifts in the latest 6 weeks when at least 9 in 10 start at the same exact minute with both ends on a quarter hour, or (C-stores) have hours but no clock times. The store gets a tag when half its hours or more come from flagged people. District Managers, Directors and admins see it.
+- C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
+- Tests: `node --test tests/autofill.test.js`.
+
 **Not clocking in** (`clockin.js`): Bench Plan's first card counts salaried managers with no punches in the latest full week (Mon–Sun), at the level you're on. District Managers, Directors and admins see it; store logins and view-only office logins don't. Click it for the names. An all-stores admin also gets a notice under the header when LeadMi opens or new punches are uploaded; Hide lasts until the week or the names change.
 - Salaried means every GM in FindMi, plus an AGM whose punches are `Mgmt Salary`. Nobody's pay is read, so no extra database rule is needed.
 - An AGM who has never punched, someone hired in the last 14 days, someone marked as left, and someone who has clocked in since that week are listed under "Check these" and not counted. A store with no punches that week is listed as having no data.

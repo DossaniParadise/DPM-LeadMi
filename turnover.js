@@ -10,11 +10,12 @@
    Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
    reads the company's average from config/turnover_avg.
    C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
-   numbers (no names) in sales_daily/{code}_turnover. Everyone else reads that, for their own stores only.
+   numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js). Everyone else reads that,
+   for their own stores only.
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, V = 1;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, V = 2;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -62,13 +63,14 @@
     if (!pace) return "na"; const usual = pace * s.days * s.avg;
     return s.left >= usual * 1.5 && s.left - usual >= 3 ? "bad" : s.left <= usual * 0.5 && usual - s.left >= 2 ? "ok" : "na";
   }
-  function pill(s, pace, kind) {
+  function pill(s, pace, kind, auto) {   // auto: how many people there have clock times that look auto-filled
     if (!s) return "";
     const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
     const tip = [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, ${span(s.from, s.to)}. The store usually has about ${Math.round(s.avg)}.`,
       s.quick ? `${s.quick} of them left within ${QUICK} days of starting.` : "",
       pace ? `Average for our ${kind} over the same time: ${pct(pace * s.days)}.` : "",
-      `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted."].filter(Boolean).join("\n");
+      `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
+      auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
     return `<span class="pill ${tone(s, pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
   }
 
@@ -100,31 +102,34 @@
     if (saver() && (A.csAt !== P.at || A.csV !== V)) {
       const from = add(P.to, -GONE - YEAR - 60), jobs = [];   // a little before the period, so people hired just before it aren't taken for new
       Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0)); });
-      const r = calc(csPeople(await Promise.all(jobs)), { from: P.from, to: P.to, opened: Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from])) });
+      const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {};
+      const r = calc(csPeople(docs), { from: P.from, to: P.to, opened: Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from])) });
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, updatedAt: Date.now() }));
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace };
+      return { by: r.by, pace, auto };
     }
     if (!A.csAt) return null;
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; }));
-    return me === run ? { by, pace: A.cs } : null;
+    const auto = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; }));
+    return me === run ? { by, pace: A.cs, auto } : null;
   }
-  function cs(code) {
+  function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
       csAsked = true; const me = run;
       loadCs().then(r => { if (me === run && r) { CS = r; redraw(); } }).catch(e => console.warn("C-store turnover", e));
     }
-    return CS ? pill(CS.by[code], CS.pace, "C-stores") : "";
   }
+  const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
+  function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
     let t = 0; root.addEventListener("leadmi-data", () => { B = null; clearTimeout(t); t = setTimeout(() => { if (!saver()) return; bkResult(); if (root.LMCStore && root.LMCStore.known()) cs(""); }, 3000); });
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, tone, pill, bk, cs };
+  root.LMTurnover = { calc, csPeople, tone, pill, bk, cs, auto };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);
