@@ -38,3 +38,11 @@ test("BK numbers are handed BK stores only", () => {
   assert.deepEqual([...new Set(seen)], ["101"]);
   assert.match(html, /1 Director of Operations · 1 store · 3 C-stores/);
 });
+test("a District Manager with no Director stands beside the Directors, with no empty Director over them", () => {
+  globalThis.PLACE = {};
+  assert.deepEqual(LMOrg.at().kids.map(k => [k.kind, k.name]), [["do", "Dee"], ["dm", "Bob"]]);
+  globalThis.PLACE = { dm: "Bob" };
+  const A = LMOrg.at(); assert.deepEqual([A.focus.name, A.above.map(n => n.name)], ["Bob", ["All Directors"]]);
+  assert.doesNotMatch(LMOrg.chart({}).replace(/<[^>]*>/g, " "), /No Director/); assert.match(LMOrg.chart({}), /Up one level, to All Directors/);
+  globalThis.PLACE = { store: "STS" }; assert.doesNotMatch(LMOrg.chart({}).replace(/<[^>]*>/g, " "), /No Director/);
+});

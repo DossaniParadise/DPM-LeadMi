@@ -90,19 +90,23 @@
     const level = st ? "store" : dm ? "dm" : dO ? "do" : "all";
     return { level, floor: fl, do: dO || "", dm: dm || "", store: st ? st.num : "", storeRow: st };
   }
+  const soloDm = p => p.do === NODO && !!p.dm && p.dm !== NODM;   // a District Manager with no Director over them
   // the nodes at a place: the one in focus, the ones above it, and the cards under it
   function at(p) {
     p = p || place();
     const L = stores(), all = node("all", "All Directors", L);
     const doN = p.do ? node("do", p.do, L.filter(s => s.do === p.do)) : null;
     const dmN = p.dm ? node("dm", p.dm, L.filter(s => s.dm === p.dm && (!p.do || s.do === p.do))) : null;
-    const kidsOf = n => n.kind === "all" ? dosOf(n.stores).map(d => node("do", d, n.stores.filter(s => s.do === d)))
+    // A District Manager with no Director stands on the Directors' row, straight under the company. Only stores with neither get a "No Director" card.
+    const doCards = L => dosOf(L).flatMap(d => { const mine = L.filter(s => s.do === d), own = d === NODO ? mine.filter(s => s.dm !== NODM) : [], rest = mine.filter(s => !own.includes(s));
+      return (rest.length ? [node("do", d, rest)] : []).concat(dmsOf(own).map(m => node("dm", m, own.filter(s => s.dm === m), { do: d }))); });
+    const kidsOf = n => n.kind === "all" ? doCards(n.stores)
       : n.kind === "do" ? dmsOf(n.stores).map(d => node("dm", d, n.stores.filter(s => s.dm === d), { do: n.name }))
       : n.kind === "dm" ? n.stores.map(s => node("store", s.name, [s], { num: s.num, row: s, do: s.do, dm: s.dm })) : [];
     const focus = p.level === "store" ? dmN || doN || all : p.level === "dm" ? dmN : p.level === "do" ? doN : all;
     const above = [];
     if (RANK[p.floor] === 0 && p.level !== "all") above.push(all);
-    if (doN && RANK[p.floor] <= 1 && RANK[p.level] > 1) above.push(doN);
+    if (doN && !soloDm(p) && RANK[p.floor] <= 1 && RANK[p.level] > 1) above.push(doN);
     if (dmN && p.level === "store" && RANK[p.floor] <= 2) above.push(dmN);
     return { place: p, all, focus, above, kids: kidsOf(focus), here: p.level === "store" ? node("store", p.storeRow.name, [p.storeRow], { num: p.storeRow.num, row: p.storeRow, do: p.do, dm: p.dm }) : focus };
   }
@@ -142,8 +146,8 @@
   // "Up one level": store > its District Manager > its Director > the whole company, never above your own level.
   function upBtn(A) {
     const p = A.place; if (RANK[p.level] <= RANK[p.floor]) return "";
-    const to = p.level === "store" ? { do: p.do, dm: p.dm, store: "" } : p.level === "dm" ? { do: p.do, dm: "", store: "" } : { do: "", dm: "", store: "" };
-    const name = p.level === "store" ? p.dm : p.level === "dm" ? p.do : "All Directors";
+    const to = p.level === "store" ? { do: p.do, dm: p.dm, store: "" } : p.level === "dm" && !soloDm(p) ? { do: p.do, dm: "", store: "" } : { do: "", dm: "", store: "" };
+    const name = p.level === "store" ? p.dm : p.level === "dm" && !soloDm(p) ? p.do : "All Directors";
     return `<div class="org-upbar"><button type="button" class="org-up" data-orgp="${esc(JSON.stringify(to))}" aria-label="Up one level, to ${esc(name)}"><span class="org-up-ar" aria-hidden="true">↑</span><span><b>Up one level</b><span class="org-up-to">${esc(name)}</span></span></button></div>`;
   }
   const csOnly = n => !!(n && n.stores.length && n.stores.every(s => s.cs));
