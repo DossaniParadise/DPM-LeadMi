@@ -175,8 +175,8 @@
     }
     return { docs, blank, dupes, stores: [...stores], from, to };
   }
-  /* C-store daily sales rows (header first) -> {docId: {store, year, cs, days:{MM-DD:{i,lo,li,mc,ma,mf,s}}}}
-     i inside sales (TXBL + NonTXBL), lo / li lottery online / instant, mc / ma / mf money orders sold / amount / fees.
+  /* C-store daily sales rows (header first) -> {docId: {store, year, cs, days:{MM-DD:{t,i,lo,li,mc,ma,mf,s}}}}
+     t transactions, only on days the file has a count for (never 0, so a file without counts doesn't wipe saved ones). i inside sales (TXBL + NonTXBL), lo / li lottery online / instant, mc / ma / mf money orders sold / amount / fees.
      s: "" a normal day, "z" no inside sales, "n" not entered, "c" a catch-up day holding the days missed just before it. Only "" days count in totals and averages; days before a store's
      first sale are left out. codeOf(name) gives a store's code, or "" when it isn't one of our C-stores. */
   const CATCH_UP = 1.6;
@@ -184,7 +184,7 @@
     const hi = rows.slice(0, 10).findIndex(r => (r || []).some(v => /^inside sales/.test(norm(v))) && (r || []).some(v => norm(v) === "store") && (r || []).some(v => norm(v) === "date"));
     if (hi < 0) return null;
     const h = rows[hi].map(norm), f = re => h.findIndex(x => re.test(x));
-    const c = { store: f(/^store$/), date: f(/^date$/), i: f(/^inside sales/), lo: f(/^lottery online/), li: f(/^lottery instant/), mc: f(/^money orders sold/), ma: f(/^money order amount/), mf: f(/^money order fees/), st: f(/^status$/) };
+    const c = { store: f(/^store$/), date: f(/^date$/), i: f(/^inside sales/), lo: f(/^lottery online/), li: f(/^lottery instant/), mc: f(/^money orders sold/), ma: f(/^money order amount/), mf: f(/^money order fees/), t: f(/^(transactions|transaction count|customers|customer count)\b/), st: f(/^status$/) };
     const missing = [["lo", "Lottery online"], ["li", "Lottery instant"], ["mc", "Money orders sold"], ["ma", "Money order amount"], ["mf", "Money order fees"]].filter(([k]) => c[k] < 0).map(x => x[1]);
     if (missing.length) throw new Error("this looks like C-store sales, but these columns are missing: " + missing.join(", "));
     const num = v => { const x = parseFloat(String(v == null ? "" : v).replace(/[$,\s]/g, "")); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
@@ -197,6 +197,7 @@
       const st = c.st < 0 ? "" : norm(r[c.st]);
       if (st === "before first sale") { before++; continue; }
       const x = {}; ["i", "lo", "li", "mc", "ma", "mf"].forEach(j => x[j] = num(r[c[j]]));
+      const count = c.t < 0 ? 0 : Math.round(num(r[c.t])); if (count > 0) x.t = count;
       x.s = st === "not entered" ? "n" : x.i > 0 ? "" : "z"; if (x.s) flagged[x.s]++;
       const key = code + "|" + iso; if (seen.has(key)) dupes++; seen.add(key);
       const id = code + "_" + iso.slice(0, 4);
@@ -211,7 +212,7 @@
       const near = L.slice(Math.max(0, n - 28), n + 29).filter(([d, y]) => d !== iso && !y.s && Math.abs(T(d) - T(iso)) <= 28).map(([, y]) => y.i).sort((a, b) => a - b);
       if (near.length >= 7 && x.i > CATCH_UP * near[near.length >> 1]) { x.s = "c"; flagged.c++; }
     }); });
-    return { docs, stores: [...stores], strangers: [...strangers], flagged, before, bad, dupes, from, to };
+    return { docs, stores: [...stores], strangers: [...strangers], flagged, before, bad, dupes, from, to, counted: c.t >= 0 };
   }
   // Splits [id, doc] pairs into batches under Firestore's per-commit limits.
   function batchesOf(ops, maxDocs = 100, maxBytes = 4e6) {
@@ -356,10 +357,11 @@
     const overlapTo = overlapFrom ? (P.to < prev.to ? P.to : prev.to) : "";
     const names = P.names || {};
     const total = Object.values(P.docs).reduce((a, d) => a + Object.values(d.days).reduce((b, x) => b + (x.i != null ? x.i : x.t != null ? x.t : x.s != null ? x.s : (x.n || x.tn || 0)), 0), 0);
+    const csDays = P.kind === "cstore" ? Object.values(P.docs).flatMap(d => Object.values(d.days)) : [], sumT = csDays.reduce((a, x) => a + (x.t || 0), 0), noT = csDays.filter(x => !x.t).length;
     const KIND = { hourly: ["Hourly sales", "month"], daily: ["Daily sales", "year"], variance: ["BK Labor Variance", "month"], cstore: ["C-store sales", "year"] }[P.kind];
     const dayCount = Object.values(P.docs).reduce((a, d) => a + Object.keys(d.days).length, 0);
     let h = `<div class="simp-file"><span class="k">${KIND[0]}</span><span>${esc(P.file)}<br>
-      <b>${nf0.format(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${nf0.format(dayCount)} store-days · ${usd(total)} in ${P.kind === "cstore" ? "inside sales" : "sales"}<br>
+      <b>${nf0.format(P.stores.length)} stores · ${dLabel(P.from)} – ${dLabel(P.to)}</b> · ${nf0.format(dayCount)} store-days · ${usd(total)} in ${P.kind === "cstore" ? "inside sales" : "sales"}${P.counted ? ` · ${nf0.format(sumT)} transactions` : ""}<br>
       Saves as ${nf0.format(ids.length)} records (one per store per ${KIND[1]}).
       ${overlapFrom ? `<br>Replaces what's already saved for these stores between ${dLabel(overlapFrom)} and ${dLabel(overlapTo)}. Nothing gets counted twice.` : ""}</span></div>`;
     const warn = [];
@@ -372,6 +374,8 @@
     if (P.blank && P.blank.length) warn.push(`${nf0.format(P.blank.length)} store-days with $0 or blank sales were left out (closed, or no data yet). They don't count as slow days.`);
     if (P.repeats && P.repeats.length) warn.push(`<details><summary>${P.repeats.length === 1 ? "1 day has" : P.repeats.length + " days have"} exactly the same sales as the day before, to the cent. ${P.repeats.length === 1 ? "It may be a re-polled day, so check it" : "They may be re-polled days, so check them"} in RTI.</summary><div style="padding:4px 0 0 14px;">${P.repeats.slice(0, 30).map(x => { const [s, d] = x.split(" "); return esc(storeName(s, names[s])) + " · " + dLabel(d); }).join("<br>")}</div></details>`);
     if (P.kind === "cstore") {
+      if (!P.counted) warn.push("This file has no Transactions column. C-store labor goes by traffic, so use a file that has it if you can. Counts already saved stay as they are.");
+      else if (noT) warn.push(`${nf0.format(noT)} store-days have no transaction count. They count as missing, not as slow days.`);
       if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
       if (P.flagged.z || P.flagged.n) warn.push(`${nf0.format(P.flagged.z)} store-days with no inside sales and ${nf0.format(P.flagged.n)} not entered are saved but marked, so they never count as slow days.`);
       if (P.flagged.c) warn.push(`${nf0.format(P.flagged.c)} days look like catch-ups: far above normal, right after a missed day. They're marked too, so they never count as busy days.`);

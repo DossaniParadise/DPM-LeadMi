@@ -25,6 +25,16 @@ test("gaps and catch-up days are marked; days before the first sale are left out
   assert.deepEqual([d["03-10"].s, d["03-11"].s, d["03-21"].s, d["03-26"].s, d["03-27"].s, d["02-28"]], ["z", "c", "", "n", "", undefined]);
   assert.deepEqual([r.flagged, r.before], [{ z: 1, n: 1, c: 1 }, 1]);
 });
+test("transactions are read when the file has them, and a day without a count is missing, not zero", () => {
+  const r = S.csDailyDocs([HEAD.concat("Transactions"), row("PQS #05 - Hope", "2026-01-05", 1000).concat("1,234"), row("PQS #05 - Hope", "2026-01-06", 1000).concat(""), row("PQS #05 - Hope", "2026-01-07", 0, "Not entered").concat("310")], C.codeByName), d = r.docs.PQS05_2026.days;
+  assert.deepEqual([r.counted, d["01-05"].t, "t" in d["01-06"], d["01-07"].t, d["01-07"].s], [true, 1234, false, 310, "n"]);
+  assert.equal(read([row("PQS #05 - Hope", "2026-01-05", 1000)]).counted, false);
+  const wk = (mon, t) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { t, i: 1, s: "" }]));
+  const D = { A: Object.assign(wk("2026-12-14", 120), wk("2025-12-15", 100)), B: Object.assign(wk("2026-12-14", 50), wk("2025-12-15", 100)) };
+  delete D.B["2026-12-16"].t;
+  const t = V.together(D, ["A", "B"], "2026-12-14");
+  assert.deepEqual([t.t, t.tgaps, t.tcompared, Math.round(t.tvs * 100), t.gaps, t.compared], [1140, 1, 1, 20, 0, 2]);
+});
 test("other files aren't taken for C-store sales, and a missing column stops it", () => {
   assert.equal(S.csDailyDocs([["Store #", "Business Date", "Net Sales Amount"], ["2390", "2026-01-01", "5"]], C.codeByName), null);
   assert.throws(() => S.csDailyDocs([["Store", "Date", "Inside sales"], ["PQS #05", "2026-01-01", "5"]], C.codeByName), /Money order fees/);
