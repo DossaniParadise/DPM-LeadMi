@@ -89,13 +89,27 @@
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
     return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${none}</span></div>`;
   }
+  /* An opened store: Bench Plan's own panel, role boxes and person cards (the stf- classes in staffing.js), so the two kinds of
+     store look alike. No goals, open seats, hours or promotion hints until C-stores have rules of their own, and nothing to drag or edit. */
+  const BOXES = [["gm", "General Manager"], ["agm", "Assistant General Manager"], ["shift", "Shift Managers", "Shift Manager"], ["tm", "Team Members", "Team Member"]];
+  function tenure(iso) {   // worded like Bench Plan's cards
+    const t = iso ? new Date(iso + "T00:00:00") : null; if (!t || isNaN(t)) return "";
+    const mo = Math.max(0, (Date.now() - t) / (864e5 * 30.44));
+    return mo < 1 ? "new" : mo >= 12 ? (mo / 12).toFixed(1) + " years" : plural(+mo.toFixed(0), "month");
+  }
   function panel(n) {
-    const r = rowOf(n), L = people(n.num), yrs = x => root.LMHR && x.n ? root.LMHR.label(x.n) : "";
-    return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>
-      <div class="sub" style="margin:6px 0;">${esc(r.address || "")}</div>
-      <div class="org-acts"><span class="org-act info">Goals, hours and sales: no data yet</span></div>
-      ${L.length ? `<div class="cs-ppl">${jobsIn(L).map(x => `<div><h4>${esc(x.job)} (${x.list.length})</h4>${x.list.slice().sort((a, b) => String(a.l).localeCompare(b.l)).map(p => `<div class="r"><b>${esc(nice(p.f + " " + p.l))}</b><span>${esc(yrs(p))}</span></div>`).join("")}</div>`).join("")}</div><div class="sub" style="margin-top:8px;">People, jobs and time with the company come from the HR report.</div>`
-        : `<div class="sub" style="margin-top:8px;">${r.managers.length ? mgrs(r) + "<br>" : ""}Nobody in the HR report is listed at this store.</div>`}`;
+    const r = rowOf(n), L = people(n.num), byJob = jobsIn(L);
+    if (root.LeadMiStaffing && root.LeadMiStaffing.css) root.LeadMiStaffing.css();
+    const tile = (name, sub) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}</div></div>`;
+    const fm = t => L.length ? [] : r.managers.filter(m => m.title.toUpperCase() === t).map(m => tile(m.name, ""));   // nobody in the HR report: FindMi's managers
+    const box = (k, title, job) => { const x = byJob.find(b => b.job === job);
+      const T = x ? x.list.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l)).map(p => tile(p.f + " " + p.l, tenure(p.n))) : fm(k.toUpperCase());
+      return `<section class="stf-bk ${k}"><header><span class="n">${esc(title)}</span><span class="c">${T.length}</span></header><div class="stf-tiles">${T.join("") || '<div class="stf-seat">Nobody here yet</div>'}</div></section>`; };
+    const src = "People, jobs and time with the company come from the HR report.";
+    return `<div class="stf-panel accent">
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+        <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals, hours and sales: no data yet</span></div></div>
+      <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }
   root.LMCStore = { build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, isCStore };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;

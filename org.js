@@ -103,7 +103,8 @@
     const L = stores(), P = G.place() || {}, fl = floor();
     let st = P.store ? L.find(s => s.num === strip(P.store)) : null;
     let dm = st ? st.dm : P.dm && L.some(s => s.dm === P.dm) ? P.dm : "";
-    let dO = st ? st.do : dm ? (L.find(s => s.dm === dm) || {}).do : P.do && L.some(s => s.do === P.do) ? P.do : "";
+    // two Directors can each have stores with no District Manager: stay under the one that was opened
+    let dO = st ? st.do : dm && P.do && L.some(s => s.dm === dm && s.do === P.do) ? P.do : dm ? (L.find(s => s.dm === dm) || {}).do : P.do && L.some(s => s.do === P.do) ? P.do : "";
     if (dm && dO && !L.some(s => s.dm === dm && s.do === dO)) dO = (L.find(s => s.dm === dm) || {}).do || "";
     if (RANK[fl] >= RANK.do && !dO) dO = (L[0] || {}).do || "";
     if (RANK[fl] >= RANK.dm && !dm) dm = (L.find(s => s.do === dO) || L[0] || {}).dm || "";
@@ -186,7 +187,7 @@
   // true where everything on screen is C-stores: a tab then draws this ladder alone, without its BK numbers on top
   const atCs = () => stores().length > 0 && csOnly(at().here);
   // the whole view for a tab standing on C-stores
-  function csView(el) { el.innerHTML = chart({}); bind(el); }
+  function csView(el) { const h = chart({}); el.innerHTML = el.closest(".stf") ? h : `<div class="stf">${h}</div>`; bind(el); }   // .stf: Bench Plan's boxes and cards, on every tab
   function chart(opts) {
     const A = at(), p = A.place, o = withCs(opts);
     const cls = o.leafClass ? " " + o.leafClass : "";

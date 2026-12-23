@@ -56,3 +56,16 @@ test("the toggle shows one kind of store at a time, and only to someone with bot
   assert.deepEqual(nums(), ["101"]); assert.doesNotMatch(LMOrg.chart({}), /data-orgshow/);
   LMOrg.setShow("all"); globalThis.SESSION = office;
 });
+test("an opened C-store uses Bench Plan's boxes and cards, with no goals or open seats", () => {
+  globalThis.LM = { stores: {}, people: {}, hrRows: [{ f: "A", l: "One", s: "Paradise Quick Stop 05", d: "Team Member", n: "2024-01-01", y: 50000, z: "75001" }] };
+  const h = C.panel({ kind: "store", num: "PQS05", stores: [{ num: "PQS05", cs: true }] });
+  assert.equal((h.match(/class="stf-bk /g) || []).length, 4); assert.equal((h.match(/class="stf-tile"/g) || []).length, 1);
+  assert.match(h, /A One/); assert.doesNotMatch(h, /goal \d|Hire|Open seat|extra|50000|75001/);
+});
+test("stores with no District Manager stay under their own Director", () => {
+  globalThis.LM = { stores: { 102: { num: "102", name: "Lakeside", dmName: "No District Manager", doName: "Abe" } }, people: {} };
+  for (const [d, num] of [["Dee", "NVS"], ["Abe", "102"]]) {
+    globalThis.PLACE = { do: d, dm: "No District Manager" }; const A = LMOrg.at();
+    assert.deepEqual([A.place.do, A.kids.map(k => k.num)], [d, [num]]);
+  }
+});
