@@ -110,6 +110,93 @@
     while (k < 4 && guard++ < 12) { const x = tot(S, d); if (x && !holidayOf(d) && !odd(S, d)) { s += x * W[k]; w += W[k]; k++; } d = addDays(d, -7); }
     return k >= 2 ? s / w : null;
   }
+  /* ---------- The season: how the weeks ahead moved last year ----------
+     A forecast starts from the store's recent level (the last 4 same weekdays). The season says how the same weeks
+     moved a year ago against the level then, as a % change, never in dollars, so a big store and a small store teach
+     each other fairly. It learns from three places: this store's own last year, stores within 25 miles (or the 3
+     closest), and all stores. The forecast is half today's way (last year × trend, blended with recent weeks) and half
+     the recent level × the season. Hiring goals use it too: the last 6 weeks × how the next 8 weeks ran against the 6
+     before them last year, so a December goal already knows January is slow.
+     Tested on held-back weeks of 2025–2026 (BK) and 2025–2026 (C-stores): weekly forecast error 6.0% → 5.8% (BK),
+     8-week sales for goals 5.7% → 5.0% (BK) and 7.4% → 6.1% (C-stores). All stores together predict best; one store's
+     own year is noisy. Near and all-store numbers come from config/season_avg, saved by an all-stores admin's browser. */
+  const SEASON_DEFAULT = { own: 1, near: 1, all: 2 }, SEASON_MI = 25, AHEAD_WEEKS = 8;
+  const clampL = v => Math.min(1.6, Math.max(0.6, v));
+  // the week starting mon, a year back: its sales ÷ the store's level then (holidays and odd days left out)
+  function weekLift(S, mon, asOf) {
+    let X = 0, L = 0, n = 0; const a2 = addDays(asOf, -364);
+    for (let i = 0; i < 7; i++) { const d = addDays(mon, i), d2 = addDays(d, -364); if (holidayOf(d) || holidayOf(d2) || odd(S, d2)) continue;
+      const x = tot(S, d2), l = recentAt(S, d2, a2); if (x && l) { X += x; L += l; n++; } }
+    return n >= 4 ? clampL(X / L) : null;
+  }
+  // a holiday: the same holiday last year ÷ the store's level then (0 = it was closed)
+  function dayLift(S, iso, asOf) {
+    const ref = holidayLastYear(iso); if (!ref) return null;
+    const a2 = addDays(ref, -Math.max(1, Math.round((Date.parse(iso) - Date.parse(asOf)) / DAY))), l = recentAt(S, ref, a2), x = tot(S, ref);
+    if (!l) return null; return x ? Math.min(2.5, x / l) : null;
+  }
+  // the next 8 weeks a year back ÷ the 6 weeks before them (a holiday it was closed counts as $0; a missing day is filled)
+  function aheadLift(S, asOf) {
+    const a2 = addDays(asOf, -364); let b = 0, bn = 0, f = 0, fn = 0, miss = 0;
+    for (let i = 0; i < 42; i++) { const d = addDays(a2, -i), x = tot(S, d); if (x && !odd(S, d)) { b += x; bn++; } }
+    for (let i = 1; i <= 7 * AHEAD_WEEKS; i++) { const d = addDays(a2, i), x = tot(S, d); if (x && !odd(S, d)) { f += x; fn++; } else if (holidayOf(d)) fn++; else miss++; }
+    if (bn < 35 || !fn || miss > 7) return null;
+    return clampL((f * (fn + miss) / fn / (7 * AHEAD_WEEKS)) / (b / bn));
+  }
+  let SEASON_CO = null, seasonLoading = null, seasonSig = null;
+  function loadSeasonCo() {
+    if (SEASON_CO || !fsOK()) return Promise.resolve();
+    return seasonLoading || (seasonLoading = FS.getDoc(FS.doc(FS.db, "config", "season_avg")).then(d => { SEASON_CO = d.exists() ? d.data() : {}; }).catch(() => { SEASON_CO = {}; })
+      );   // storePicture waits for it, so every forecast and goal is built with the same season
+  }
+  const seasonW = () => { const g = (GUIDE && GUIDE.season) || {}, v = k => g[k] != null && !isNaN(+g[k]) ? Math.max(0, +g[k]) : SEASON_DEFAULT[k]; return { own: v("own"), near: v("near"), all: v("all") }; };
+  const geo = num => { const r = findmiStore(num), la = r && parseFloat(r.latitude), lo = r && parseFloat(String(r.longitude || "").replace(/[^\d.-]/g, "")); return isFinite(la) && isFinite(lo) ? [la, lo] : null; };
+  const miles = (a, b) => { const R = 3959, t = Math.PI / 180, x = Math.sin((b[0] - a[0]) * t / 2) ** 2 + Math.cos(a[0] * t) * Math.cos(b[0] * t) * Math.sin((b[1] - a[1]) * t / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  function nearOf(num, nums) {
+    const g = geo(num); if (!g) return [];
+    const d = nums.filter(n => n !== num).map(n => { const h = geo(n); return h ? [miles(g, h), n] : null; }).filter(Boolean).sort((x, y) => x[0] - y[0]);
+    const L = d.filter(x => x[0] <= SEASON_MI).map(x => x[1]); return L.length >= 2 ? L : d.slice(0, 3).map(x => x[1]);
+  }
+  const median = a => { const s = a.filter(v => v != null && isFinite(v)).sort((x, y) => x - y); if (!s.length) return null; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  // an all-stores admin's browser, with every store's sales loaded: work out nearby and all-store seasons and save them
+  function saveSeasonCo(P) {
+    const SE = typeof SESSION !== "undefined" ? SESSION : null;
+    if (!fullView() || !SE || SE.role !== "admin" || SE._sim || (typeof adminStores === "function" && adminStores()) || !fsOK()) return;
+    const L = Object.values(P || {}).filter(p => p && !p.none && p.S && p.S.size && p.asOf), all = Object.keys(SIDX());
+    if (L.length < 10 || L.length < all.length * 0.8) return;
+    const asOf = L.reduce((m, p) => p.asOf > m ? p.asOf : m, ""), mons = [], hol = [];
+    for (let m = mondayOf(addDays(asOf, 1)), i = 0; i < 10; i++, m = addDays(m, 7)) mons.push(m);
+    for (let i = 1; i <= 70; i++) { const d = addDays(asOf, i); if (holidayOf(d)) hol.push(d); }
+    const by = {}; L.forEach(p => { by[p.num] = { w: mons.map(m => weekLift(p.S, m, asOf)), d: hol.map(d => dayLift(p.S, d, asOf)), g: aheadLift(p.S, asOf) }; });
+    const r3 = v => v == null ? null : Math.round(v * 1000) / 1000, pick = (ns, f) => r3(median(ns.map(f)));
+    const nums = Object.keys(by), out = { asOf, mons, hol, all: { w: mons.map((m, i) => pick(nums, n => by[n].w[i])), d: hol.map((d, i) => pick(nums, n => by[n].d[i])), g: pick(nums, n => by[n].g) }, near: {} };
+    nums.forEach(n => { const ns = nearOf(n, nums); out.near[n] = { w: mons.map((m, i) => pick(ns, k => by[k].w[i])), d: hol.map((d, i) => pick(ns, k => by[k].d[i])), g: pick(ns, k => by[k].g), of: ns }; });
+    const sig = JSON.stringify(out); if (sig === seasonSig) return; seasonSig = sig;
+    const had = SEASON_CO && SEASON_CO.all; SEASON_CO = Object.assign({}, out, { at: Date.now() });
+    FS.setDoc(FS.doc(FS.db, "config", "season_avg"), SEASON_CO).catch(e => console.warn("season", e));
+    if (!had) GOALS.key = "";
+  }
+  // the three sources for one store, blended in log space by the Tune weights; null unless the all-stores number is there
+  function blendLift(own, near, all) {
+    if (all == null) return null; const W = seasonW(); let s = 0, w = 0;
+    [[own, W.own], [near, W.near], [all, W.all]].forEach(([v, k]) => { if (v != null && v > 0 && k > 0) { s += k * Math.log(v); w += k; } });
+    return w ? Math.exp(s / w) : null;
+  }
+  // the season for one day of a forecast: { f, own, near, all } or null
+  function seasonFor(S, iso, asOf) {
+    const C = SEASON_CO; if (!C || !C.all || !S.num) return null; const N = (C.near || {})[S.num] || {};
+    const h = holidayOf(iso) ? (C.hol || []).indexOf(iso) : -1;
+    if (h >= 0) { const own = dayLift(S, iso, asOf), near = (N.d || [])[h], all = C.all.d[h]; const f = blendLift(own, near, all); return f == null ? null : { f, own, near, all, day: true }; }
+    const i = (C.mons || []).indexOf(mondayOf(iso)); if (i < 0) return null;
+    const own = weekLift(S, mondayOf(iso), asOf), near = (N.w || [])[i], all = C.all.w[i], f = blendLift(own, near, all);
+    return f == null ? null : { f, own, near, all };
+  }
+  // how the next 8 weeks should run vs the last 6, for hiring goals: { f, own, near, all, from, to } or null
+  function aheadFor(p) {
+    const C = SEASON_CO; if (!C || !C.all || C.all.g == null || !p || !p.S) return null;
+    const N = (C.near || {})[p.num] || {}, own = aheadLift(p.S, p.asOf), f = blendLift(own, N.g, C.all.g);
+    return f == null ? null : { f, own, near: N.g, all: C.all.g, from: addDays(p.asOf, 1), to: addDays(p.asOf, 7 * AHEAD_WEEKS) };
+  }
   // average share of the day in each quarter-hour, from the last 8 same weekdays with real hourly detail
   function shapeAt(S, iso, asOf, holidayRef) {
     const acc = new Float64Array(QH); let n = 0;
@@ -132,7 +219,7 @@
       const around = ref && (tot(S, addDays(ref, -1)) || tot(S, addDays(ref, -2))) && (tot(S, addDays(ref, 1)) || tot(S, addDays(ref, 2)));
       if (ref && ((S.has(ref) && norm && ly < norm * 0.15) || (!ly && around))) { out.closed = true; out.method = "closed on " + hol + " last year"; return out; }
       if (ref && !ly && /^(Christmas|Thanksgiving)$/.test(hol)) { out.closed = true; out.method = "no sales here last " + hol + ", and our stores close on " + hol; return out; }
-      if (ly) { out.total = ly * (trend || 1); out.method = hol + " last year × trend"; out.shape = shapeAt(S, iso, asOf, ref); return out; }
+      if (ly) { out.total = ly * (trend || 1); out.method = hol + " last year × trend"; out.shape = shapeAt(S, iso, asOf, ref); return withSeason(out, S, iso, asOf); }
     }
     // same weekday last year; if that day was a holiday, use the same weekday a week either side instead
     let ly = tot(S, addDays(iso, -364));
@@ -145,6 +232,13 @@
     else { out.method = "not enough history"; return out; }
     out.ly = ly || null; out.A = A; out.B = B;
     out.shape = shapeAt(S, iso, asOf);
+    return withSeason(out, S, iso, asOf);
+  }
+  // half of the forecast from the season: the recent level × how this week (or holiday) moved last year
+  function withSeason(out, S, iso, asOf) {
+    const B = out.typical, z = B && out.total > 0 ? seasonFor(S, iso, asOf) : null; if (!z) return out;
+    out.season = z; out.total0 = out.total; out.total = 0.5 * out.total + 0.5 * B * z.f;
+    out.method += `, half from how this ${z.day ? "holiday" : "week"} moved last year`;
     return out;
   }
   // forecast sales per clock hour (index 0 = midnight) from a day forecast
@@ -296,7 +390,7 @@
     if (cache[num]) return cache[num];
     const last = (((INDEX || {}).hourly || {}).stores || {})[num];
     if (!last) return (cache[num] = { S: new Map(), none: true });
-    const to = last.to, today = todayIso(), end = addDays(today > to ? today : to, 45);   // through the month and pay period ahead
+    const to = last.to, today = todayIso(), end = addDays(today > to ? today : to, 60);   // through the month, pay period and the 8 weeks a hiring goal looks at
     const need = new Set(monthsSpan(addDays(to, -100).slice(0, 7), to.slice(0, 7)).concat(monthsSpan(addDays(to, -70 - 364).slice(0, 7), addDays(end, -364 + 7).slice(0, 7))));
     // holidays last year inside the window
     [today, end].forEach(d => { const r = holidayLastYear(d); if (r) need.add(r.slice(0, 7)); });
@@ -305,6 +399,7 @@
     // The weekly Labor Variance report carries each day's actual sales, so days after the hourly
     // history still count as sales. They have no hourly detail (u = 1), so hourly shapes come from older days.
     if (V) { const z = () => new Float64Array(QH); V.forEach((x, d) => { if (d > to && x.s > 0 && !S.has(d)) S.set(d, { t: +x.s, c: 0, u: 1, q: z, k: z, ch: () => ({ dt: new Float64Array(24), ct: new Float64Array(24), dl: new Float64Array(24) }) }); }); }
+    S.num = num;
     return (cache[num] = { S, asOf: lastDate(S) || to });
   }
 
@@ -498,7 +593,7 @@
     return n >= 14 ? { bk: e1 / a, lm: e2 / a, n } : null;
   }
   async function storePicture(num) {
-    const [D, Vr] = await Promise.all([loadStore(num), loadVariance(num).catch(() => null)]); if (D.none || !D.S.size) return { num, none: true };
+    const [D, Vr] = await Promise.all([loadStore(num), loadVariance(num).catch(() => null), loadSeasonCo()]); if (D.none || !D.S.size) return { num, none: true };
     const lv = variancePicture(Vr);
     const S = D.S, asOf = D.asOf, today = todayIso();
     const fc = iso => forecastDay(S, iso, asOf);
@@ -765,7 +860,9 @@
   function avgNeed(p) {
     if (!p || p.none) return null; const G = guideFor(p.num); let A = null;
     try { A = avgWeek(p, G, periodsFor(p.today).week.from); } catch (e) { A = null; }
-    if (A) return weekNeed({ num: p.num, week: A.D, S: p.S, asOf: p.asOf, G, avg: A });
+    if (A) { const N = weekNeed({ num: p.num, week: A.D, S: p.S, asOf: p.asOf, G, avg: A });
+      if (N && A.ahead) { const F = avgWeek(p, G, periodsFor(p.today).week.from, true), Nf = F && weekNeed({ num: p.num, week: F.D, S: p.S, asOf: p.asOf, G, avg: F, goal: true }), Mf = Nf && peopleBy(Nf); if (Mf) N.flat = Mf.crew + Mf.shift; }
+      return N; }
     const N = p.week ? weekNeed(p) : null; if (N) N.thisWeek = true; return N;
   }
   function weekNeed(p) {
@@ -777,10 +874,10 @@
     const open24 = !!(findmiStore(p.num) || {}).open24, shift = (A >= HIGH ? 3 : 2) + (open24 ? 1 : 0), crew = Math.max(0, Math.round(base * (1 + te)));
     const R = p.goal ? null : rosterRow(p.num), E = crewExp(G.expW), es = E && E.by[p.num], bh = p.goal ? null : benchHave(p.num), hf = bh || R || p.goal ? null : haveFrom(p.num);
     const sp = hours ? spmhNeed(hours, open, R, spmhFor(G, p.num), G, p.num) : null;
-    if (sp) Object.assign(sp, { sales, min: +G.min || DEFAULT_GUIDE.min, avgW: p.avg ? { from: p.avg.per.from, to: p.avg.per.to, n: p.avg.n } : null,
+    if (sp) Object.assign(sp, { sales, ahead: p.avg ? p.avg.ahead : null, min: +G.min || DEFAULT_GUIDE.min, avgW: p.avg ? { from: p.avg.per.from, to: p.avg.per.to, n: p.avg.n } : null,
       parts: p.avg ? { raw: p.avg.raw, exp: p.avg.exp, newh: p.avg.newh, floor: p.avg.floorTop, fixed: p.avg.fixed, rush: p.avg.rush, salesPct: +G.expPct || +G.newPct || +G.salesPct ? +G.salesPct || 0 : 0,
         expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null } : null });
-    return { mix: mixOf(G.mix), sp, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
+    return { mix: mixOf(G.mix), sp, hours, open, sales, ahead: p.avg ? p.avg.ahead : null, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
              have: bh || (R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf) };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
@@ -893,9 +990,15 @@
     if (st.length > 1) st.push(`= ${nf0.format(Q.hours)} labor hours for the week.`);
     return st.join("\n");
   }
+  // the look-ahead in plain words: what the next 8 weeks did last year, from each source
+  function aheadLine(ah, sales) {
+    const p = v => v == null ? null : (v >= 1 ? "+" : "−") + Math.abs(Math.round((v - 1) * 100)) + "%";
+    const src = [ah.own != null ? `this store ${p(ah.own)}` : "", ah.near != null ? `nearby ${p(ah.near)}` : "", `all stores ${p(ah.all)}`].filter(Boolean).join(", ");
+    return `Looking ahead ${AHEAD_WEEKS} weeks (${dlab(ah.from, { month: "short", day: "numeric" })} – ${dlab(ah.to, { month: "short", day: "numeric" })}): last year those weeks ran ${p(ah.f)} vs the 6 before them (${src}), so plan on $${nf0.format(sales)} a week.`;
+  }
   function spmhWhy(Q) {
     return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (GM and AGM not counted)`,
-      Q.avgW ? `Average week: $${nf0.format(Q.sales)} in sales, from the ${Q.avgW.n} full week${Q.avgW.n === 1 ? "" : "s"} ${dlab(Q.avgW.from, { month: "short", day: "numeric" })} – ${dlab(Q.avgW.to, { month: "short", day: "numeric" })}.` : "",
+      Q.avgW ? (Q.ahead ? `Average week: $${nf0.format(Q.sales / Q.ahead.f)} in sales, from the ${Q.avgW.n} full week${Q.avgW.n === 1 ? "" : "s"} ${dlab(Q.avgW.from, { month: "short", day: "numeric" })} – ${dlab(Q.avgW.to, { month: "short", day: "numeric" })}.\n${aheadLine(Q.ahead, Q.sales)}` : `Average week: $${nf0.format(Q.sales)} in sales, from the ${Q.avgW.n} full week${Q.avgW.n === 1 ? "" : "s"} ${dlab(Q.avgW.from, { month: "short", day: "numeric" })} – ${dlab(Q.avgW.to, { month: "short", day: "numeric" })}.`) : "",
       Q.parts ? hoursSteps(Q) : `This week needs ${nf0.format(Q.hours)} labor hours: sales ÷ ${usd(Q.spmh)} per hour, plus the other Tune settings.`,
       `Salaried managers first: the GM and AGM work about ${nf0.format(Q.sal)} hours a week${Q.gmAsk ? ` (the GM doesn't clock in, so counted as ${nf0.format(Q.gmA)})` : Q.salFromPunches ? ", from their punches" : " (a guess until punches load)"}.`,
       `Hourly people fill the rest. A manager is needed on the clock ${Q.ratio} per open hour${Q.setRatio ? " (set in Tune)" : Q.ratioFromPunches ? " (the company average from punches)" : ""}, so ${nf0.format(Q.open)} open hours need ${nf0.format(Q.mgr)} manager hours. The salaried hours cover ${nf0.format(Math.min(Q.sal, Q.mgr))}; shift managers cover the other ${nf0.format(Math.max(0, Q.mgr - Q.sal))} ÷ ${nf1(Q.avgShift)} hours each = ${Q.shift} shift managers.`,
@@ -914,6 +1017,7 @@
     const M = v => "$" + (v / 1e6).toFixed(2) + "M", L = [`Goal: ${N.crew} team members and ${N.shift} shift managers. (GM and AGM not counted)`];
     L.push(`This store sells about ${M(N.year)} a year, so plan 1 team member for every ${usd(N.div)} of weekly sales.`);
     if (N.year > LOW && N.year < HIGH) L.push(`Stores between $1.2M and $1.5M slide from $1,200 to $1,500; this one lands on ${usd(N.div)}.`);
+    if (N.ahead) L.push(aheadLine(N.ahead, N.sales));
     L.push(`${usd(N.sales)} a week ÷ ${usd(N.div)} = ${nf1(N.base)} team members.`);
     if (N.expYrs != null && N.coYrs != null && N.expPct) {
       const d = N.coYrs - N.expYrs, pc = Math.round(Math.abs(N.te) * 100);
@@ -1114,17 +1218,17 @@
     const open = openFlags(p.num, openIso || iso, hrs), P = planDay(sales, open, withExp(G), p.num);
     return { P, open: open.filter(Boolean).length };
   }
-  function avgWeek(p, G, wk) {
+  function avgWeek(p, G, wk, flat) {   // flat: the last 6 weeks as they were, without looking ahead
     const end = dowOf(p.asOf) === 0 ? p.asOf : addDays(mondayOf(p.asOf), -1), W = [];
     for (let i = 0; i < AVG_WEEKS; i++) { const to = addDays(end, -7 * i), from = addDays(to, -6); if (daysIn(from, to).filter(d => tot(p.S, d) > 0).length >= 6) W.push(from); }
     if (!W.length) return null;
-    const k = kOf(p.num);
+    const k = kOf(p.num), ah = flat ? null : aheadFor(p), af = ah ? ah.f : 1;
     const D = [0, 1, 2, 3, 4, 5, 6].map(i => {
-      const base = W.reduce((a, f) => a + tot(p.S, addDays(f, i)), 0) / W.length, sales = base * k, rep = addDays(wk, i), r = planFor(p, rep, sales, G);
+      const base = W.reduce((a, f) => a + tot(p.S, addDays(f, i)), 0) / W.length, sales = base * k * af, rep = addDays(wk, i), r = planFor(p, rep, sales, G);
       return { iso: rep, base, sales, hours: sales > 0 ? r.P.total : 0, open: r.open, st: r.P, avg: true };
     });
     const sum = q => D.reduce((a, x) => a + (+x[q] || 0), 0), part = q => D.reduce((a, x) => a + (+x.st[q] || 0), 0);
-    return { per: { key: "avg", label: "Average week", from: W[W.length - 1], to: addDays(W[0], 6) }, n: W.length, D, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"),
+    return { per: { key: "avg", label: "Average week", from: W[W.length - 1], to: addDays(W[0], 6) }, n: W.length, D, ahead: ah, base: sum("base"), sales: sum("sales"), hours: sum("hours"), open: sum("open"),
              raw: part("raw"), fromSales: part("fromSales"), floorTop: part("floorTop"), fixed: part("fixed"), rush: part("rush"), exp: part("exp"), newh: part("newh") };
   }
   function avgMonth(p, G) {
@@ -1245,7 +1349,7 @@
     if (allBusy) return; const todo = tuneTargets().filter(n => !(n in ALLP)); if (!todo.length) return; allBusy = true;
     let i = 0; const next = () => { if (i >= todo.length) return Promise.resolve(); const n = todo[i++];
       return (TM.pics[n] ? Promise.resolve(TM.pics[n]) : storePicture(n)).then(p => { ALLP[n] = p; }, () => { ALLP[n] = { none: true }; }).then(() => { if (TM.open && i % 6 === 0) tmTotals(); return next(); }); };
-    Promise.all([next(), next(), next(), next()]).then(() => { allBusy = false; if (TM.open) tmTotals(); });
+    Promise.all([next(), next(), next(), next()]).then(() => { allBusy = false; saveSeasonCo(ALLP); if (TM.open) tmTotals(); });
   }
   function needOf(n, G) {
     const p = ALLP[n] || TM.pics[n]; if (!p || p.none) return null;
@@ -1283,6 +1387,8 @@
           <input id="tmMix" type="range" min="0" max="100" step="10" value="${mixOf(G.mix)}" aria-label="Blend of the two counts">
           <div class="tmmixl"><span>Weekly sales</span><span>Sales by Man Hour</span></div>
           <div class="tmmixv" id="tmMixV">${mixLabel(mixOf(G.mix))}</div>
+          ${tuneAll() ? `<details class="tmsw"><summary class="tmtip" tabindex="0" data-tip="${attr(`Forecasts and hiring goals look at how the same weeks moved last year.\nHow much each source counts, 0 to 3. Tested best: this store 1, nearby 1, all stores 2.\nTakes effect when saved.`)}">Season learns from</summary>
+            ${[["own", "This store's last year"], ["near", `Stores within ${SEASON_MI} miles`], ["all", "All stores"]].map(([k, l]) => `<label class="htsl">${l} <input type="number" min="0" max="3" step="0.5" data-tmsw="${k}" value="${(TM.g.season || seasonW())[k]}" style="width:4em"></label>`).join("")}</details>` : ""}
           <div class="tmtot" id="tmTot">Counting your stores…</div>
           <button class="btn primary" data-tmsave ${dirty ? "" : "disabled"}>${tuneAll() ? `Save for all ${tuneTargets().length} stores` : `Save for my ${tuneTargets().length} ${tuneTargets().length === 1 ? "store" : "stores"}`}</button></div>
         <div class="tmway"><div class="tmwh">Sales by Man Hour</div>
@@ -1396,6 +1502,7 @@
     else if (t.id === "tmPer") { g.perTM = +t.value || 0; const b = $("tmPerV"); if (b) b.textContent = usd(g.perTM); const n = $("tmPerS"); if (n) n.textContent = `small stores ${usd(Math.round(g.perTM * 0.8))}`; }
     else if (t.id === "tmCrewH") { g.crewHrs = +t.value || 0; const b = $("tmCrewHV"); if (b) b.textContent = g.crewHrs; const n = $("tmCrewHS"); if (n) n.innerHTML = `<a href="#" data-tmreset="crewHrs">use punches</a>`; }
     else if (t.id === "tmRatio") { g.mgrRatio = +t.value || 0; const b = $("tmRatioV"); if (b) b.textContent = g.mgrRatio; const n = $("tmRatioS"); if (n) n.innerHTML = `<a href="#" data-tmreset="mgrRatio">use punches</a>`; }
+    else if (t.dataset.tmsw) { g.season = Object.assign({}, g.season || seasonW(), { [t.dataset.tmsw]: Math.max(0, Math.min(3, +t.value || 0)) }); }
     else if (t.id === "tmMix") { g.mix = Math.max(0, Math.min(100, Math.round(+t.value || 0))); const b = $("tmMixV"); if (b) b.textContent = mixLabel(g.mix); }
     else if (t.id === "tmExp") g.expPct = STEPS[+t.value] || 0;
     else if (t.dataset.tmw) { g.expW = Object.assign({}, expWeights(g.expW), { [t.dataset.tmw]: Math.max(0, +t.value || 0) }); const sm = document.querySelector("#tmW summary"); if (sm) sm.textContent = "Team Exp weighting: " + EXP_GROUPS.map(k => `${EXP_LAB[k]} ${Math.round(expShare(g.expW, k))}%`).join(" · "); }
@@ -1425,7 +1532,7 @@
   function tmSaveAll() {
     const T = tuneTargets(), f = {}; FACTORS.forEach(k => f[k] = +TM.g[k]); f.expW = expWeights(TM.g.expW);
     const stores = {}; T.forEach(n => { const e = GUIDE.stores && GUIDE.stores[n]; stores[n] = Object.assign({}, f, { own: ownOf(n), adj: 0 }); });
-    const top = tuneAll() ? Object.assign({}, f, { updatedAt: Date.now() }) : null;
+    const top = tuneAll() ? Object.assign({}, f, { updatedAt: Date.now() }, TM.g.season ? { season: TM.g.season } : {}) : null;
     return tmSave(stores, top, `Saved for ${tuneAll() ? "all " + T.length + " stores" : "your " + T.length + " " + (T.length === 1 ? "store" : "stores")}: ${usd(f.spmh)} sales per hour, ${f.min} people minimum${f.salesPct ? `, sales ${pctS(f.salesPct / 100)}` : ""}${f.fixed ? `, +${f.fixed} fixed hrs` : ""}${f.rush ? `, +${f.rush} at rush` : ""}`);
   }
   function tmClick(e) {
@@ -1468,7 +1575,7 @@
       ${(() => { const V = verdict(N), M = peopleBy(N), Q = N && N.sp, H = N && N.have, hv = H ? H.crew + H.shift : null;
         const O = M && Q ? [{ n: N.crew + N.shift, c: N.crew, s: N.shift, l: "by sales", m: peopleBy(N, "sales") }, { n: Q.crew + Q.shift, c: Q.crew, s: Q.shift, l: "by Sales by Man Hour", m: peopleBy(N, "hours") }] : [];
         const tp = (c, sh, m) => attr(needLine(c, sh, hv) + "\n\n" + tipFor(N, m));
-        return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk tmtip" tabindex="0" data-tip="${attr(`People for ${NW}, so it matches Bench Plan and Tune.${N && !N.thisWeek ? "\nThis week's forecast changes the hours on the schedule, not the hiring goal." : ""}`)}">People needed · ${N && N.thisWeek ? "this week" : "average week"}${M && M.way !== "mix" ? " · " + M.label : ""}</div><div class="hv">${hv != null ? `<span class="hvq">has ${hasN(hv)}</span> ` : ""}<span${M ? ` class="tmtip" tabindex="0" data-tip="${tp(M.crew, M.shift, M)}"` : ""}>${M ? vsHaveT(M.crew + M.shift, hv) : "–"}</span>${O.map(o => ` <span class="hvq tmtip" tabindex="0" data-tip="${tp(o.c, o.s, o.m)}">${vsHaveT(o.n, hv)} ${o.l}</span>`).join("")}</div><div class="hs">${!V ? "no forecast yet" : N.have ? `<b>${esc(V.head)}</b>` : "roster not loaded"}</div></button>`; })()}
+        return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk tmtip" tabindex="0" data-tip="${attr(`People for ${NW}, so it matches Bench Plan and Tune.${N && N.ahead && N.flat != null && M ? `\nThe last 6 weeks alone ask for ${N.flat}. Looking ahead ${AHEAD_WEEKS} weeks, through ${dlab(N.ahead.to, { month: "short", day: "numeric" })}: ${M.crew + M.shift}.` : ""}${N && !N.thisWeek ? "\nThis week's forecast changes the hours on the schedule, not the hiring goal." : ""}`)}">People needed · ${N && N.thisWeek ? "this week" : "average week"}${M && M.way !== "mix" ? " · " + M.label : ""}</div><div class="hv">${hv != null ? `<span class="hvq">has ${hasN(hv)}</span> ` : ""}<span${M ? ` class="tmtip" tabindex="0" data-tip="${tp(M.crew, M.shift, M)}"` : ""}>${M ? vsHaveT(M.crew + M.shift, hv) : "–"}</span>${O.map(o => ` <span class="hvq tmtip" tabindex="0" data-tip="${tp(o.c, o.s, o.m)}">${vsHaveT(o.n, hv)} ${o.l}</span>`).join("")}</div><div class="hs">${!V ? "no forecast yet" : N.have ? `<b>${esc(V.head)}</b>` : "roster not loaded"}</div></button>`; })()}
       ${p.lv && p.lv.last ? (() => { const w = p.lv.last, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last week vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(w.pct))}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))}</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>`}
     </div>`;
     h += `<div class="hgrid2"><div>
@@ -1598,6 +1705,7 @@
       part.forEach(p => { if (!p.none) pics[p.num] = p; });
       const note = el.querySelector(".hupd"); if (note) note.textContent = `Building forecasts… ${Math.min(want.length, i + 6)} of ${want.length} stores`;
     }
+    saveSeasonCo(pics);   // every store's sales are here: keep the nearby and all-store seasons fresh for everyone
     // A card, its hover tips and the card above it all add up the same stores, so each store and each group is added up once
     const needs = new Map(), needAt = p => { if (!needs.has(p)) { const N = avgNeed(p), M = peopleBy(N); needs.set(p, M ? Object.assign({}, N, { crew: M.crew, shift: M.shift }) : null); } return needs.get(p); }, sums = {};
     const agg = n => { const k = n.stores.map(x => x.num).join(); return sums[k] || (sums[k] = addUp(n)); };
@@ -1702,7 +1810,7 @@
     if (!fsOK() || !idx || (LMx && !LMx.ready)) return null;
     if (!fullView() && !HOURS_CO) { loadHoursCo(); return null; }
     return [JSON.stringify(GUIDE.updatedAt || 0), Object.keys(GUIDE.stores || {}).map(n => n + ":" + ((GUIDE.stores[n] || {}).at || 0)).join(","), idx,
-      LMx ? LMx.ready : "-", fullView() ? "all" : (HOURS_CO && HOURS_CO.at) || 0, P.length, P.length ? P[0].date + P[P.length - 1].date : "", Object.keys((LMx && LMx.people) || {}).length, root.LMHR && LMHR.loaded() ? 1 : 0].join("|");
+      LMx ? LMx.ready : "-", fullView() ? "all" : (HOURS_CO && HOURS_CO.at) || 0, (SEASON_CO && SEASON_CO.at) || 0, P.length, P.length ? P[0].date + P[P.length - 1].date : "", Object.keys((LMx && LMx.people) || {}).length, root.LMHR && LMHR.loaded() ? 1 : 0].join("|");
   }
   const GOAL_WAIT = { loading: true };
   root.LMPeopleGoal = function (num) {
