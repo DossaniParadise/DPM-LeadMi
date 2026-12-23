@@ -411,3 +411,12 @@ test("the total fsync.js asks for after a bulk change: own stores only", async (
     await assertSucceeds(total(admin(), col));
   }
 });
+
+test("a Director or District Manager reads the people of their own C-stores, by code, and no others", async () => {
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "labor_hr_store", s), { v: 2, cs: true, store: s, rows: [] }); });
+  for (const db of [as("director", ["PQS05", ""]), as("coach", ["PQS05", ""]), as("admin", ["PQS05"], { lmScope: "cstore" })]) {
+    await assertSucceeds(getDocs(query(collection(db, "labor_hr_store"), where("store", "in", ["PQS05"]))));
+    await assertFails(getDoc(doc(db, "labor_hr_store", "STS"))); await assertFails(getDoc(doc(db, "labor_hr", "roster")));
+  }
+  await assertFails(getDoc(doc(gm(), "labor_hr_store", "PQS05")));
+});

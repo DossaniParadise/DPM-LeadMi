@@ -7,7 +7,8 @@
   "use strict";
   const NODO = "No Director of Operations", NODM = "No District Manager";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const strip = n => String(n == null ? "" : n).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  // C-stores go by a code (PQS05, STS), not a number: C-stores and car washes are both numbered from 1
+  const strip = n => /^[A-Z]{3}\d*$/.test(String(n)) ? String(n) : String(n == null ? "" : n).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const G = {   // index.html's globals, read late (this file loads before some of them are set)
     session() { try { return typeof SESSION !== "undefined" ? SESSION : null; } catch (e) { return null; } },
@@ -30,9 +31,9 @@
   /* ---------- the stores and the tree ---------- */
   let memo = { key: null, list: [] };
   // Every store this person can see: FindMi's (through LM.stores) plus any store that only shows up in the punches.
-  function stores() {
-    const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session();
-    const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll()].join("|");
+  function every() {
+    const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session(), C = root.LMCStore;
+    const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll(), C ? C.key() : ""].join("|");
     if (memo.key === key && memo.list.length) return memo.list;
     const out = {};
     Object.entries(known).forEach(([k, s]) => {
@@ -45,20 +46,46 @@
       const num = numOf(p.store, known); if (!num || out[num] || !inScope(num)) return;
       out[num] = { num, name: "Store " + num, dm: NODM, do: NODO, punchOnly: true };
     });
+    // C-stores stand in the same tree, marked cs. They are in no list of BK stores (storeIndex, LM.stores), so BK's numbers never add them in.
+    if (C) C.rows().forEach(r => { out[r.code] = { num: r.code, name: r.name, dm: r.dm || NODM, do: r.do || NODO, cs: true }; });
     const last = (x, none) => x === none ? 1 : 0;
     const list = Object.values(out).sort((a, b) => last(a.do, NODO) - last(b.do, NODO) || a.do.localeCompare(b.do)
       || last(a.dm, NODM) - last(b.dm, NODM) || a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name) || a.num.localeCompare(b.num, undefined, { numeric: true }));
     memo = { key, list };
     return list;
   }
-  function storeByNum(num) { num = strip(num); return stores().find(s => s.num === num) || null; }
+  /* The All / Fast food / C-store toggle. Fast food is Burger King and Subway; C-store is C-stores and car washes.
+     It narrows every tab's tree at once, and with it what the cards add up. It never changes how a store is worked out.
+     Only someone with both kinds of stores gets it; a browser tab starts on All and keeps its pick until it's closed. */
+  const SHOW_KEY = "leadmi-show", KINDS = [["all", "All"], ["ff", "Fast food"], ["cs", "C-store"]];
+  let show = "all", shown = { from: null, show: "", list: [] };
+  try { const v = sessionStorage.getItem(SHOW_KEY); if (KINDS.some(k => k[0] === v)) show = v; } catch (e) {}
+  const mixed = () => { const L = every(); return L.some(s => s.cs) && L.some(s => !s.cs); };
+  const showing = () => show !== "all" && mixed() ? show : "all";
+  function setShow(v) { show = v; try { sessionStorage.setItem(SHOW_KEY, v); } catch (e) {} }
+  // the stores on screen: every one this person can see, narrowed by the toggle
+  function stores() {
+    const L = every(), k = showing(); if (k === "all") return L;
+    if (shown.from !== L || shown.show !== k) shown = { from: L, show: k, list: L.filter(s => !!s.cs === (k === "cs")) };
+    return shown.list;
+  }
+  // a link or search to a store the toggle is hiding turns the toggle back to All
+  function reach(p) {
+    const hit = s => p.store ? s.num === strip(p.store) : p.dm ? s.dm === p.dm : !p.do || s.do === p.do;
+    if (!stores().some(hit) && every().some(hit)) setShow("all");
+  }
+  const toggle = () => mixed() ? `<div class="org-show"><div class="seg" role="group" aria-label="Which stores to show">${KINDS.map(([k, t]) => `<button type="button" data-orgshow="${k}" class="${k === showing() ? "on" : ""}" aria-pressed="${k === showing()}">${t}</button>`).join("")}</div></div>` : "";
+  function storeByNum(num) { num = strip(num); return every().find(s => s.num === num) || null; }
   const node = (kind, name, list, extra) => Object.assign({ kind, name, stores: list, nums: new Set(list.map(s => s.num)) }, extra || {});
   function dosOf(list) { return [...new Set(list.map(s => s.do))]; }
   function dmsOf(list) { return [...new Set(list.map(s => s.dm))]; }
   function subOf(n) {
-    if (n.kind === "all") return `${plural(dosOf(n.stores).length, "Director")} of Operations · ${plural(n.stores.length, "store")}`;
-    if (n.kind === "do") return `${plural(dmsOf(n.stores).length, "District Manager")} · ${plural(n.stores.length, "store")}`;
-    if (n.kind === "dm") return plural(n.stores.length, "store");
+    const cs = n.stores.filter(s => s.cs).length, bk = n.stores.length - cs, st = [bk || !cs ? plural(bk, "store") : "", cs ? plural(cs, "C-store") : ""].filter(Boolean).join(" · ");
+    // C-stores with nobody over them don't add a Director or District Manager to the count
+    const named = (k, no) => new Set(n.stores.filter(s => !(s.cs && s[k] === no)).map(s => s[k])).size;
+    if (n.kind === "all") return `${plural(named("do", NODO), "Director")} of Operations · ${st}`;
+    if (n.kind === "do") return `${plural(named("dm", NODM), "District Manager")} · ${st}`;
+    if (n.kind === "dm") return st;
     return "";
   }
   // The highest level this person can stand on: the office sees the whole company; a Director their own; a DM their district; a one-store GM their store.
@@ -84,19 +111,23 @@
     const level = st ? "store" : dm ? "dm" : dO ? "do" : "all";
     return { level, floor: fl, do: dO || "", dm: dm || "", store: st ? st.num : "", storeRow: st };
   }
+  const soloDm = p => p.do === NODO && !!p.dm && p.dm !== NODM;   // a District Manager with no Director over them
   // the nodes at a place: the one in focus, the ones above it, and the cards under it
   function at(p) {
     p = p || place();
     const L = stores(), all = node("all", "All Directors", L);
     const doN = p.do ? node("do", p.do, L.filter(s => s.do === p.do)) : null;
     const dmN = p.dm ? node("dm", p.dm, L.filter(s => s.dm === p.dm && (!p.do || s.do === p.do))) : null;
-    const kidsOf = n => n.kind === "all" ? dosOf(n.stores).map(d => node("do", d, n.stores.filter(s => s.do === d)))
+    // A District Manager with no Director stands on the Directors' row, straight under the company. Only stores with neither get a "No Director" card.
+    const doCards = L => dosOf(L).flatMap(d => { const mine = L.filter(s => s.do === d), own = d === NODO ? mine.filter(s => s.dm !== NODM) : [], rest = mine.filter(s => !own.includes(s));
+      return (rest.length ? [node("do", d, rest)] : []).concat(dmsOf(own).map(m => node("dm", m, own.filter(s => s.dm === m), { do: d }))); });
+    const kidsOf = n => n.kind === "all" ? doCards(n.stores)
       : n.kind === "do" ? dmsOf(n.stores).map(d => node("dm", d, n.stores.filter(s => s.dm === d), { do: n.name }))
       : n.kind === "dm" ? n.stores.map(s => node("store", s.name, [s], { num: s.num, row: s, do: s.do, dm: s.dm })) : [];
     const focus = p.level === "store" ? dmN || doN || all : p.level === "dm" ? dmN : p.level === "do" ? doN : all;
     const above = [];
     if (RANK[p.floor] === 0 && p.level !== "all") above.push(all);
-    if (doN && RANK[p.floor] <= 1 && RANK[p.level] > 1) above.push(doN);
+    if (doN && !soloDm(p) && RANK[p.floor] <= 1 && RANK[p.level] > 1) above.push(doN);
     if (dmN && p.level === "store" && RANK[p.floor] <= 2) above.push(dmN);
     return { place: p, all, focus, above, kids: kidsOf(focus), here: p.level === "store" ? node("store", p.storeRow.name, [p.storeRow], { num: p.storeRow.num, row: p.storeRow, do: p.do, dm: p.dm }) : focus };
   }
@@ -113,6 +144,7 @@
   }
   function go(p) {
     p = Object.assign({ do: "", dm: "", store: "" }, p || {});
+    reach(p);
     try { if (typeof savePlace === "function") savePlace(p); } catch (e) { console.warn("place", e); }
     const t = G.tab(), fn = listeners[t];
     if (fn) fn(p);
@@ -124,7 +156,7 @@
   function pill(n) { return `<div class="anc" tabindex="0" role="button" data-orgp="${enc(n)}"><span class="kind ${n.kind === "all" ? "vp" : n.kind}">${n.kind === "all" ? "All" : n.kind.toUpperCase()}</span>${esc(n.name)}</div>`; }
   function leafHead(n, label) {
     const k = n.kind === "all" ? "vp" : n.kind;
-    return `<div class="lh"><span class="kind ${k}">${label || (n.kind === "all" ? "All" : n.kind === "store" ? "Store" : n.kind.toUpperCase())}</span><div class="grow"><div class="ttl">${esc(n.name)}${n.kind === "store" ? ` <span class="org-num">#${esc(n.num)}</span>` : ""}</div></div></div>`;
+    return `<div class="lh"><span class="kind ${k}">${label || (n.kind === "all" ? "All" : n.kind === "store" ? "Store" : n.kind.toUpperCase())}</span><div class="grow"><div class="ttl">${esc(n.name)}${n.kind === "store" && !csOnly(n) ? ` <span class="org-num">#${esc(n.num)}</span>` : ""}</div></div></div>`;
   }
   /* opts:
        card(n)   -> what a card under the focus says (HTML)
@@ -136,23 +168,38 @@
   // "Up one level": store > its District Manager > its Director > the whole company, never above your own level.
   function upBtn(A) {
     const p = A.place; if (RANK[p.level] <= RANK[p.floor]) return "";
-    const to = p.level === "store" ? { do: p.do, dm: p.dm, store: "" } : p.level === "dm" ? { do: p.do, dm: "", store: "" } : { do: "", dm: "", store: "" };
-    const name = p.level === "store" ? p.dm : p.level === "dm" ? p.do : "All Directors";
+    const to = p.level === "store" ? { do: p.do, dm: p.dm, store: "" } : p.level === "dm" && !soloDm(p) ? { do: p.do, dm: "", store: "" } : { do: "", dm: "", store: "" };
+    const name = p.level === "store" ? p.dm : p.level === "dm" && !soloDm(p) ? p.do : "All Directors";
     return `<div class="org-upbar"><button type="button" class="org-up" data-orgp="${esc(JSON.stringify(to))}" aria-label="Up one level, to ${esc(name)}"><span class="org-up-ar" aria-hidden="true">↑</span><span><b>Up one level</b><span class="org-up-to">${esc(name)}</span></span></button></div>`;
   }
+  const csOnly = n => !!(n && n.stores.length && n.stores.every(s => s.cs));
+  // A tab's own words only ever cover its BK stores. C-stores have their own words (cstore.js) until their formulas arrive.
+  function withCs(opts) {
+    const o = Object.assign({}, opts || {}), C = root.LMCStore; if (!C) return o;
+    const bkOf = n => { const L = n.stores.filter(s => !s.cs); return L.length === n.stores.length ? n : Object.assign({}, n, { stores: L, nums: new Set(L.map(s => s.num)) }); };
+    const wrap = (f, mine) => n => csOnly(n) ? mine(n) : `${f ? f(bkOf(n)) || "" : ""}${n.stores.some(s => s.cs) ? C.note(n) : ""}`;
+    o.card = wrap(o.card, C.card); o.focus = wrap(o.focus, C.card);
+    const chip = o.chip, panel = o.panel;
+    o.chip = n => csOnly(n) ? "" : chip ? chip(n) : ""; o.panel = n => csOnly(n) ? C.panel(n) : panel ? panel(n) : "";
+    return o;
+  }
+  // true where everything on screen is C-stores: a tab then draws this ladder alone, without its BK numbers on top
+  const atCs = () => stores().length > 0 && csOnly(at().here);
+  // the whole view for a tab standing on C-stores
+  function csView(el) { el.innerHTML = chart({}); bind(el); }
   function chart(opts) {
-    const A = at(), p = A.place, o = opts || {};
+    const A = at(), p = A.place, o = withCs(opts);
     const cls = o.leafClass ? " " + o.leafClass : "";
     if (!stores().length) return `<div class="empty">${esc(o.empty || "No stores yet.")}</div>`;
     if (p.level === "store") {
       const sibs = p.floor === "store" ? [] : A.kids;
-      return `${upBtn(A)}<div class="org org-at-store">
+      return `${toggle()}${upBtn(A)}<div class="org org-at-store">
         ${A.above.length ? `<nav class="org-crumbs" aria-label="Where you are">${A.above.map(pill).join('<span class="org-sep">›</span>')}</nav>` : ""}
-        ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b> <span class="org-num">#${esc(n.num)}</span>${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
+        ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b>${csOnly(n) ? "" : ` <span class="org-num">#${esc(n.num)}</span>`}${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
     const f = A.focus;
-    return `${upBtn(A)}<div class="chart org">
+    return `${toggle()}${upBtn(A)}<div class="chart org">
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
         ${o.focus ? o.focus(f) : ""}</div>
@@ -164,6 +211,8 @@
     if (!el) return;
     const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
     if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
+    el.querySelectorAll("[data-orgshow]").forEach(b => b.addEventListener("click", () => { setShow(b.dataset.orgshow); const t = G.tab(), fn = listeners[t]; if (fn) fn(place());
+      const again = [...document.querySelectorAll(`[data-orgshow="${show}"]`)].find(x => x.offsetParent); if (again) again.focus({ preventScroll: true }); }));
     el.querySelectorAll("[data-orgp]").forEach(t => {
       const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
         if (e && e.type === "click" && e.target.closest("[data-tip]") && e.target.closest("[data-tip]") !== t && matchMedia("(hover: none)").matches) return;   /* phones: a tap on a number shows its tip; tap the card's name to open it */
@@ -223,5 +272,5 @@
     idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
   };
 
-  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
+  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);

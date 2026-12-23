@@ -1555,6 +1555,10 @@
   async function drawHome() {
     const el = $("homeView"); if (!el) return;
     const seq = ++renderSeq;
+    if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: no sales or forecasts of theirs yet, and none of BK's
+      LMOrg.on("home", () => renderHome());
+      el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg")); return;
+    }
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();
     await loadCrewCo();   // the company crew average, for anyone who sees only some stores

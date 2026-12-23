@@ -584,7 +584,8 @@
       LM.costs = costs;   // null for an admin, who works costs out from the pay rates
       LM.oldRates = oldRates && oldRates.exists() ? oldRates.data().rates || {} : Object.fromEntries([].concat(...mine.map(d => d.old || [])).map(o => [o.e, { rate: o.rate, role: o.role }]));
       LM.addrOk = addrOk && addrOk.exists() ? addrOk.data().ok || {} : {};
-      LM.hrByEid = {}; Object.values(hrCopies).forEach(d => (d.rows || []).forEach(r => LM.hrByEid[r.e] = r));
+      LM.hrByEid = {}; Object.values(hrCopies).forEach(d => (d.rows || []).forEach(r => { if (r.e) LM.hrByEid[r.e] = r; }));
+      LM.csCopies = Object.values(hrCopies).filter(d => d.cs);   // C-store people for everyone but an all-stores admin (cstore.js)
       LM.hrLinks = hrl && hrl.exists() ? Object.assign({ links: {}, rejects: {} }, hrl.data()) : { links: {}, rejects: {} };
       LM.hrRows = hr && hr.exists() ? (hr.data().rows || []) : []; LM.hrFile = hr && hr.exists() ? { at: hr.data().at, by: hr.data().by, file: hr.data().file } : null;
       LM.people = {}; Object.entries(peopleById).forEach(([id, p]) => LM.people[id] = Object.assign({ _id: id }, p));
@@ -655,6 +656,11 @@
       const groups = byStore(rows, r => (LM.people[r.e] || {}).store);
       next.hr = copy(next.hr, groups, hash(JSON.stringify(groups)), "labor_hr_store", s => s, {});
     }
+    // C-store people have no punches, so they go by the store the HR report names: name, job and dates only, no pay or home ZIPs
+    if ((LM.hrRows || []).length && window.LMCStore && LMCStore.known()) {
+      const groups = LMCStore.copies(LM.hrRows);
+      next.cs = copy(was.cs, groups, hash(JSON.stringify(groups)), "labor_hr_store", s => s, { cs: true });
+    } else if (was.cs) next.cs = was.cs;
     const cost = {};
     Object.entries(blendedRates()).forEach(([k, o]) => { const sig = hash(JSON.stringify(o)); if (next.cost[k] === sig) return; next.cost[k] = sig; Object.entries(o).forEach(([s, v]) => (cost[s] = cost[s] || {})[k] = v); });
     Object.entries(cost).forEach(([s, rates]) => ops.push(["labor_cost_store", s, { v: COPY_V, store: s, rates, updatedAt: now }]));

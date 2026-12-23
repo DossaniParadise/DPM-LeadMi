@@ -120,13 +120,22 @@ function coachIds(r) {
   return ids.filter(Boolean);
 }
 const divisionOf = r => String(r.division || "").trim() || (/burger\s*king|\bbk\b/i.test(r.storeName || "") ? "bk" : "");
-/** Store numbers an admin limited to one kind of store may read, or null for every store. C-stores and car washes
-    are both numbered from 1, so a number that also belongs to another kind of store is left out. */
+/** C-stores, car washes included, go by a code (PQS05, STS, PCW01), the same one cstore.js makes, because both are numbered from 1. */
+const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim());
+function cstoreCode(r) {
+  const raw = String(r.storeNumber || "").replace(/[^a-z0-9]/gi, "").toUpperCase(), d = digits(raw);
+  if (/quick\s*stop/i.test(r.storeName || "") && d) return "PQS" + d.padStart(2, "0");
+  if (/paradise\s*car\s*wash/i.test(r.storeName || "") && d) return "PCW" + d.padStart(2, "0");
+  return /^[A-Z]{3}\d*$/.test(raw) ? raw : "";
+}
+/** Store numbers an admin limited to one kind of store may read, or null for every store: C-store codes, or
+    numbers for the Burger Kings (a number that also belongs to another kind of store is left out). */
 function scopeStores(master, scope, aliases) {
   if (scope === "all") return null;
+  if (scope === "cstore") return [...new Set(vals((master || {}).restaurants).filter(isCStore).map(cstoreCode).filter(Boolean))].sort();
   const all = vals((master || {}).restaurants), other = new Set(all.filter(r => divisionOf(r) !== scope).map(storeNo));
   const out = withAliases(all.filter(r => divisionOf(r) === scope).map(storeNo).filter(n => !other.has(n)), aliases);
-  return scope === "bk" ? out.concat("") : out;   // "" = the District Managers' and Directors' own records
+  return out.concat("");   // "" = the District Managers' and Directors' own records
 }
 function withAliases(list, aliases) {
   const nums = new Set(list.filter(Boolean));
@@ -140,16 +149,18 @@ function storesFor(master, email, role, aliases) {
   if (!["director", "coach", "manager"].includes(role)) return null;
   const e = lc(email), M = master || {}, rests = vals(M.restaurants).filter(isRestaurant);
   const idOf = g => Object.keys(g || {}).find(id => g[id] && lc(g[id].email) === e);
-  let mine = [];
+  let mine = [], cs = [];
+  const cstores = vals(M.restaurants).filter(isCStore);
   if (role === "director") {
     const id = idOf(M.directors), dms = new Set(Object.keys(M.areaCoaches || {}).filter(c => (M.areaCoaches[c] || {}).assignedDirectorId === id));
-    mine = rests.filter(r => r.assignedDirectorId === id || coachIds(r).some(c => dms.has(c)));
+    const under = r => r.assignedDirectorId === id || coachIds(r).some(c => dms.has(c));
+    mine = rests.filter(under); cs = cstores.filter(under);
   } else if (role === "coach") {
     const id = idOf(M.areaCoaches);
-    mine = rests.filter(r => coachIds(r).includes(id));
+    mine = rests.filter(r => coachIds(r).includes(id)); cs = cstores.filter(r => coachIds(r).includes(id));
   } else mine = rests.filter(r => lc(r.email) === e).slice(0, 1);
   const out = withAliases(mine.map(storeNo), aliases);
-  return role === "manager" ? out : out.concat("");
+  return role === "manager" ? out : out.concat([...new Set(cs.map(cstoreCode).filter(Boolean))].sort(), "");
 }
 function nameFor(master, email) {
   const e = lc(email), M = master || {};

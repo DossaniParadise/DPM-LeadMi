@@ -1458,6 +1458,7 @@
   }
 
   function renderBench(el, LM) {
+    if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => { state.bpick = ""; rerenderLast(); }); LMOrg.csView(el); return; }   // C-stores: none of BK's goals or seats
     const M = benchModel(LM);
     promoPrep(M);
     const dms = [...new Set(M.stores.map(s => s.dm))].sort();
@@ -1791,6 +1792,7 @@
   }
 
   function renderCoverage(container, LM) {
+    if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => rerenderLast()); LMOrg.csView(container); return; }
     const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
     if (!state.custom) { state.from = res.from; state.to = res.to; }   // follow the latest period as new exports arrive
     const dms = [...new Set(res.rows.filter(r => r.hasPunches || r.bench).map(r => r.dm))].sort();
@@ -1894,7 +1896,7 @@
   global.addEventListener("leadmi-home", () => rerenderLast());   // closer-store suggestions arrived (closer.js)
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
-  global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) LMOrg.go({}); rerenderLast(); window.scrollTo({ top: 0 }); };
+  global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
   global.LeadMiStaffing = { history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH };
 
 })(window);
