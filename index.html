@@ -2189,7 +2189,12 @@ function restoreCodeSession() {
     }
     const email = String(CLAIMS.lmEmail || "").toLowerCase();
     if (!email || SESSION) return;
-    const s = resolveSession(email, { code: true });
+    let s = resolveSession(email, { code: true });
+    // signed before the server gave out C-store codes (or before a store was theirs): ask for a fresh list now, not in an hour
+    if (!s.error && s.scope !== "all" && window.LMCStore && LMCStore.rows(s).some(r => !(CLAIMS.lmStores || []).includes(r.code))) {
+      try { await renewAccess(); s = resolveSession(email, { code: true }); } catch (e) { console.warn("renew access", e); }
+      if (SESSION) return;
+    }
     if (s.error) { FA.signOut(FA.auth).catch(() => {}); return; }
     applySession(s);
   }).catch(() => {});
