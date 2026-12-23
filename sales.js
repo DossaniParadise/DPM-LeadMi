@@ -318,6 +318,16 @@
     $("salesImpProg").style.display = "none";
     $("salesImpApply").disabled = false;
   }
+  /* sales_index.monthAt: { hourly: {at, base, m: {"2026-12": ms}}, variance: {...} } says when each month last changed, so
+     browsers read again only the months in the newest file (monthStamp in home.js). at: the import that wrote it, so an
+     import by an older LeadMi, which doesn't write this, is noticed. base: the stamp of every month not in m. */
+  function monthStamps(I, kind, months, now) {
+    const out = Object.assign({}, I.monthAt), k = kind === "variance" ? "variance" : "hourly", last = (k === "variance" ? I.varianceImport : I.lastImport) || {};
+    const was = out[k] && out[k].at === last.at ? out[k] : { base: last.at || 0, m: {} }, m = Object.assign({}, was.m);
+    if (kind !== "daily") months.forEach(x => m[x] = now);   // daily totals share the hourly stamp but aren't what browsers keep
+    out[k] = { at: now, base: was.base, m };
+    return out;
+  }
   async function apply() {
     if (!pending) return; if (!fsReady()) { toast("Database not connected"); return; }
     const P = pending, btn = $("salesImpApply"); btn.disabled = true;
@@ -340,6 +350,7 @@
       R.from = !R.from || P.from < R.from ? P.from : R.from; R.to = !R.to || P.to > R.to ? P.to : R.to;
       I[P.kind] = R; I.kind = "sales_index";
       // the Today tab re-reads cached sales only when lastImport changes, so the variance report keeps its own stamp
+      I.monthAt = monthStamps(I, P.kind, Object.values(P.docs).map(d => d.month), now);
       if (P.kind === "variance") I.varianceImport = { at: now, by: who, file: P.file }; else I.lastImport = { at: now, by: who, file: P.file, kind: P.kind };
       const b = FS.writeBatch(FS.db);
       b.set(FS.doc(FS.db, "config", "sales_index"), I);

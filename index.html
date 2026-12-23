@@ -903,7 +903,7 @@ Then it opens the message in your email app, or copies it.">i</span></div>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove }
+  import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove, getAggregateFromServer, count, sum }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   const app = initializeApp({
@@ -915,7 +915,7 @@ Then it opens the message in your email app, or copies it.">i</span></div>
     appId: "1:319716827805:web:d1889b51a3c17d2e0dea74"
   });
   window.FA = { auth: getAuth(app), signInWithCustomToken, onAuthStateChanged, signOut };
-  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove };
+  window.FS = { db: getFirestore(app), collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, deleteField, getDocs, getDoc, query, where, arrayUnion, arrayRemove, getAggregateFromServer, count, sum };
   window.dispatchEvent(new Event("firebase-ready"));
 </script>
 
@@ -3194,20 +3194,20 @@ function syncEmployeeWatch() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { if (selectedId) { selectedId = null; render(); } document.querySelectorAll(".backdrop.active").forEach(b => b.classList.remove("active")); } });
 })();
 </script>
-<script src="fsync.js?v=20261222b"></script>
+<script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261223e"></script>
 <script src="uploads.js?v=20261223a"></script>
 <script src="org.js?v=20261223a"></script>
 <script src="staffing.js?v=20261223r" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261223b" onerror="this.remove()"></script>
-<script src="sales.js?v=20261223a"></script>
-<script src="home.js?v=20261223n"></script>
+<script src="sales.js?v=20261224a"></script>
+<script src="home.js?v=20261224a"></script>
 <script src="closer.js?v=20261223i"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "135";
+window.LEADMI_VERSION = "136";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

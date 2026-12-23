@@ -246,8 +246,9 @@
     } catch (e) { console.warn("home meta", e); }
   }
   /* Sales history only changes when an admin imports, so each browser keeps the
-     sales_hourly docs it has read in IndexedDB, stamped with sales_index.lastImport.at.
-     A stamp that still matches costs no Firestore read; a new import refreshes them. */
+     sales_hourly docs it has read in IndexedDB, stamped with the import that last changed that month
+     (sales_index.monthAt, see monthStamps in sales.js). A stamp that still matches costs no Firestore
+     read; a new import refreshes only the months in its file. */
   let idbP = null;
   const idb = () => idbP || (idbP = new Promise(res => {
     try {
@@ -260,6 +261,11 @@
   const idbPut = async (id, v) => { const db = await idb(); if (!db) return; try { db.transaction("docs", "readwrite").objectStore("docs").put(v, id); } catch (e) {} };
   const stamp = () => String(((INDEX || {}).lastImport || {}).at || "");
   const vstamp = () => String(((INDEX || {}).varianceImport || {}).at || "");
+  // when month m of kind (hourly or variance) last changed; the last import's own stamp when an older LeadMi did it
+  function monthStamp(kind, m) {
+    const M = ((INDEX || {}).monthAt || {})[kind], last = kind === "variance" ? vstamp() : stamp();
+    return M && String(M.at) === last ? String((M.m || {})[m] || M.base || "0") : last;
+  }
   // Bench Plan and the forecasts ask for the same documents at the same moment: the second one waits for the first's read.
   const reading = {};
   function cachedDoc(col, id, st) {
@@ -275,14 +281,14 @@
       return data;
     } catch (e) { return hit ? hit.data : null; }
   }
-  const hourlyDoc = id => cachedDoc("sales_hourly", id, stamp());
+  const hourlyDoc = id => cachedDoc("sales_hourly", id, monthStamp("hourly", id.split("_")[1]));
   // BK Labor Variance days for a store (last ~4 months loaded), as a Map iso -> {p,s,sh,ch,ih,ah,sd,cd,id,ad}
   const vcache = {};
   async function loadVariance(num) {
     if (vcache[num]) return vcache[num];
     const last = (((INDEX || {}).variance || {}).stores || {})[num];
     if (!last) return (vcache[num] = null);
-    const docs = (await Promise.all(monthsSpan(addDays(last.to, -120).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, vstamp())))).filter(Boolean);
+    const docs = (await Promise.all(monthsSpan(addDays(last.to, -120).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m))))).filter(Boolean);
     const V = new Map(); docs.forEach(d => Object.entries(d.days || {}).forEach(([dd, x]) => V.set(d.month + "-" + dd, x)));
     return (vcache[num] = V.size ? V : null);
   }
@@ -1722,7 +1728,7 @@
       const last = vs[num]; if (!last) return;
       const key = num + "|" + vstamp();
       if (!(key in icache)) icache[key] = (async () => {
-        const docs = (await Promise.all(monthsSpan(addDays(last.to, -13).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, vstamp())))).filter(Boolean);
+        const docs = (await Promise.all(monthsSpan(addDays(last.to, -13).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m))))).filter(Boolean);
         const V = new Map(); docs.forEach(d => Object.entries(d.days || {}).forEach(([dd, x]) => V.set(d.month + "-" + dd, x)));
         const P = V.size ? variancePicture(V) : null, w = P && P.last;
         return w && w.ih ? { from: w.from, to: w.to, pct: w.pct, ih: w.ih, ah: w.ah, dh: w.dh, dd: w.dd } : null;
