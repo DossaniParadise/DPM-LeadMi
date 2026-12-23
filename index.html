@@ -808,7 +808,7 @@ Roster, certificates, talent notes, bench plans and labor history are saved in L
 </div>
 <div class="backdrop" id="setModal">
   <div class="modal wide">
-    <div class="mh"><h3>Settings</h3><button class="btn primary admin-only" id="setTune" style="margin-left:auto;margin-right:8px" onclick="closeModal('setModal'); if (window.LMOpenTuner) LMOpenTuner();" title="How many people LeadMi asks each store for: weekly sales, hours, or a blend. Admins only.">Tune people formula</button><button class="x" onclick="closeModal('setModal')">×</button></div>
+    <div class="mh"><h3>Settings</h3><button class="btn primary admin-only" id="setTune" style="margin-left:auto;margin-right:8px" onclick="closeModal('setModal'); if (window.LMOpenTuner) LMOpenTuner();" title="How many people LeadMi asks each store for: weekly sales, hours, or a blend. Admins only.">Tune people formula</button><button class="btn all-admin-only" id="setCsTune" style="margin-right:8px" onclick="closeModal('setModal'); if (window.LMCLabor) LMCLabor.open();" title="Hours each C-store needs from its transactions by hour, tuned from stores you pick. All-stores admins only.">Tune C-store labor</button><button class="x" onclick="closeModal('setModal')">×</button></div>
     <div class="set-tabs seg" id="setTabs">
       <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
       <button data-pane="uploads" onclick="setPane('uploads')" class="all-admin-only">Uploads</button>
@@ -3243,6 +3243,7 @@ function syncEmployeeWatch() {
 <script src="uploads.js?v=20261224b"></script>
 <script src="cstore.js?v=20261224j"></script>
 <script src="cstore-sales.js?v=20261224h"></script>
+<script src="cstore-labor.js?v=20261224a"></script>
 <script src="org.js?v=20261224c"></script>
 <script src="staffing.js?v=20261224k" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
@@ -3255,7 +3256,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "149";
+window.LEADMI_VERSION = "151";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
