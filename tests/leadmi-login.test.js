@@ -92,10 +92,14 @@ test("each admin gets the stores set for them", async () => {
   const it = await signIn("itsupport@dossaniparadise.com"), cl = await signIn("claudia@dossaniparadise.com"), ra = await signIn("rahim@dossaniparadise.com");
   assert.deepEqual([it.lmScope, it.lmStores], ["all", undefined]);
   assert.deepEqual([cl.lmRole, cl.lmScope, cl.lmStores], ["admin", "bk", ["101", "102", "103", "104", "900", ""]]);
-  assert.deepEqual([ra.lmRole, ra.lmScope, ra.lmStores], ["admin", "cstore", ["2"]], "#01 is also a car wash");
+  assert.deepEqual([ra.lmRole, ra.lmScope, ra.lmStores], ["admin", "cstore", ["PQS01", "PQS02", "STS"]], "codes, so C-store #01 is never car wash #01");
   assert.equal((await signIn("cee@dossaniparadise.com")).lmScope, undefined);
   db["config/admins"] = { fields: { scope: { mapValue: { fields: { "claudia@dossaniparadise.com": { stringValue: "cstore" } } } } } };
-  assert.deepEqual((await signIn("claudia@dossaniparadise.com")).lmStores, ["2"]);
+  assert.deepEqual((await signIn("claudia@dossaniparadise.com")).lmStores, ["PQS01", "PQS02", "STS"]);
+  // a District Manager's C-stores come along by code; nobody else's do
+  MASTER.restaurants.c1.assignedAreaCoachIds = ["c1"];
+  const dm = t.storesFor(MASTER, MASTER.areaCoaches.c1.email, "coach");
+  assert.ok(dm.includes("PQS01") && !dm.includes("PQS02") && !dm.includes("1"));
   delete db["config/admins"]; MASTER.restaurants = kept;
   // sixty stores still fit in one sign-in token
   const many = Array.from({ length: 60 }, (_, i) => String(20000 + i)); t.customToken(SA, "claudia@dossaniparadise.com", "admin", many.concat(""), "bk");

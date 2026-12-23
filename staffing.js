@@ -1452,6 +1452,7 @@
   }
 
   function renderBench(el, LM) {
+    if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => { state.bpick = ""; rerenderLast(); }); LMOrg.csView(el); return; }   // C-stores: none of BK's goals or seats
     const M = benchModel(LM);
     promoPrep(M);
     const dms = [...new Set(M.stores.map(s => s.dm))].sort();
@@ -1785,6 +1786,7 @@
   }
 
   function renderCoverage(container, LM) {
+    if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => rerenderLast()); LMOrg.csView(container); return; }
     const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
     if (!state.custom) { state.from = res.from; state.to = res.to; }   // follow the latest period as new exports arrive
     const dms = [...new Set(res.rows.filter(r => r.hasPunches || r.bench).map(r => r.dm))].sort();

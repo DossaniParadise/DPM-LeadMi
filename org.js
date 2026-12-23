@@ -7,7 +7,8 @@
   "use strict";
   const NODO = "No Director of Operations", NODM = "No District Manager";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const strip = n => String(n == null ? "" : n).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  // C-stores go by a code (PQS05, STS), not a number: C-stores and car washes are both numbered from 1
+  const strip = n => /^[A-Z]{3}\d*$/.test(String(n)) ? String(n) : String(n == null ? "" : n).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const G = {   // index.html's globals, read late (this file loads before some of them are set)
     session() { try { return typeof SESSION !== "undefined" ? SESSION : null; } catch (e) { return null; } },
@@ -31,8 +32,8 @@
   let memo = { key: null, list: [] };
   // Every store this person can see: FindMi's (through LM.stores) plus any store that only shows up in the punches.
   function stores() {
-    const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session();
-    const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll()].join("|");
+    const LM = root.LM || {}, known = LM.stores || {}, people = LM.people || {}, S = G.session(), C = root.LMCStore;
+    const key = [Object.keys(known).length, Object.keys(people).length, S ? (S.email || "") + (S.role || "") + (S.stores ? S.stores.size : "*") : "-", G.seesAll(), C ? C.key() : ""].join("|");
     if (memo.key === key && memo.list.length) return memo.list;
     const out = {};
     Object.entries(known).forEach(([k, s]) => {
@@ -45,6 +46,8 @@
       const num = numOf(p.store, known); if (!num || out[num] || !inScope(num)) return;
       out[num] = { num, name: "Store " + num, dm: NODM, do: NODO, punchOnly: true };
     });
+    // C-stores stand in the same tree, marked cs. They are in no list of BK stores (storeIndex, LM.stores), so BK's numbers never add them in.
+    if (C) C.rows().forEach(r => { out[r.code] = { num: r.code, name: r.name, dm: r.dm || NODM, do: r.do || NODO, cs: true }; });
     const last = (x, none) => x === none ? 1 : 0;
     const list = Object.values(out).sort((a, b) => last(a.do, NODO) - last(b.do, NODO) || a.do.localeCompare(b.do)
       || last(a.dm, NODM) - last(b.dm, NODM) || a.dm.localeCompare(b.dm) || a.name.localeCompare(b.name) || a.num.localeCompare(b.num, undefined, { numeric: true }));
@@ -56,9 +59,12 @@
   function dosOf(list) { return [...new Set(list.map(s => s.do))]; }
   function dmsOf(list) { return [...new Set(list.map(s => s.dm))]; }
   function subOf(n) {
-    if (n.kind === "all") return `${plural(dosOf(n.stores).length, "Director")} of Operations · ${plural(n.stores.length, "store")}`;
-    if (n.kind === "do") return `${plural(dmsOf(n.stores).length, "District Manager")} · ${plural(n.stores.length, "store")}`;
-    if (n.kind === "dm") return plural(n.stores.length, "store");
+    const cs = n.stores.filter(s => s.cs).length, bk = n.stores.length - cs, st = [bk || !cs ? plural(bk, "store") : "", cs ? plural(cs, "C-store") : ""].filter(Boolean).join(" · ");
+    // C-stores with nobody over them don't add a Director or District Manager to the count
+    const named = (k, no) => new Set(n.stores.filter(s => !(s.cs && s[k] === no)).map(s => s[k])).size;
+    if (n.kind === "all") return `${plural(named("do", NODO), "Director")} of Operations · ${st}`;
+    if (n.kind === "do") return `${plural(named("dm", NODM), "District Manager")} · ${st}`;
+    if (n.kind === "dm") return st;
     return "";
   }
   // The highest level this person can stand on: the office sees the whole company; a Director their own; a DM their district; a one-store GM their store.
@@ -124,7 +130,7 @@
   function pill(n) { return `<div class="anc" tabindex="0" role="button" data-orgp="${enc(n)}"><span class="kind ${n.kind === "all" ? "vp" : n.kind}">${n.kind === "all" ? "All" : n.kind.toUpperCase()}</span>${esc(n.name)}</div>`; }
   function leafHead(n, label) {
     const k = n.kind === "all" ? "vp" : n.kind;
-    return `<div class="lh"><span class="kind ${k}">${label || (n.kind === "all" ? "All" : n.kind === "store" ? "Store" : n.kind.toUpperCase())}</span><div class="grow"><div class="ttl">${esc(n.name)}${n.kind === "store" ? ` <span class="org-num">#${esc(n.num)}</span>` : ""}</div></div></div>`;
+    return `<div class="lh"><span class="kind ${k}">${label || (n.kind === "all" ? "All" : n.kind === "store" ? "Store" : n.kind.toUpperCase())}</span><div class="grow"><div class="ttl">${esc(n.name)}${n.kind === "store" && !csOnly(n) ? ` <span class="org-num">#${esc(n.num)}</span>` : ""}</div></div></div>`;
   }
   /* opts:
        card(n)   -> what a card under the focus says (HTML)
@@ -140,15 +146,30 @@
     const name = p.level === "store" ? p.dm : p.level === "dm" ? p.do : "All Directors";
     return `<div class="org-upbar"><button type="button" class="org-up" data-orgp="${esc(JSON.stringify(to))}" aria-label="Up one level, to ${esc(name)}"><span class="org-up-ar" aria-hidden="true">↑</span><span><b>Up one level</b><span class="org-up-to">${esc(name)}</span></span></button></div>`;
   }
+  const csOnly = n => !!(n && n.stores.length && n.stores.every(s => s.cs));
+  // A tab's own words only ever cover its BK stores. C-stores have their own words (cstore.js) until their formulas arrive.
+  function withCs(opts) {
+    const o = Object.assign({}, opts || {}), C = root.LMCStore; if (!C) return o;
+    const bkOf = n => { const L = n.stores.filter(s => !s.cs); return L.length === n.stores.length ? n : Object.assign({}, n, { stores: L, nums: new Set(L.map(s => s.num)) }); };
+    const wrap = (f, mine) => n => csOnly(n) ? mine(n) : `${f ? f(bkOf(n)) || "" : ""}${n.stores.some(s => s.cs) ? C.note(n) : ""}`;
+    o.card = wrap(o.card, C.card); o.focus = wrap(o.focus, C.card);
+    const chip = o.chip, panel = o.panel;
+    o.chip = n => csOnly(n) ? "" : chip ? chip(n) : ""; o.panel = n => csOnly(n) ? C.panel(n) : panel ? panel(n) : "";
+    return o;
+  }
+  // true where everything on screen is C-stores: a tab then draws this ladder alone, without its BK numbers on top
+  const atCs = () => stores().length > 0 && csOnly(at().here);
+  // the whole view for a tab standing on C-stores
+  function csView(el) { el.innerHTML = chart({}); bind(el); }
   function chart(opts) {
-    const A = at(), p = A.place, o = opts || {};
+    const A = at(), p = A.place, o = withCs(opts);
     const cls = o.leafClass ? " " + o.leafClass : "";
     if (!stores().length) return `<div class="empty">${esc(o.empty || "No stores yet.")}</div>`;
     if (p.level === "store") {
       const sibs = p.floor === "store" ? [] : A.kids;
       return `${upBtn(A)}<div class="org org-at-store">
         ${A.above.length ? `<nav class="org-crumbs" aria-label="Where you are">${A.above.map(pill).join('<span class="org-sep">›</span>')}</nav>` : ""}
-        ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b> <span class="org-num">#${esc(n.num)}</span>${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
+        ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b>${csOnly(n) ? "" : ` <span class="org-num">#${esc(n.num)}</span>`}${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
     const f = A.focus;
@@ -223,5 +244,5 @@
     idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
   };
 
-  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
+  root.LMOrg = { stores, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);
