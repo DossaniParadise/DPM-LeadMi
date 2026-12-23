@@ -74,15 +74,16 @@
 
   /* ---------- Burger Kings ---------- */
   let memo = {};
-  function bkPill(eid) {
-    const L = (root.LM || {}).punches; if (!canSee() || !L || !L.length) return "";
+  function bkCheck(eid) {
+    const L = (root.LM || {}).punches; if (!canSee() || !L || !L.length) return null;
     if (memo.L !== L) {
       const to = L.reduce((m, p) => p.date > m ? p.date : m, ""), since = add(to, 1 - DAYS), who = {}, min = t => +t.slice(11, 13) * 60 + +t.slice(14, 16);
       L.forEach(p => { if (p.date >= since && p.inAt && p.outAt) (who[p.empId] = who[p.empId] || []).push({ date: p.date, a: min(p.inAt), b: min(p.outAt) }); });
       memo = { L, by: Object.fromEntries(Object.entries(who).map(([k, x]) => [k, check(x)]).filter(x => x[1])) };
     }
-    return pill(memo.by[eid]);
+    return memo.by[eid] || null;
   }
-  root.LMAuto = { check, csFind, pill, csPill, csStore, bkPill };
+  const bkPill = eid => pill(bkCheck(eid));
+  root.LMAuto = { check, csFind, pill, csPill, csStore, bkCheck, bkPill };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMAuto;
 })(typeof window !== "undefined" ? window : globalThis);
