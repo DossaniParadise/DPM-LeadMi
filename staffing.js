@@ -901,6 +901,7 @@
   // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
   const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${l.length} not clocking in</span>` : "";
+  const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
@@ -998,7 +999,7 @@
         if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return `<div class="stf-pills">${aggPills(a, T)}</div>${foot(a, T)}`; }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
-        const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n"));
+        const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num);
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
@@ -1226,7 +1227,7 @@
         ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span> ${turnPill(s.num)}</h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>

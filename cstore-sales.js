@@ -149,6 +149,6 @@
       .catch(e => { console.warn("C-store sales", e); s.innerHTML = `<div class="foot"><span>Couldn't load sales. Reload to try again.</span></div>`; }));
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
-  root.LMCSales = { load, index, traffic, typical, slot, fill, week, together, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, together, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
