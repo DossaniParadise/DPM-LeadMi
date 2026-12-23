@@ -31,12 +31,17 @@
       const code = codeOf(r); if (!code) { console.warn("C-store with no usable number in FindMi", r.storeName); return; }
       const dms = coachIds(r).filter(id => coaches[id]), doOf = id => (dirs[(coaches[id] || {}).assignedDirectorId] ? coaches[id].assignedDirectorId : "");
       const own = dirs[r.assignedDirectorId] ? r.assignedDirectorId : "", doId = (dms[0] && doOf(dms[0])) || own;
-      const row = { code, name: String(r.storeName || "").replace(/\s+/g, " ").trim() || code, address: r.address || "", dmIds: dms, doIds: [...new Set(dms.map(doOf).concat(own).filter(Boolean))],
+      const row = { code, storeNumber: String(r.storeNumber || ""), ll: +r.latitude && +r.longitude ? [+r.latitude, +r.longitude] : null, name: String(r.storeName || "").replace(/\s+/g, " ").trim() || code, address: r.address || "", dmIds: dms, doIds: [...new Set(dms.map(doOf).concat(own).filter(Boolean))],
         dm: dms[0] ? coaches[dms[0]].name : "", do: doId ? dirs[doId].name : "",
         managers: (Array.isArray(r.managers) ? r.managers : []).filter(m => m && String(m.name || "").trim()).map(m => ({ name: m.name, title: m.title || "" })) };
       ROWS.push(row); byName[nameKey(row.name)] = code;
     });
     return ROWS;
+  }
+  // A store as CStorePro names it ("PQS #05 - Hope", "Scarborough Travel Stop") -> its code, or "" when it isn't a C-store of ours
+  function codeByName(name) {
+    const m = String(name || "").match(/^\s*PQS\s*#?\s*0*(\d+)\b/i), code = m ? "PQS" + m[1].padStart(2, "0") : byName[nameKey(name)] || "";
+    return ROWS.some(r => r.code === code) ? code : "";
   }
   // Who may see a C-store: the office and all-stores admins, C-store admins, and its own Director and District Manager
   function canSee(r, S) {
@@ -77,17 +82,21 @@
   /* ---------- what the cards say ---------- */
   const count = L => L.length ? plural(L.length, "person").replace("persons", "people") : "";
   const jobLine = L => jobsIn(L).map(x => plural(x.list.length, { "General Manager": "GM", "Assistant General Manager": "AGM" }[x.job] || x.job.toLowerCase())).join(" · ");
-  const none = `<span class="pill na" tabindex="0" data-tip="Goals, hours and sales for C-stores aren't in LeadMi yet.">No data yet</span>`;
+  const none = `<span class="pill na" tabindex="0" data-tip="Goals and hours for C-stores aren't in LeadMi yet.">No data yet</span>`;
   const mgrs = r => r.managers.slice().sort((a, b) => /^gm$/i.test(b.title) - /^gm$/i.test(a.title)).map(m => esc(`${m.title ? m.title + " " : ""}${nice(m.name)}`)).join("<br>");
   const rowOf = n => ROWS.find(r => r.code === n.stores[0].num) || { managers: [] };
+  // the Sales tab says sales, every other tab says people
+  const sales = () => { try { return typeof currentTab !== "undefined" && currentTab === "home" && root.LMCSales ? root.LMCSales : null; } catch (e) { return null; } };
+  const codes = n => n.stores.filter(s => s.cs).map(s => s.num);
   function card(n) {
+    if (sales()) return sales().slot("card", codes(n));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
     return `${who ? `<div class="sub">${who}</div>` : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${none}</span></div>`;
   }
   // the line under BK's numbers on a card that has both
   function note(n) {
     const cs = n.stores.filter(s => s.cs), L = [].concat(...cs.map(s => people(s.num)));
-    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${none}</span></div>`;
+    return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in the numbers above${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() ? "" : none}</span></div>${sales() ? sales().slot("card", codes(n)) : ""}`;
   }
   /* An opened store: Bench Plan's own panel, role boxes and person cards (the stf- classes in staffing.js), so the two kinds of
      store look alike. No goals, open seats, hours or promotion hints until C-stores have rules of their own, and nothing to drag or edit. */
@@ -98,6 +107,7 @@
     return mo < 1 ? "new" : mo >= 12 ? (mo / 12).toFixed(1) + " years" : plural(+mo.toFixed(0), "month");
   }
   function panel(n) {
+    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), L = people(n.num), byJob = jobsIn(L);
     if (root.LeadMiStaffing && root.LeadMiStaffing.css) root.LeadMiStaffing.css();
     const tile = (name, sub) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}</div></div>`;
@@ -108,9 +118,9 @@
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
-        <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals, hours and sales: no data yet</span></div></div>
+        <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: no data yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div></div>`;
   }
-  root.LMCStore = { build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, isCStore };
+  root.LMCStore = { build, rows, key, known: () => ROWS.length > 0, copies, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);
