@@ -1,0 +1,130 @@
+/* LeadMi: the turnover badge on each store, worked out from punches alone.
+   Someone counts as gone after 6 weeks with no punches at any of our stores, and they left on their last punch. So nobody who
+   stopped in the latest 6 weeks can be counted yet, and the period ends there. It starts a year before that, or where the punches start.
+   Turnover = people who left ÷ how many the store usually has (the average of a weekly count over the same period).
+
+   Not counted: salaried managers (some don't clock in), someone who moved to another of our stores, someone who came back,
+   and someone a GM marked "still employed". Only a person's first and last punch matter, so weeks missing from the punches in
+   between don't make anyone look gone. A store with no punches in the latest 2 weeks, fewer than 4 weeks to go by, or fewer than 4 people gets no badge.
+
+   Burger Kings: LM.people, which every sign-in already has, so it costs no database reads. Someone who sees only some stores
+   reads the company's average from config/turnover_avg.
+   C-stores: an all-stores admin's browser works it out from the saved punches once per punch upload, and saves each store's
+   numbers (no names) in sales_daily/{code}_turnover. Everyone else reads that, for their own stores only.
+   Each kind of store is compared only with its own kind. */
+(function (root) {
+  "use strict";
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, V = 1;   // V: raise it when the math changes, so C-stores are worked out again
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  const day = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const span = (a, b) => { const y = a.slice(0, 4) === b.slice(0, 4) ? () => "" : d => ", " + d.slice(0, 4); return `${day(a)}${y(a)} to ${day(b)}${y(b)}`; };
+  const pct = v => Math.round(v * 100) + "%";
+
+  /* people: [{ store, first, last, sal, here }], one per person, at the store they work at (or last did). here: a GM said they still work there.
+     o: { from, to, opened: {store: its first day of punches} }, the dates the punches cover.
+     Returns { by: {store: { from, to, days, left, quick, avg, rate }}, pace }. pace: the share of people who leave per day, over all these stores. */
+  function calc(people, o) {
+    const out = { by: {}, pace: null }; if (!o || !o.from || !o.to) return out;
+    const end = add(o.to, -GONE), start = o.from > add(end, -YEAR) ? o.from : add(end, -YEAR), at = {};
+    people.forEach(p => { if (p.store && p.first && p.last) (at[p.store] = at[p.store] || []).push(p); });
+    let left = 0, personDays = 0;
+    Object.entries(at).forEach(([num, all]) => {
+      if (!all.some(p => p.last >= add(o.to, -SETTLE))) return;   // closed, or its punches stopped coming
+      const L = all.filter(p => !p.sal), open = (o.opened || {})[num] || all.reduce((m, p) => p.first < m ? p.first : m, all[0].first);
+      const from = open > start ? open : start, days = gap(from, end) + 1; if (days < MIN_DAYS) return;
+      // Where the punches begin, someone off that week hasn't shown up yet, so the count of people waits 2 weeks.
+      let n = 0, sum = 0; for (let d = add(open, SETTLE) > from ? add(open, SETTLE) : from; d <= end; d = add(d, 7)) { n++; sum += L.filter(p => p.first <= d && (p.last >= d || p.here)).length; }
+      const avg = n ? sum / n : 0; if (avg < MIN_PEOPLE) return;
+      const gone = L.filter(p => !p.here && p.last >= from && p.last <= end);
+      out.by[num] = { from, to: end, days, left: gone.length, quick: gone.filter(p => p.first > add(open, SETTLE) && gap(p.first, p.last) < QUICK).length, avg: Math.round(avg * 10) / 10, rate: gone.length / avg };
+      left += gone.length; personDays += avg * days;
+    });
+    if (personDays) out.pace = left / personDays;
+    return out;
+  }
+  // C-store punch records (sales.js, csPunchDocs) -> the people calc() takes. Their store is where they worked the most hours in their last 2 weeks.
+  function csPeople(docs) {
+    const who = {};
+    docs.forEach(d => Object.entries((d && d.punches) || {}).forEach(([md, s]) => { if (s) s.split(";").forEach(x => {
+      const [k, , , h, role, pay] = x.split(","), date = d.year + "-" + md; if (role === "M") return;   // above the store
+      (who[k] = who[k] || []).push({ date, store: d.store, h: +h || 0, sal: pay === "s" });
+    }); }));
+    return Object.values(who).map(L => {
+      L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+      const z = L[L.length - 1], since = add(z.date, -13), hrs = {}; L.forEach(x => { if (x.date >= since) hrs[x.store] = (hrs[x.store] || 0) + x.h; });
+      return { store: Object.entries(hrs).sort((a, b) => b[1] - a[1])[0][0], first: L[0].date, last: z.date, sal: z.sal };
+    });
+  }
+  // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
+  function tone(s, pace) {
+    if (!pace) return "na"; const usual = pace * s.days * s.avg;
+    return s.left >= usual * 1.5 && s.left - usual >= 3 ? "bad" : s.left <= usual * 0.5 && usual - s.left >= 2 ? "ok" : "na";
+  }
+  function pill(s, pace, kind) {
+    if (!s) return "";
+    const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
+    const tip = [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, ${span(s.from, s.to)}. The store usually has about ${Math.round(s.avg)}.`,
+      s.quick ? `${s.quick} of them left within ${QUICK} days of starting.` : "",
+      pace ? `Average for our ${kind} over the same time: ${pct(pace * s.days)}.` : "",
+      `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted."].filter(Boolean).join("\n");
+    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+  }
+
+  /* ---------- the app's data ---------- */
+  const full = () => typeof root.LeadMiReadScope === "function" && root.LeadMiReadScope() === null;
+  const S = () => { try { return SESSION; } catch (e) { return null; } };
+  const saver = () => { const s = S(); return full() && !!s && !s._sim && typeof root.isAllAdmin === "function" && root.isAllAdmin(); };
+  const redraw = () => root.dispatchEvent(new Event("leadmi-goals"));   // Bench Plan redraws, then tells the other tabs
+  let AVG = null, avgAsked = null, B = null, CS = null, csAsked = false, run = 0;
+  function average() { return AVG ? Promise.resolve(AVG) : avgAsked || (avgAsked = FS.getDoc(FS.doc(FS.db, "config", "turnover_avg")).then(d => AVG = d.exists() ? d.data() : {})); }
+  const saveAvg = x => { AVG = Object.assign({}, AVG, x); return FS.setDoc(FS.doc(FS.db, "config", "turnover_avg"), Object.assign({}, x, { updatedAt: Date.now() }), { merge: true }); };
+  function bkResult() {
+    const LM = root.LM || {}, F = root.LeadMiStaffing, all = (LM._all && LM._all.people) || LM.people, av = LM.available; if (!all || !av || !F) return null;
+    if (B && B.all === all && B.to === av.to && B.from === av.from) return B;
+    const still = p => { const e = (p.events || [])[(p.events || []).length - 1]; return !!e && e.t === "leave"; };
+    const r = calc(Object.values(all).map(p => ({ store: F.fmNumOf(p.store), first: p.firstSeen, last: p.lastSeen, sal: /salar/i.test(p.role || ""), here: still(p) })), av);
+    B = { all, from: av.from, to: av.to, r };
+    if (!root.FS || !FS.db) return B;
+    const me = run;
+    if (!full()) { if (!AVG) average().then(() => { if (me === run) redraw(); }).catch(e => console.warn("turnover average", e)); }
+    else if (saver() && r.pace) average().then(a => { const p = +r.pace.toFixed(6); if (me === run && a.bk !== p) return saveAvg({ bk: p }); }).catch(e => console.warn("turnover average", e));
+    return B;
+  }
+  function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger Kings") : ""; }
+
+  async function loadCs() {
+    const me = run, X = root.LMCSales, P = (await X.whole()).cstorePunches; if (!P || !P.to) return null;
+    const A = await average(), by = {}, codes = root.LMCStore.rows().map(r => r.code).filter(c => (P.stores || {})[c]); if (me !== run) return null;
+    if (saver() && (A.csAt !== P.at || A.csV !== V)) {
+      const from = add(P.to, -GONE - YEAR - 60), jobs = [];   // a little before the period, so people hired just before it aren't taken for new
+      Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0)); });
+      const r = calc(csPeople(await Promise.all(jobs)), { from: P.from, to: P.to, opened: Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from])) });
+      if (me !== run) return null;
+      const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, updatedAt: Date.now() }));
+      b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
+      b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
+      return { by: r.by, pace };
+    }
+    if (!A.csAt) return null;
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; }));
+    return me === run ? { by, pace: A.cs } : null;
+  }
+  function cs(code) {
+    if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
+      csAsked = true; const me = run;
+      loadCs().then(r => { if (me === run && r) { CS = r; redraw(); } }).catch(e => console.warn("C-store turnover", e));
+    }
+    return CS ? pill(CS.by[code], CS.pace, "C-stores") : "";
+  }
+  if (root.addEventListener) {
+    // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
+    let t = 0; root.addEventListener("leadmi-data", () => { B = null; clearTimeout(t); t = setTimeout(() => { if (!saver()) return; bkResult(); if (root.LMCStore && root.LMCStore.known()) cs(""); }, 3000); });
+    root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
+    root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
+  }
+  root.LMTurnover = { calc, csPeople, tone, pill, bk, cs };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
+})(typeof window !== "undefined" ? window : globalThis);
