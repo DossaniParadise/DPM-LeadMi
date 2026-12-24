@@ -905,9 +905,8 @@
   // Alerts go up one level only: the District Manager can fix them, so they stop at that card. A Director's or the company's says how the District Managers are doing (leaders.js).
   const benchFor = (n, list) => Object.assign(benchAgg(list), n.kind === "dm" ? {} : { clock: [], up: true });
   const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo) : null; return s._ex; };   // experience mostly on one shift
-  function levelPills(n, byNum, a, T) {
-    if (n.kind !== "dm") return global.LMLeaders ? LMLeaders.pills(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }) : "";
-    return "";
+  function leaderRows(n, byNum, open) {
+    return global.LMLeaders ? LMLeaders.rows(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }, open) : "";
   }
   // a District Manager's card and their opened card (dmcard.js)
   function dmRows(n, byNum, a, T, open) {
@@ -1012,7 +1011,7 @@
     const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); if (n.kind === "dm") return dmRows(n, byNum, a, T); return `<div class="stf-pills">${levelPills(n, byNum, a, T)}</div>${foot(a, T)}`; }
+        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); if (n.kind === "dm") return dmRows(n, byNum, a, T); return leaderRows(n, byNum) + foot(a, T); }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
@@ -1020,7 +1019,7 @@
           <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return `<div class="fm"><div class="stf-pills">${levelPills(f, byNum, a, T)}</div><span class="sub"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span>${a.ideal ? " · " + idealCell(a.ideal, "", T.ideal) : ""}</span></div>`; },
+      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return leaderRows(f, byNum, true) + foot(a, T); },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
@@ -1530,10 +1529,10 @@
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
         ${card("agm", tot.agmOpen ? "bad" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
         ${card("shift", tot.target - tot.shift > 0.5 ? "bad" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target - tot.shift > 0.5 ? `hire ${Math.round(tot.target - tot.shift)}` : "full"}`)}
-        ${card("ready", tot.ready ? "ok" : "", "Ready now / ≤1 mo", tot.ready, "&nbsp;")}
+        ${card("ready", tot.ready ? "ok" : "", "Ready ≤1 mo", tot.ready, "&nbsp;")}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
-        ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? `open seat above them at their store` : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
-        ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "their store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, or ready to move up with no room at their store and an open seat above them within ${LMHome.GROW} miles of home.\nOnly when their own store has more than it needs.\nClick for the names.`) : ""}
+        ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? "open seat above" : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
+        ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, or ready to move up with no room at their store and an open seat above them within ${LMHome.GROW} miles of home.\nOnly when their own store has more than it needs.\nClick for the names.`) : ""}
         ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
       ${state.blist === "clock" && clkOut ? LMClock.listHtml(scoped) : ""}

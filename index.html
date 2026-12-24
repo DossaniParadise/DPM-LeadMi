@@ -130,6 +130,7 @@ window.lmWait = (() => {
   .leaf .meter { margin-top: 8px; width: 100%; }
   .leaf .meter .bar { flex: 1; width: auto; }
   .leaf .meter .cnt { display: none; }
+  .leaf .meter .pct { text-align: left; }
   .leaf .foot { font-size: .7rem; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; gap: 6px; }
   .leaf.emp { width: 230px; }
   .leaf.emp .certs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 7px; }
@@ -2342,8 +2343,10 @@ function hipoFlag(e) {
 function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (talentRec(e).talent || {}).level || ""; return l === "high" ? "" : l; }
 function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = talentRec(e).talent || {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
 function talentCount(n) {
-  const list = nodeEmployees(n).filter(e => canSeeTalent(e) && talentLevel(e) === "high");
-  return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(e => esc(e.name)).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
+  // one person can be on the roster twice (two stores, or two employee numbers): name them once and say so
+  const by = {}; nodeEmployees(n).filter(e => canSeeTalent(e) && talentLevel(e) === "high").forEach(e => { const k = normName(e.name); (by[k] = by[k] || []).push(e); });
+  const list = Object.values(by), twice = L => { const st = new Set(L.map(e => e.storeNum)).size, ids = new Set(L.map(e => e.id)).size; return st > 1 ? ` (${st} stores)` : ids > 1 ? ` (${ids} records)` : ""; };
+  return list.length ? `<div class="lbr"><span class="pill hipo">★ ${list.length} high potential</span><span class="sub">${list.slice(0, 3).map(L => esc(L[0].name + twice(L))).join(", ")}${list.length > 3 ? "…" : ""}</span></div>` : "";
 }
 function talentFocus(f) {
   const list = nodeEmployees(f).filter(e => canSeeTalent(e) && talentLevel(e));
@@ -3241,19 +3244,19 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261224e"></script>
 <script src="uploads.js?v=20261224c"></script>
-<script src="cstore.js?v=20261224s"></script>
-<script src="cstore-sales.js?v=20261224i"></script>
+<script src="cstore.js?v=20261224t"></script>
+<script src="cstore-sales.js?v=20261224j"></script>
 <script src="cstore-labor.js?v=20261224a"></script>
 <script src="org.js?v=20261224p"></script>
-<script src="staffing.js?v=20261224r" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261224t" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224p" onerror="this.remove()"></script>
 <script src="shiftlead.js?v=20261224r" onerror="this.remove()"></script>
 <script src="habits.js?v=20261224r" onerror="this.remove()"></script>
 <script src="turnover.js?v=20261224r" onerror="this.remove()"></script>
-<script src="dmcard.js?v=20261224p" onerror="this.remove()"></script>
-<script src="leaders.js?v=20261224r" onerror="this.remove()"></script>
+<script src="dmcard.js?v=20261224t" onerror="this.remove()"></script>
+<script src="leaders.js?v=20261224t" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261224l" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224k"></script>
 <script src="home.js?v=20261224l"></script>
@@ -3261,7 +3264,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "160";
+window.LEADMI_VERSION = "162";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
