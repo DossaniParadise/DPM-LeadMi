@@ -20,10 +20,10 @@
   // one store's week. days: { "2026-12-14": {t, i, lo, li, mc, ma, mf, s} }
   // nol, nom: days with sales but no lottery or money order report loaded.
   // tgaps counts days without a transaction count. It's separate from the dollar gaps: a day can have one without the other.
-  function week(days, mon) {
+  function week(days, mon, len = 7) {   // len: only the first so many days, for a week still going
     const w = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, late: 0 };
     const at = k => (days || {})[add(mon, k)], missed = x => !!x && (x.s === "z" || x.s === "n");
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < len; k++) {
       const x = at(k);
       if (!x || x.i == null || missed(x)) w.gaps++;
       else if (x.s === "c") { let b = k - 1; while (missed(at(b))) b--; if (b < -1 || k === 0) w.late++; else w.gaps -= k - 1 - b; }   // the missed days' money is in this week after all, unless some were last week's
@@ -34,17 +34,17 @@
     return w;
   }
   // several stores' week together, and the change from last year over the stores with both weeks complete
-  function together(byCode, codes, mon) {
-    const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0 };
+  function together(byCode, codes, mon, len = 7) {
+    const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0 };   // mnow, mwas: money orders sold
     codes.forEach(c => {
-      const w = week(byCode[c], mon); if (w.gaps === 7 && w.tgaps === 7) return;
-      const y = week(byCode[c], lastYear(mon)); t.n++; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
-      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; }
+      const w = week(byCode[c], mon, len); if (w.gaps === len && w.tgaps === len) return;
+      const y = week(byCode[c], lastYear(mon), len); t.n++; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
+      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; } }
       if (!w.tgaps && !y.tgaps) { t.tnow += w.t; t.twas += y.t; t.tcompared++; }
     });
     t.vs = t.was > 0 ? t.now / t.was - 1 : null; t.tvs = t.twas > 0 ? t.tnow / t.twas - 1 : null;
     // A few missing days show as missing. With more than a tenth of the days gone the total would only look like a drop, so it isn't shown.
-    t.counted = t.t > 0 && t.tgaps <= 0.1 * 7 * t.n;
+    t.counted = t.t > 0 && t.tgaps <= 0.1 * len * t.n;
     return t;
   }
 
@@ -158,7 +158,37 @@
     document.querySelectorAll("[data-cschart]").forEach(b => { const on = b.dataset.cschart === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
       if (on) b.parentElement.parentElement.querySelectorAll("[data-csview]").forEach(p => { p.hidden = p.dataset.csview !== v; }); });
   }
+  /* A week picked with the back and forward buttons (saleswhen.js), beside the same week in past years. A week still going is
+     compared over the days loaded so far; a week still to come is blank, with the past years filled in. */
+  async function weekHtml(kind, codes, I, mon) {
+    const mine = codes.filter(c => (I.stores || {})[c]); if (!mine.length) return NONE;
+    const ly = lastYear(mon), ly2 = lastYear(ly), D = await load(mine, [mon, ly, ly2].flatMap(m => [m, add(m, 6)]).map(d => d.slice(0, 4)));
+    const len = Math.max(0, Math.min(7, Math.round((Date.parse(I.to) - Date.parse(mon)) / 864e5) + 1)), now = root.LMSalesWhen.thisWeek(), ahead = mon > now;
+    const lyLen = Math.max(0, Math.min(7, Math.round((Date.parse(I.to) - Date.parse(ly)) / 864e5) + 1));   // a year ahead, "last year" is a week still going
+    const none = together({}, [], mon), a = len ? together(D, mine, mon, len) : none, b = lyLen ? together(D, mine, ly, lyLen) : none, c = together(D, mine, ly2);
+    const dash = "–", T = t => t.counted ? nf.format(t.t) : dash, S = t => t.n && t.gaps < 7 * t.n ? usd(t.i) : dash, when = m => root.LMSalesWhen.span(m);
+    const M = t => t.n && !t.nom && t.gaps < 7 * t.n ? nf.format(t.mc) : dash, mo = a.mwas > 0 ? a.mnow / a.mwas - 1 : null;   // traffic, so how many were sold, not how much
+    const state = ahead ? "still to come" : !len ? "not loaded yet" : len < 7 ? `loaded through ${day(I.to)}` : "", soFar = lyLen && lyLen < 7 ? `, through ${day(I.to)}` : "";
+    const some = n => n < codes.length ? `\nCompared at ${n} of ${codes.length} stores, the ones with ${len < 7 ? "the same days" : "both weeks"} complete.` : "", seen = a.counted || b.counted || c.counted;
+    if (kind === "card") {
+      const line = (l, v, r) => `<div class="foot" style="flex-wrap:wrap;row-gap:1px"><span>${l} <b>${v}</b></span><span>${r}</span></div>`;
+      const both = (l, f, ch, n) => line(l, a.n ? f(a) : dash, ch == null ? (b.n && f(b) !== dash ? `Last year <b>${f(b)}</b>` : "") : `<span class="tmtip" tabindex="0" data-tip="${esc(`${f(b)} the same week last year, ${when(ly)}${soFar}.${c.n && f(c) !== dash ? `\n${f(c)} two years ago.` : ""}${some(n)}`)}">${vs(ch, " vs LY")}</span>`);
+      return (seen ? both("Transactions", T, a.counted ? a.tvs : null, a.tcompared) : "") + both("Money orders sold", M, mo, a.compared) + both("Inside sales", S, a.vs, a.compared) + (a.n ? (seen && a.tgaps ? missingLine(a.tgaps, "transactions") : missingLine(a.gaps, "sales")) : "") + (state && !ahead ? `<div class="foot"><span>${state[0].toUpperCase() + state.slice(1)}</span></div>` : "");
+    }
+    const sub = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || state || "&nbsp;", Y = t => t.n ? t : null;
+    const past = (f, t) => Y(t) ? f(t) : dash, two = !!c.n;
+    const rows = [seen && ["Transactions", T, a.counted ? a.tvs : null], ["Money orders sold", M, mo], ["Inside sales", S, a.vs]].filter(Boolean);
+    const table = `<div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">${ahead ? "Week to come" : "Compared with past years"}</th><th>${day(mon)} to ${day(add(mon, 6))}</th>${ahead ? "" : "<th>vs last year</th>"}<th>Last year</th>${two ? "<th>2 years ago</th>" : ""}</tr></thead><tbody>${rows.map(([l, f, ch]) => `<tr><td class="l">${l}</td><td>${past(f, a)}</td>${ahead ? "" : `<td>${vs(ch, "") || dash}</td>`}<td>${past(f, b)}</td>${two ? `<td>${past(f, c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    // day by day, inside sales and transactions, each beside the same weekday last year
+    const at = (m, k, j) => mine.reduce((s, x) => { const d = D[x][add(m, k)], v = d && +d[j]; return v > 0 ? (s || 0) + v : s; }, null), cell = (v, f) => v == null ? dash : f(v);
+    const daily = `<div class="tbl-wrap" style="margin-top:12px"><table class="t cs-weeks"><thead><tr><th class="l">Day</th>${seen ? `<th>Transactions</th><th>Transactions last year</th>${two ? "<th>Transactions 2 years ago</th>" : ""}` : ""}<th>Inside sales</th><th>Inside sales last year</th></tr></thead><tbody>${DAYS.map((n, k) => `<tr><td class="l">${n.slice(0, 3)} ${day(add(mon, k))}</td>${seen ? `<td>${cell(at(mon, k, "t"), nf.format)}</td><td>${cell(at(ly, k, "t"), nf.format)}</td>${two ? `<td>${cell(at(ly2, k, "t"), nf.format)}</td>` : ""}` : ""}<td>${cell(at(mon, k, "i"), usd)}</td><td>${cell(at(ly, k, "i"), usd)}</td></tr>`).join("")}</tbody></table></div>`;
+    const lead = seen ? "Transactions" : "Inside sales", L = seen ? T : S;   // traffic first, dollars only without it
+    const tiles = [seen && tile("Transactions", past(T, a), sub(a.counted ? a.tvs : null, a.n ? a.tgaps : 0)), tile(lead + " last year", past(L, b), b.n ? when(ly) + soFar : "nothing loaded"), tile(lead + " 2 years ago", past(L, c), c.n ? when(ly2) : "nothing loaded"), tile("Inside sales", past(S, a), sub(a.vs, a.n ? a.gaps : 0))];
+    return `<div class="strip" style="margin-top:10px">${tiles.filter(Boolean).join("")}</div>
+      <div class="sub" style="margin:0 0 10px">${when(mon)}${state ? ", " + state : ""}.${len && len < 7 ? " Compared with the same days last year." : ""} Inside sales are TXBL + NonTXBL. Gas isn't counted.${b.n && soFar ? ` Last year is loaded through ${day(I.to)}.` : ""}${b.n && (b.gaps || b.nom) ? ` Last year: ${[missing(b.gaps) && "sales " + missing(b.gaps), b.nom && "money orders not loaded in full"].filter(Boolean).join(", ")}.` : ""}</div>${table}${daily}`;
+  }
   async function html(kind, codes) {
+    const at = root.LMSalesWhen ? root.LMSalesWhen.week() : null; if (at) { const I = await index(); if (I.to && at !== lastWeek(I.to)) return weekHtml(kind, codes, I, at); }
     const I = await index(), mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
       const t = addUp(await traffic(codes)); if (!t) return NONE;
@@ -189,6 +219,6 @@
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
   if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
-  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, weekHtml, chart, together, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
