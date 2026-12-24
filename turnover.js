@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 15;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 16;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -138,21 +138,22 @@
   }
   /* Who usually works each hour, for hovering a C-store coverage plan (csplan.js): the same 6 full weeks as csHours, by the calendar day an
      hour falls on (after midnight is the next day). Someone is on an hour they were clocked in for at least 30 minutes of. Names only, never
-     pay; people above the store are left out. -> { store: { from, to, names: { k: "First L." }, by: { dow: { hour: "k:days,k:days" } } } } */
+     pay; people above the store are left out. -> { store: { from, to, names: { k: "First L." }, full: { k: "First Last" }, by: { dow: { hour: "k:days,k:days" } } } } */
   function csWho(docs, to) {
     const end = add(to, -new Date(to + "T12:00:00Z").getUTCDay()), from = add(end, -41), out = {};
-    const short = n => { const w = String(n || "").trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0] || ""; };
-    docs.forEach(d => { if (!d || !d.punches) return; const S = out[d.store] = out[d.store] || { from, to: end, names: {}, seen: {} };
+    const fl = n => { const t = String(n || "").trim(); if (!t.includes(",")) return t; const [l, f] = t.split(","); return (f.trim() + " " + l.trim()).trim(); };   // payroll writes "Last, First"
+    const short = n => { const w = fl(n).split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0] || ""; };
+    docs.forEach(d => { if (!d || !d.punches) return; const S = out[d.store] = out[d.store] || { from, to: end, names: {}, full: {}, seen: {} };
       Object.entries(d.punches).forEach(([md, x]) => { const date = d.year + "-" + md; if (!x || date < add(from, -1) || date > end) return;
         x.split(";").forEach(p => { const [k, a, b, , role] = p.split(","); if (role === "M" || a === "" || b === "" || a == null || b == null || !(+b > +a)) return;
           for (let h = Math.floor(+a / 60); h * 60 < +b; h++) { if (Math.min(+b, h * 60 + 60) - Math.max(+a, h * 60) < 30) continue;
             const cal = add(date, Math.floor(h / 24)); if (cal < from || cal > end) continue;
             const key = new Date(cal + "T12:00:00Z").getUTCDay() + "|" + (h % 24) + "|" + k; (S.seen[key] = S.seen[key] || new Set()).add(cal); }
-          if (!S.names[k]) S.names[k] = short((d.people || {})[k]); }); }); });
+          if (!S.names[k]) { S.names[k] = short((d.people || {})[k]); S.full[k] = fl((d.people || {})[k]); } }); }); });
     Object.values(out).forEach(S => { const by = {}, used = new Set();
       Object.entries(S.seen).forEach(([key, set]) => { const [dw, h, k] = key.split("|"); if (!S.names[k]) return; used.add(k); ((by[dw] = by[dw] || {})[h] = by[dw][h] || []).push(k + ":" + set.size); });
       Object.values(by).forEach(H => Object.keys(H).forEach(h => { H[h] = H[h].join(","); }));
-      S.by = by; S.names = Object.fromEntries([...used].map(k => [k, S.names[k]])); delete S.seen; });
+      S.by = by; S.names = Object.fromEntries([...used].map(k => [k, S.names[k]])); S.full = Object.fromEntries([...used].map(k => [k, S.full[k]])); delete S.seen; });
     return out;
   }
   async function loadCs() {
