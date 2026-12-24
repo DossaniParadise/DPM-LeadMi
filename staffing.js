@@ -954,23 +954,20 @@
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
-  // Alerts go up one level only: the District Manager can fix them, so they stop at that card. A Director's or the company's says how the District Managers are doing (leaders.js).
+  // for the chart without the shared ladder (orgChart): a Director's card there leaves alerts to the District Managers
   const benchFor = (n, list) => Object.assign(benchAgg(list), n.kind === "dm" ? {} : { clock: [], up: true });
   const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo, expCut()) : null; return s._ex; };   // experience mostly on one shift
-  function leaderRows(n, byNum, open) {
-    return global.LMLeaders ? LMLeaders.rows(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }, open) : "";
-  }
-  // a District Manager's card and their opened card (dmcard.js)
-  function dmRows(n, byNum, a, T, open) {
+  // a District Manager's, Director's or the company's card, and the same opened (dmcard.js). C-stores under a Director count on the lines they have.
+  function cardRows(n, byNum, a, T, open) {
     if (!global.LMDmCard) return `<div class="stf-pills">${aggPills(a, T)}</div>`;
-    const p = (v, text, tone, k) => v ? { text, tone, tip: T[k] } : null, R = LMDmCard.shared(n, num => byNum[num] ? unevenAt(byNum[num]) : null), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
-    R.hire = [a.hire ? p(1, a.hire === 1 ? "1 person" : `${a.hire} people`, "bad", "hire") : p(1, "full", "ok", "hire"),
-      p(a.target, `shift managers ${a.shift} of ${a.target}`, "", "shift")];
-    R.seats = [p(a.gmOpen, `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}`, "bad", "gm"), p(a.agmOpen, `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}`, "bad", "agm")];
-    R.out = [p(a.clock.length, a.clock.length ? LMClock.kinds(a.clock) : "", "bad", "clock")];
-    R.turn.push(p(a.risk, `${a.risk} at risk`, "bad", "risk"));
-    R.hours = [w ? { text: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", tone: LMTone.ideal(w.pct), tip: idealTip(w, "", T.ideal) } : null];
-    return LMDmCard.html(R, [p(a.ready, `${a.ready} ready to move up`, "", "ready"), p(a.promo, `${a.promo} to consider promoting`, "", "promo"), p(a.near, `${a.near} closer to home`, "", "near")], open);
+    const D = LMDmCard, list = n.stores.map(x => byNum[x.num]).filter(Boolean), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
+    const R = D.shared(Object.assign({}, n, { stores: n.all || n.stores }), num => byNum[num] ? unevenAt(byNum[num]) : null), idea = (v, text, k) => v ? { text: `${v} ${text}`, tip: T[k] } : null;
+    const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), by = f => D.byStores(list.filter(f).length, list.length);
+    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", tip: T.hire } : null;
+    R.seats = list.length ? { grade: by(s => !s.gm.length || !agmHeld(s)), note: seats.join(", "), tip: seats.length ? [T.gm, T.agm, D.RULE].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
+    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(s => clockOut([s]).length), note: LMClock.kinds(a.clock), tip: a.clock.length ? `${T.clock}\n${D.RULE}` : "Every GM and AGM is clocking in." } : null;
+    R.hours = w ? { grade: LMTone.idealGrade(w.pct), note: off > 3 ? `${off}% over` : off < -3 ? `${-off}% under` : "on Ideal", tip: `${idealTip(w, "", T.ideal)} ${LMTone.gradeRule}` } : null;
+    return D.html(R, n.kind === "dm" ? [idea(a.risk, "at risk", "risk"), idea(a.ready, "ready to move up", "ready"), idea(a.promo, "to consider promoting", "promo"), idea(a.near, "closer to home", "near")] : [], open);
   }
   function aggPills(a, T) {
     if (a.up) return ""; T = T || {};
@@ -1060,10 +1057,10 @@
   function benchLadder(M, sel) {
     const byNum = {}; M.stores.forEach(s => { byNum[s.num] = s; });
     const listOf = n => n.stores.map(x => byNum[x.num]).filter(Boolean);
-    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
+    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); if (n.kind === "dm") return dmRows(n, byNum, a, T); return leaderRows(n, byNum) + foot(a, T); }
+        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return cardRows(n, byNum, a, T) + foot(a, T); }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
@@ -1071,7 +1068,7 @@
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `<span data-rank="ready" data-rank0>${st.counts.R + st.counts.R1} ready</span>` : ""}${st.counts.AR ? ` · <span class="c-bad" data-rank="risk" data-rank0>${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return leaderRows(f, byNum, true) + foot(a, T); },
+      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return cardRows(f, byNum, a, T, true) + foot(a, T); },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
@@ -1251,9 +1248,9 @@
       if (far >= LMHome.FAR && !(global.LMAddr && LMAddr.ok(p.eid, hr.z, s.num))) return `\nNo open ${seat} seat here. Their home ZIP is ${Math.round(far)} miles away, so we wait for someone to confirm the address (Settings → Home ZIPs).`;
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
-    const csTags = p => (global.LMAuto ? LMAuto.csPill(s.num, p.hr.l, p.hr.f) : "") + habits("csPerson", s.num, p.hr.l, p.hr.f);
+    const csTags = p => (global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "") + (global.LMCsTeam ? LMCsTeam.clockPill(s, p) : "") + (global.LMAuto ? LMAuto.csPill(s.num, p.hr.l, p.hr.f) : "") + habits("csPerson", s.num, p.hr.l, p.hr.f);
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && !s.cs && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && s.cs ? (global.LMCsTeam ? LMCsTeam.shiftTag(s.num, p) : "") : !copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${s.cs ? "C-store " : ""}${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", s.cs ? (copy ? "" : csTags(p)) : [!copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join(""), copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || p.role || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
@@ -1282,7 +1279,7 @@
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       // people whose main store is another one but who work here too (floaters.js)
-      const fl = !s.cs && global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = !s.cs && global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
+      const fl = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num) || s.cs && LMCStore.rows().some(r => r.code === num)) : { n: 0, html: "" }, sp = !s.cs && global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
       const covBy = k === "agm" && cov > 0 ? s.gm[s.gm.length - 1] : null;
       const empty = covBy ? `<div class="stf-seat stf-tp" tabindex="0" data-tip="${esc(`This store has two GMs and no AGM, so ${covBy.name} covers the AGM seat.`)}">Covered by ${esc(covBy.name)} (GM)</div>`
         : !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
@@ -1366,12 +1363,20 @@
   const csHold = el => { const hold = !!el.querySelector(".cs-board") && (DRAG.on || !!(typing(el) && document.activeElement.closest(".stf-drawer"))); if (hold) pendingRender = true; return hold; };
   // How many are ready, at risk and to consider at these C-stores: a District Manager's card (dmcard.js) and a store's own
   function csCounts(codes) {
-    csPrep(); const L = codes.map(csModel), sum = f => L.reduce((a, s) => a + f(s), 0), ready = s => s.counts.R + s.counts.R1, risk = s => s.counts.AR, up = s => csUp(s).length;
+    csPrep(); const L = codes.map(csModel), sum = f => L.reduce((a, s) => a + f(s), 0), ready = s => s.counts.R + s.counts.R1, risk = s => s.counts.AR, up = s => csUp(s).length, outOf = s => global.LMCsTeam ? LMCsTeam.clocks([s]).filter(r => r.kind === "out") : [], off = L.flatMap(outOf);
     const by = (f, head) => head + "\n" + L.filter(f).sort((a, b) => f(b) - f(a)).slice(0, 8).map(s => `• ${s.name}: ${f(s)}`).join("\n");
     const one = (f, text, tone, head) => { const n = sum(f); return n ? { n, text: `${n} ${text}`, tone, tip: by(f, head) } : null; };
-    return { ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
+    return { out: off.length ? { n: off.length, text: LMCsTeam.kinds(off), tone: "bad", tip: `${LMCsTeam.RULE}:\n${off.slice(0, 8).map(r => `• ${r.s.name}: ${r.p.name} (${r.title})`).join("\n")}` } : null,
+      ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
   }
-  const csPills = code => { const c = csCounts([code]); return [[c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}">${pre}${esc(x.text)}</span>`).join(""); };
+  // The "No punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
+  function csOut(n) {
+    if (!global.LMCsTeam || !global.LMDmCard) return null;
+    csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n); if (!all(n).length) return null;
+    return { grade: LMDmCard.byStores(new Set(O.map(r => r.s.num)).size, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "",
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) } : null; }, LMCsTeam.RULE + ":", LMDmCard.RULE) : "Every GM and AGM is clocking in." };
+  }
+  const csPills = code => { const c = csCounts([code]); return [[c.out && Object.assign({}, c.out, { text: c.out.text + " not clocking in" }), "bad", ""], [c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}">${pre}${esc(x.text)}</span>`).join(""); };
   // Bench Plan's cards, search and lists of names over the C-stores at this level
   function csTop() {
     const L = LMOrg.here().filter(x => x.cs).map(x => csModel(x.num)), all = f => L.flatMap(s => s.people.filter(f).map(p => ({ p, s }))), q = state.bq.trim().toLowerCase();
@@ -1379,14 +1384,19 @@
     const card = (k, cls, l, sub, t) => { const v = lists[k].length, on = state.blist === k; return `<button type="button" class="stat stf-fcard ${v ? cls : "quiet"} ${on ? "on" : ""}" data-blist="${k}" aria-expanded="${on}" data-tip="${esc(`${t}\nClick ${on ? "again to hide them" : "for the names"}.`)}"><div class="l">${l}${on ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${v ? sub : "Nobody right now"}</div></button>`; };
     const list = (rows, label) => `<div class="stf-panel stf-plist" role="region" aria-label="${esc(label)}">${rows.map(({ p, s }) => `<div class="r"><button type="button" class="who" data-goto="${esc(s.num + "|" + p.eid)}">${esc(p.name)}</button><span class="sub">${esc(p.role)} at ${esc(s.name)}${(m => m == null ? "" : ` · with us ${m < 1 ? "under a month" : fmtMo(m).replace(/^1 months$/, "1 month")}`)(tenureMo(p))}</span>${p.doc.code ? codePill(p.doc.code) : ""}</div>`).join("") || `<div class="stf-empty">Nobody${label === "Search" ? " by that name" : " right now"}.</div>`}</div>`;
     const names = { cready: "Ready to move up", crisk: "At risk", chipo: "High potential", promo: "Consider promoting" };
+    // the same two cards Burger King has, when there's something to go by
+    const X = global.LMCsTeam, nums = L.map(s => s.num), C = X && global.LMClock && LMClock.canSee() ? X.clocks(L) : [], out = C.filter(r => r.kind === "out"), fl = global.LMFloat ? LMFloat.summary(nums) : null;
+    const more = (k, cls, l, v, sub, t) => { const on = state.blist === k; return `<button type="button" class="stat stf-fcard ${v ? cls : "quiet"} ${on ? "on" : ""}" data-blist="${k}" aria-expanded="${on}" data-tip="${esc(`${t}\nClick ${on ? "again to hide them" : "for the names"}.`)}"><div class="l">${l}${on ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`; };
     const found = q ? all(() => true).filter(({ p, s }) => (p.name + " " + s.name + " " + s.dm).toLowerCase().includes(q)) : null;
     return `<div class="stf-cards lm-sum">
+        ${C.length ? more("clock", "bad", "Not clocking in", out.length, out.length ? `<b class="c-bad">${esc(LMClock.kinds(out))}</b>` : "Nobody right now", `${X.RULE}.\nTime off, and days with no manager hours in Settings, don't count.`) : ""}
         <div class="stat stf-fcard"><div class="l">Stores</div><div class="v">${L.length}</div><div class="s">${(n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(L.map(s => s.dm)).size)}</div></div>
         ${card("chipo", "ok", "★ High potential", "flagged", "People flagged as high potential.")}
         ${card("cready", "ok", "Ready ≤1 mo", "coded R or R1", "Ready to move up now or within a month.")}
         ${card("crisk", "bad", "At risk", "coded AR", "People coded AR may leave soon.")}
         ${card("promo", "ok", "⬆ Consider promoting", "longest with us", `With us longer than ${PROMO_PCT}% of C-store people in the same job.\n"No Promotion now" takes someone off.`)}
-      </div>${names[state.blist] ? list(lists[state.blist], names[state.blist]) : ""}
+        ${fl && fl.any ? more("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} often over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", "Worked 3 or more shifts at each of 2 or more stores in the last 6 weeks.") : ""}
+      </div>${state.blist === "clock" && C.length ? X.listHtml(L) : ""}${state.blist === "float" && fl && fl.any ? LMFloat.listHtml(nums, num => nums.includes(num)) : ""}${names[state.blist] ? list(lists[state.blist], names[state.blist]) : ""}
       <div class="stf-bar lm-tools"><input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq"><span class="grow"></span>
         <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span></div>
       ${found ? list(found.slice(0, 60), "Search") : ""}`;
@@ -2064,6 +2074,6 @@
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
-  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, csSheet, csBind, csHold, csCounts, csPills, onCoverage: () => state.view === "coverage" };
+  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, csSheet, csBind, csHold, csCounts, csOut, csPills, onCoverage: () => state.view === "coverage" };
 
 })(window);

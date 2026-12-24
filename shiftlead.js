@@ -213,13 +213,14 @@
     return badge(`No manager: ${names(L)}`, toneOf(L), [`${day(L[0].all.from)} to ${day(L[0].all.to)}, ${L[0].all.n} weeks:`].concat(L.map(p => `• ${p.name} (${when(p)}): ${of(p.all)}`),
       L.some(p => p.all.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"), "nolead", L.reduce((n, p) => n + p.all.none.length, 0));
   }
-  // a District Manager's Burger Kings or C-stores (a node from org.js), for the card (dmcard.js) -> { text, tone, tip } in plain text, or null
+  // several stores together (a node from org.js), for a card's Shifts line (dmcard.js), or null with too little to judge
   function group(n) {
-    const S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!S.length || !root.LMOrg) return null;
-    const set = S.filter(L => L[0].set).length, all = set === S.length;
-    return { text: `${plural(S.length, "store")} ${all ? "short on manager hours" : set ? "short on managers" : "no manager"}`, tone: S.some(L => toneOf(L) === "bad") ? "bad" : "warn",
-      tip: root.LMOrg.tipLines(n, g => { const F = g.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!F.length) return null; const L = F[0];
-        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `${all ? "Days managers worked fewer hours than set" : set ? "Shifts with no manager, or days short of the manager hours set" : "Shifts with no GM, AGM or shift manager"}, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, all ? CLEAR2 : CLEAR) };
+    if (!root.LMOrg) return null; const all = n.stores.filter(s => { const w = ownSpan(get(s.num)); return w && w.n >= ENOUGH; }).length, S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!all) return null;
+    if (!S.length) return { grade: "good", tip: `No store keeps running shifts without a manager.\n${WHO}` };
+    const set = S.filter(L => L[0].set).length, every = set === S.length;
+    return { grade: root.LMDmCard.byStores(S.length, all), note: `${S.length} of ${all} stores`,
+      tip: root.LMOrg.tipLines(n, g => { const F = g.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!F.length) return null; if (n.kind !== "dm") return { v: F.length, t: `${F.length} of ${g.stores.length} stores` }; const L = F[0];
+        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `${every ? "Days managers worked fewer hours than set" : set ? "Shifts with no manager, or days short of the manager hours set" : "Shifts with no GM, AGM or shift manager"}, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, [every ? CLEAR2 : CLEAR, root.LMDmCard.RULE]) };
   }
   // hours with no manager in an average week at several C-stores together, for their cards in Coverage
   function hoursPill(stores) {

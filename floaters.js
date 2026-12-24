@@ -76,7 +76,7 @@
     const s = ((root.LM || {}).stores || {})[num];
     return String((s && s.name) || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim() || "Store";
   }
-  const label = s => `${s.name} #${s.num}`;
+  const isCs = num => /^[A-Z]/.test(String(num)), label = s => isCs(s.num) ? s.name : `${s.name} #${s.num}`;   // C-stores go by name
   let memo = null;
   function result() {
     if (memo) return memo;
@@ -88,9 +88,11 @@
     now.forEach(d => (d.fl.rows || []).forEach(r => { seen[r.e] = r; }));
     return (memo = { from: now.length ? now[0].fl.from : "", to, rows: Object.values(seen).sort((a, b) => a.n.localeCompare(b.n)) });
   }
+  // C-stores' floaters, from their own punches (csteam.js). Their employee number here is their Bench Plan id.
+  const csRows = () => root.LMCsTeam && root.LMCStore ? root.LMCsTeam.floats(root.LMCStore.rows().map(r => r.code)) : [];
   // everyone who works at one of these stores and somewhere else too
-  const at = nums => { const S = new Set(nums); return result().rows.filter(r => r.stores.some(s => S.has(s.num))); };
-  const one = eid => result().rows.find(r => r.e === eid) || null;
+  const at = nums => { const S = new Set(nums); return (nums.some(isCs) ? csRows() : result().rows).filter(r => r.stores.some(s => S.has(s.num))); };
+  const one = eid => (/^cs_/.test(eid) ? csRows() : result().rows).find(r => r.e === eid) || null;
   const latest = r => r.stores.filter(s => s.shifts >= MIN_SHIFTS).sort((a, b) => a.last < b.last ? 1 : -1)[0] || r.stores[0];
   const splits = r => r.kind === "floats" && !r.sal;
   // how much of this person store num counts, 0 to 1. own: num is where LeadMi keeps them.
@@ -133,17 +135,17 @@
   const same = (a, b) => !!b && flat(a) === flat(b);
 
   /* ---------- badges ---------- */
-  const span = () => { const R = result(); return R.to ? `${day(R.from)} to ${day(R.to)}` : ""; };
+  const span = r => { const R = r && r.cs ? r : result(); return R.to ? `${day(R.from)} to ${day(R.to)}` : ""; };
   function tip(r) {
     const top = r.weeks.slice().sort((a, b) => b.h - a.h)[0];
-    return [`Worked at ${plural(r.stores.length, "store")}, ${span()}:`]
-      .concat(r.stores.map(s => `• ${label(s)}: ${plural(Math.round(s.h), "hour")}, ${plural(s.shifts, "shift")}${splits(r) ? `. Counts as ${shareOf(r, s.num).toFixed(1)}` : ""}`))
+    return [`Worked at ${plural(r.stores.length, "store")}, ${span(r)}:`]
+      .concat(r.stores.map(s => `• ${label(s)}: ${plural(Math.round(s.h), "hour")}, ${plural(s.shifts, "shift")}${splits(r) && !r.cs ? `. Counts as ${shareOf(r, s.num).toFixed(1)}` : ""}`))
       .concat(top ? [`Busiest week split between stores: ${Math.round(top.h)} hours in all.`] : []).join("\n");
   }
   const P = (cls, text, t) => `<span class="pill ${cls} stf-tp" tabindex="0" data-tip="${esc(t)}">${text}</span>`;
   function overPill(r) {
     const o = over(r); if (!o) return "";
-    return P("bad", `⚠ Over ${OVER} hrs in ${o.n} weeks`, `Over ${OVER} hours in ${o.n} weeks, ${span()}.\nThe most: ${r1(o.h)} hours at ${plural(o.stores, "store")} the week of ${day(o.from)}.\nOvertime starts at ${OVER}, all stores together.\nCheck with the other store before adding shifts.`);
+    return P("bad", `⚠ Over ${OVER} hrs in ${o.n} weeks`, `Over ${OVER} hours in ${o.n} weeks, ${span(r)}.\nThe most: ${r1(o.h)} hours at ${plural(o.stores, "store")} the week of ${day(o.from)}.\nOvertime starts at ${OVER}, all stores together.\nCheck with the other store before adding shifts.`);
   }
   function checkPill(r) {
     if (r.kind !== "check" || isGm()) return "";
@@ -179,7 +181,7 @@
     const L = into(s).filter(r => boxOf(r, s.num) === box);
     return { n: L.length, html: L.map(r => {
       const h = r.stores.find(x => x.num === s.num), own = r.stores.find(x => x.num === r.home) || r.stores.find(x => x.num !== s.num);
-      return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div><div class="sub">${splits(r) ? `Counts as ${shareOf(r, s.num).toFixed(1)} here` : shareOf(r, s.num) ? "Counted here" : "Counted at their main store"}</div>
+      return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div><div class="sub">${splits(r) && !r.cs ? `Counts as ${shareOf(r, s.num).toFixed(1)} here` : shareOf(r, s.num) ? "Counted here" : "Counted at their main store"}</div>
         <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : r.kind === "once" ? P("lmfloat", "⇄ Covered a shift or two", tip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("") };
   }
   const who = (r, canOpen) => canOpen(r.home) ? `<button type="button" class="who" data-goto="${esc(r.home + "|" + r.e)}">${esc(nice(r.n))}</button>` : `<b>${esc(nice(r.n))}</b>`;
@@ -197,7 +199,7 @@
     const part = (k, h) => { const x = get(k); return x.length ? `<h3>${h} (${x.length})</h3>${x.map(row).join("")}` : ""; };
     const one = get("once"), oneOver = one.filter(over);
     return `<div class="stf-panel stf-plist fl-list" role="region" aria-label="Floaters">
-      <h3>Hours at each store, ${esc(span())}</h3>
+      <h3>Hours at each store, ${esc(span(L[0]))}</h3>
       ${L.length ? "" : `<div class="stf-empty">Nobody worked at more than one store.</div>`}
       ${part("check", "Check these employee numbers")}${part("floats", "Float between stores")}${part("moved", "May have switched stores")}
       ${one.length ? `<details${oneOver.length ? " open" : ""}><summary>Covered a shift or two at another store (${one.length})</summary>${one.map(row).join("")}</details>` : ""}</div>`;
