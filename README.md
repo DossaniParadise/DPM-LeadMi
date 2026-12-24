@@ -120,6 +120,16 @@ Nothing is written until **Apply to database**. The first import is the baseline
 
 Either import screen takes any file LeadMi loads. A file dropped on the wrong one opens in the right one, right away if it came alone, or after **Apply** if the screen has files of its own.
 
+## Sales, week by week
+
+The Sales tab opens on this week (C-stores: the last full week). `saleswhen.js` holds the back and forward buttons: a week or a year at a time, back to the oldest sales loaded and up to a year ahead. The week stays picked as you move between Directors, District Managers and stores, and covers Burger Kings (`drawWeek` in `home.js`) and C-stores (`weekHtml` in `cstore-sales.js`).
+- Another week shows its sales beside the same week last year and two years ago (364 and 728 days back, Monday to Monday), day by day. A week still to come has blank sales with the past years filled in. At one Burger King, weeks up to about 6 weeks ahead also get LeadMi's forecast and suggested labor in columns of their own, and past weeks get hours worked and BK Ideal hours where the Labor Variance report covers them.
+- A Burger King's plan has a Daily / Weekly switch: the day by hour, or the week by day beside last year. The browser remembers the pick.
+- Burger King's change counts only stores and days with sales in both years, and leaves out holidays. A total from fewer stores says so ("3 of 4 stores").
+- C-stores compare only stores with every day in both weeks. A week still going is compared over the days loaded so far.
+- Days that aren't loaded, closed days and sales that couldn't be read each say so.
+- Tests: `node --test tests/saleswhen.test.js`.
+
 ## Sales history
 
 Settings → **Sales history** → **Import sales data** loads the sales that LeadMi learns from to suggest labor. Drop either file; it's recognized by its columns:
