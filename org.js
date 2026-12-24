@@ -187,7 +187,7 @@
   // true where everything on screen is C-stores: a tab then draws this ladder alone, without its BK numbers on top
   const atCs = () => stores().length > 0 && csOnly(at().here);
   // the whole view for a tab standing on C-stores
-  function csView(el) { const h = chart({}); el.innerHTML = el.closest(".stf") ? h : `<div class="stf">${h}</div>`; bind(el); }   // .stf: Bench Plan's boxes and cards, on every tab
+  function csView(el) { const S = root.LeadMiStaffing; if (S && S.csHold && S.csHold(el)) return; const h = chart({}); el.innerHTML = el.closest(".stf") ? h : `<div class="stf">${h}</div>`; bind(el); if (S && S.csBind) S.csBind(el); }   // .stf: Bench Plan's boxes and cards, on every tab
   function chart(opts) {
     const A = at(), p = A.place, o = withCs(opts);
     const cls = o.leafClass ? " " + o.leafClass : "";
@@ -212,7 +212,7 @@
     if (!el) return;
     const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
     if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
-    if (root.LMCSales) root.LMCSales.fill(el); if (root.LMCForecast) root.LMCForecast.fill(el);
+    if (root.LMCSales) root.LMCSales.fill(el); if (root.LMCForecast) root.LMCForecast.fill(el); if (root.LMGm) root.LMGm.fill(el);
     el.querySelectorAll("[data-orgshow]").forEach(b => b.addEventListener("click", () => { setShow(b.dataset.orgshow); const t = G.tab(), fn = listeners[t]; if (fn) fn(place());
       const again = [...document.querySelectorAll(`[data-orgshow="${show}"]`)].find(x => x.offsetParent); if (again) again.focus({ preventScroll: true }); }));
     el.querySelectorAll("[data-orgp]").forEach(t => {
