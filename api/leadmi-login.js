@@ -3,7 +3,7 @@
  *
  * LeadMi's page is static, so it can't send email or keep a code secret. This
  * function does both. It runs on Vercel in the dpm-leadmi project, which deploys
- * this repository; the page itself is still served from GitHub Pages.
+ * this repository; the page itself is served from the same project.
  *
  *   POST { action: "status" }                → { ready }  (is the server set up?)
  *   POST { action: "send",   email }         → emails a 6-digit code if the email is in FindMi
@@ -39,7 +39,7 @@
  *                                       (Firebase console → Project settings → Service accounts
  *                                       → Generate new private key)
  *   LEADMI_FROM               optional  default "randm@dossaniparadise.com" (must be a Postmark sender)
- *   LEADMI_APP_URL            optional  default "https://dossaniparadise.github.io/DPM-LeadMi/"
+ *   LEADMI_APP_URL            optional  default "https://dpm-leadmi.vercel.app/"
  *   LEADMI_MASTER_URL         optional  default the dpm-alignment endpoint
  *   LEADMI_ALLOW_ORIGIN       optional  default "*"
  *   LEADMI_STREAM             optional  Postmark message stream, default "outbound"
@@ -49,7 +49,7 @@ const crypto = require("crypto");
 
 const DEFAULTS = {
   from: "randm@dossaniparadise.com",
-  appUrl: "https://dossaniparadise.github.io/DPM-LeadMi/",
+  appUrl: "https://dpm-leadmi.vercel.app/",
   masterUrl: "https://alignment-api-khaki.vercel.app/api/dpm-alignment",
   stream: "outbound",
 };
