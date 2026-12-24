@@ -3,10 +3,10 @@
      Next 7 days     expected transactions and weather (cstore-forecast.js)
      Fix in Paycom   punches from the last 30 days with a clock-in or clock-out missing
      Your team       who works there, by job, and how long they've been with us
-     Last week       transactions, inside sales and money orders sold, against the same week last year
      Turnover        how many people left, and the average for our C-stores
+     Sales           the same as a District Manager sees for one store (cstore-sales.js): last week against last year, transactions by hour and day, and 8 weeks
    Left to District Managers, Directors and admins: the clock-in badge, auto-filled times, shifts without a manager, experience by shift,
-   Coverage, the sales charts and weekly table. firestore.rules also keeps the punches and turnover records from a store's login.
+   Coverage. firestore.rules also keeps the punches and turnover records from a store's login.
    To give Burger King GMs a page like this, add their kind to KINDS and a page for it: on() is the only switch the rest of the app asks. */
 (function (root) {
   "use strict";
@@ -48,22 +48,13 @@
     const pct = v => Math.round(v * 100) + "%", wks = Math.round(s.days / 7);
     return part("Turnover", `<div class="gmv-week"><div><span class="gmv-n">${wks >= 52 ? "The past year" : `Over ${wks} weeks`}</span><strong>${pct(s.rate)}</strong>${sub(`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, of about ${Math.round(s.avg)}${s.quick ? `. ${s.quick} left within a month of starting` : ""}`)}${F.pace ? sub(`Average for our C-stores: ${pct(F.pace * s.days)}`) : ""}</div></div>`);
   }
-  const change = v => { if (v == null) return ""; const p = Math.round(v * 100); return p ? `${Math.abs(p)}% ${p > 0 ? "more" : "less"} than the same week last year` : "Level with the same week last year"; };
-  // t: the week, as cstore-sales.js adds it up; label: its dates. A week with a missing day shows no total, since it would only look low.
-  // Few money orders a year ago make a wild percent, so the count is given instead (as on the Sales tab).
-  const orders = t => !t.mcompared ? "" : t.mwas >= 20 ? change(t.mnow / t.mwas - 1) : `${nf.format(t.mwas)} the same week last year`;
-  function week(t, label) {
-    const one = (name, v, ch) => `<div><span class="gmv-n">${name}</span><strong>${v}</strong>${ch ? sub(ch) : ""}</div>`;
-    const L = t ? [t.t > 0 && !t.tgaps ? one("Transactions", nf.format(t.t), change(t.tvs)) : "", t.n && !t.gaps ? one("Inside sales", "$" + nf.format(t.i), change(t.vs)) : "", t.n && !t.gaps && !t.nom ? one("Money orders sold", nf.format(t.mc), orders(t)) : ""].filter(Boolean) : [];
-    return part(`Last week${label ? `, ${esc(label)}` : ""}`, L.length ? `<div class="gmv-week">${L.join("")}</div>` : sub("Last week's sales aren't all in yet."));
-  }
 
   /* ---------- the page ---------- */
   function css() {
     if (!root.document || document.getElementById("gmvCss")) return; const s = document.createElement("style"); s.id = "gmvCss";
     s.textContent = `.gmv{padding:18px 20px;display:grid;gap:22px}.gmv h3{margin:0;color:var(--navy);font-size:1.25rem}.gmv h4{margin:0 0 8px;color:var(--navy);font-size:1rem}.gmv-n{color:var(--muted);font-size:.84rem}.gmv-ok{color:var(--ok);font-weight:700}
       .gmv ul{list-style:none;margin:0;padding:0}.gmv li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 14px;padding:7px 0;border-top:1px solid var(--line)}.gmv summary{cursor:pointer;padding:8px 0;font-weight:700}
-      .gmv-two{display:grid;grid-template-columns:1fr 1fr;gap:22px 32px;align-items:start}.gmv-col{display:grid;gap:22px}.gmv-week{display:flex;flex-wrap:wrap;gap:14px 36px}.gmv-week strong{display:block;font-size:1.6rem;color:var(--navy);font-variant-numeric:tabular-nums}
+      .gmv-two{display:grid;grid-template-columns:1fr 1fr;gap:22px 32px;align-items:start}.gmv-s,.gmv>div{min-width:0}.gmv-week{display:flex;flex-wrap:wrap;gap:14px 36px}.gmv-week strong{display:block;font-size:1.6rem;color:var(--navy);font-variant-numeric:tabular-nums}
       .gmv-team{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px 32px;align-items:start}.gmv .csf{margin:0}.gmv .csf-c .s{display:none}.gmv .csf-t{font-size:1rem;color:var(--navy)}
       @media(max-width:700px){.gmv{padding:14px}.gmv-two{grid-template-columns:1fr}}`;
     document.head.appendChild(s);
@@ -72,23 +63,17 @@
     css();
     return `<div class="stf-panel accent gmv"><div><h3>${esc(r.name)}</h3>${r.dm ? sub("District Manager: " + esc(r.dm)) : ""}</div>
       ${root.LMCForecast ? root.LMCForecast.slot(r.code, true) : ""}
-      <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div class="gmv-col"><div data-gmweek="${esc(r.code)}">${part("Last week", sub("Loading…"))}</div>
-      <div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div></div>
+      <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div>
+      ${root.LMCSales ? part("Sales last week", root.LMCSales.slot("panel", [r.code])) : ""}
       ${team(jobs, r.managers)}</div>`;
-  }
-  async function lastWeek(code) {
-    const X = root.LMCSales, to = (await X.index()).to; if (!to) return week(null);
-    const mon = X.lastWeek(to), end = new Date(Date.parse(mon) + 6 * 864e5).toISOString().slice(0, 10), was = X.lastYear(mon);
-    const D = await X.load([code], [mon, end, was, X.lastYear(end)].map(d => d.slice(0, 4))), f = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-    return week(X.together(D, [code], mon, 7, await X.weekCounts([code])), `${f(mon)} to ${f(end)}`);
   }
   // org.js calls this once the page is on screen
   function fill(el) {
     const put = (key, job, title) => el.querySelectorAll(`[data-${key}]`).forEach(s => job(s.getAttribute("data-" + key)).then(h => { s.innerHTML = h; })
       .catch(e => { console.warn("GM page", e); s.innerHTML = part(title, sub("Couldn't load this. Reload to try again.")); }));
-    put("gmfix", async c => fix(await root.LMTurnover.fixes(c)), "Fix in Paycom"); put("gmweek", lastWeek, "Last week"); put("gmturn", async c => turnover(await root.LMTurnover.fixes(c)), "Turnover");
+    put("gmfix", async c => fix(await root.LMTurnover.fixes(c)), "Fix in Paycom"); put("gmturn", async c => turnover(await root.LMTurnover.fixes(c)), "Turnover");
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => fill(document));
-  root.LMGm = { on, page, fill, team, fix, week, turnover, since };
+  root.LMGm = { on, page, fill, team, fix, turnover, since };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMGm;
 })(typeof window !== "undefined" ? window : globalThis);

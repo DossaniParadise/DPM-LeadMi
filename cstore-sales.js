@@ -202,7 +202,8 @@
       <div class="sub" style="margin:0 0 10px">${when(mon)}${state ? ", " + state : ""}.${len && len < 7 ? " Compared with the same days last year." : ""} Inside sales are TXBL + NonTXBL. Gas isn't counted.${b.n && soFar ? ` Last year is loaded through ${day(I.to)}.` : ""}${b.n && (b.gaps || b.nom) ? ` Last year: ${[missing(b.gaps) && "sales " + missing(b.gaps), b.nom && "money orders not loaded in full"].filter(Boolean).join(", ")}.` : ""}</div>${table}${daily}`;
   }
   async function html(kind, codes) {
-    const at = root.LMSalesWhen ? root.LMSalesWhen.week() : null; if (at) { const I = await index(); if (I.to && at !== lastWeek(I.to)) return weekHtml(kind, codes, I, at); }
+    const at = root.LMSalesWhen && !(root.LMGm && root.LMGm.on()) ? root.LMSalesWhen.week() : null;   // a GM's page has no week buttons
+    if (at) { const I = await index(); if (I.to && at !== lastWeek(I.to)) return weekHtml(kind, codes, I, at); }
     const I = await index(), mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
       const t = addUp(await traffic(codes)); if (!t) return NONE;
@@ -235,6 +236,6 @@
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
   if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
-  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, weekHtml, chart, together, weekTotals, weekCounts, ordersVs, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, weekHtml, chart, together, weekTotals, ordersVs, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
