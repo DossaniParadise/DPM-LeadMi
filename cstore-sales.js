@@ -123,6 +123,9 @@
   const lotto = t => t.nol ? "–" : usd(t.lo + t.li), money = t => t.nom ? "–" : usd(t.ma);
   const extras = t => [!t.nol && `Lottery <b>${lotto(t)}</b>`, !t.nom && `Money orders <b>${money(t)}</b>`].filter(Boolean);
   const missing = n => n ? `${n} ${n === 1 ? "day" : "days"} missing` : "";
+  // On a card: lottery on the left, money orders on the right, then any missing days on a line of their own. Nothing breaks mid-phrase; what doesn't fit moves down whole.
+  const extrasLine = t => { const L = extras(t); return L.length ? `<div class="foot" style="flex-wrap:wrap;row-gap:1px">${L.map(x => `<span>${x}</span>`).join("")}</div>` : ""; };
+  const missingLine = (n, what) => n ? `<div class="foot"><span>${n} ${n === 1 ? "day" : "days"} of ${what} missing</span></div>` : "";
   const span = mon => `${day(mon)} to ${day(add(mon, 6))}`;
   const yearsFor = mons => mons.flatMap(m => [m, add(m, 6), lastYear(m), add(lastYear(m), 6)]).map(d => d.slice(0, 4));
   const NONE = `<div class="foot"><span>No sales loaded yet</span></div>`;
@@ -165,9 +168,9 @@
     if (kind === "card") {
       const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
-      const line = (label, tip, v, ch, n) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} last week <b>${v}</b></span><span>${ch == null ? "" : `<span class="tmtip" tabindex="0" data-tip="${esc(`${label} vs the same week last year.` + some(n))}">${vs(ch, " vs LY")}</span>`}</span></div>`;
-      if (t.counted) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>${[`Inside sales <b>${usd(t.i)}</b>`, ...extras(t)].join(" · ")}</span><span>${missing(t.tgaps)}</span></div>`;
-      return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + (extras(t).length || t.gaps ? `<div class="foot"><span>${extras(t).join(" · ")}</span><span>${missing(t.gaps)}</span></div>` : "");
+      const line = (label, tip, v, ch, n) => `<div class="foot" style="flex-wrap:wrap;row-gap:1px"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} last week <b>${v}</b></span><span>${ch == null ? "" : `<span class="tmtip" tabindex="0" data-tip="${esc(`${label} vs the same week last year.` + some(n))}">${vs(ch, " vs LY")}</span>`}</span></div>`;
+      if (t.counted) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>Inside sales <b>${usd(t.i)}</b></span></div>` + extrasLine(t) + missingLine(t.tgaps, "transactions");
+      return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + extrasLine(t) + missingLine(t.gaps, "sales");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
