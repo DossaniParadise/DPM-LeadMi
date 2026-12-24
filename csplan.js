@@ -1,0 +1,285 @@
+/* LeadMi: each C-store's coverage plan, in the grid Rick's GMs already know.
+   A plan is positions across the top (Cashier 1, Cashier 2 / AGM, Kitchen, GM…) and the hours of the day down the side, from 5 AM, with how many people
+   each position has on in each hour. Each store has one for every day of the week. Beside it, each hour shows how many people punches actually had on,
+   an average of that weekday over the latest 6 full weeks, colored when it's off the plan by half a person or more.
+
+   Where plans come from: Rick's labor modules (one workbook per store, "PQS5.xlsx"). Settings → C-store coverage plans reads them in the browser and
+   saves the grid; a file's one day becomes all seven, and #12's "After 90 days" sheet is used over its "First 90 days". Stores with no file show
+   "No plan yet". Everyone with the store sees it.
+
+   Who changes what: the store's Director and District Manager (and admins for C-stores) set how many hourly hours a week the store can have. The GM
+   arranges people on the grids within that, on the store page; a plan over the limit can still be saved, and shows how far over it is. Admins load
+   Rick's files in Settings. firestore.rules holds each person to their own stores, and a GM can't change the limit.
+
+   Hours and dollars: positions marked salaried (a GM who isn't hourly) are on the grid but not in "hourly hours", as in Rick's files. Labor dollars use
+   the file's average pay rate and the manager's salary and benefits; those live apart in cs_plan_pay/{code}, which only admins with pay access can
+   read, so nobody else can work out what one person earns. Nothing from the files is committed: they are read in the browser and saved to Firestore.
+
+   Records: cs_plans/{code} { code, pos: [{ n: name, s: salaried }], days: { "0".."6": [one 24-digit string per position, midnight first] }, file, at, by,
+                              cap: { h: hourly hours a week, at, by, byName } }
+            cs_plan_pay/{code} { code, rate: average hourly pay, salary: manager's salary a month, benefits: tax and benefits a month, at, by }
+   Punches: the store's hours by clock hour that turnover.js saves (shiftlead.js), so this adds no punch reads. */
+(function (root) {
+  "use strict";
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], WEEK = [1, 2, 3, 4, 5, 6, 0], ROWS = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4], OFF = 0.5;
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }), usd = v => "$" + Math.round(v).toLocaleString("en-US");
+  const num = iso => Math.round(Date.parse(iso + "T12:00:00Z") / 864e5 - 0.5), iso = n => new Date((n + 0.5) * 864e5).toISOString().slice(0, 10), add = (d, n) => iso(num(d) + n);
+  const dowOf = d => new Date(d + "T12:00:00Z").getUTCDay(), today = () => new Date().getDay();
+  const ap = h => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`, label = h => `${ap(h)} – ${ap((h + 1) % 24)}`;
+  const day = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+  /* ---------- reading Rick's workbook ---------- */
+  // "05am - 6am", "12pm - 1pm" -> the hour it starts, or null
+  const hourOf = v => { const m = String(v == null ? "" : v).match(/^\s*0?(\d{1,2})\s*(am|pm)/i); return m ? (+m[1] % 12) + (/pm/i.test(m[2]) ? 12 : 0) : null; };
+  const clean = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  // a file's store: "PQS5.xlsx", "PQS 15", "HOPE  PQS # 5" -> "PQS05"
+  function codeOf(...names) { for (const n of names) { const m = String(n || "").match(/PQS\s*#?\s*(\d{1,2})(?!\d)/i); if (m) return "PQS" + m[1].padStart(2, "0"); } return ""; }
+  /* rows: one sheet as rows of cells (XLSX sheet_to_json header:1, raw values) -> { title, pos, grid: [position][24], rate, salary, benefits } or null.
+     Columns are the positions between the hours and TOTAL; "Weekend Hours" and "Pay Rate" aren't positions. A GM is salaried unless the header says hourly. */
+  function parse(rows) {
+    const hi = rows.findIndex(r => (r || []).some(c => /cashier|kitchen|\bgm\b|agm/i.test(clean(c)))); if (hi < 0) return null;
+    const H = rows[hi].map(clean), cols = [];
+    H.forEach((h, j) => { if (j && h && !/total|pay rate|weekend/i.test(h)) cols.push({ j, n: h.replace(/\s*\/\s*$/, ""), s: /\bgm\b/i.test(h) && !/hourly/i.test(h) && !/cashier/i.test(h) }); });
+    if (!cols.length) return null;
+    const grid = cols.map(() => Array(24).fill(0)); let hours = 0;
+    for (let k = hi + 1; k < rows.length; k++) {
+      const R = rows[k] || [], h = hourOf(R[0]); if (h == null) continue; hours++;
+      cols.forEach((c, i) => { const v = R[c.j]; if (typeof v === "number" && v > 0) grid[i][h] = Math.min(9, Math.round(v)); });
+    }
+    if (hours < 12) return null;
+    const pay = H.findIndex(h => /pay rate/i.test(h)), at = re => { const R = rows.find(r => re.test(clean((r || [])[0]))); return R ? R.slice(1).find(v => typeof v === "number") : undefined; };
+    let rate; if (pay >= 0) for (let k = hi + 1; k < rows.length && rate == null; k++) { const v = (rows[k] || [])[pay]; if (typeof v === "number" && v > 0 && v < 100) rate = v; }
+    const keep = cols.map((c, i) => grid[i].some(Boolean) || !/clean|stock|weekend/i.test(c.n));   // empty "Cleaning stocking" columns are notes, not seats
+    return { title: clean((rows[0] || [])[0]), pos: cols.filter((c, i) => keep[i]).map(c => ({ n: c.n, s: c.s })), grid: grid.filter((g, i) => keep[i]), rate, salary: at(/salary/i), benefits: at(/tax and benefits|benefits/i) };
+  }
+  // a workbook (XLSX) -> its plan: the "after 90 days" sheet if there is one, else the first sheet that reads
+  function fromBook(X, wb, fileName) {
+    const names = wb.SheetNames.slice().sort((a, b) => (/after/i.test(b) ? 1 : 0) - (/after/i.test(a) ? 1 : 0));
+    for (const n of names) { const p = parse(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); if (p) return Object.assign(p, { code: codeOf(fileName, p.title, n), sheet: n, file: fileName }); }
+    return null;
+  }
+
+  /* ---------- the plan ---------- */
+  const enc = g => g.map(v => String(Math.max(0, Math.min(9, v | 0)))).join(""), dec = s => Array.from({ length: 24 }, (_, h) => +(String(s || "")[h] || 0));
+  const everyDay = grid => Object.fromEntries(WEEK.map(d => [String(d), grid.map(enc)]));
+  const toPlan = d => d && d.pos ? { code: d.code, pos: d.pos, days: Object.fromEntries(WEEK.map(k => [k, (d.days && d.days[k] || []).map(dec)])), file: d.file || "", at: d.at || 0, byName: d.byName || "", cap: d.cap || null } : null;
+  const toDoc = (P, extra) => Object.assign({ code: P.code, pos: P.pos.map(p => ({ n: String(p.n || "").slice(0, 40), s: !!p.s })), days: Object.fromEntries(WEEK.map(k => [String(k), (P.days[k] || []).map(enc)])), file: P.file || "", cap: P.cap || null }, extra);
+  const weekOf = P => WEEK.reduce((t, k) => { const x = dayOf(P, k); t.hours += x.hours; t.hourly += x.hourly; return t; }, { hours: 0, hourly: 0 });
+  // the plan against its limit: { cap, plan, over } or null when no limit is set
+  const vsCap = P => P && P.cap && P.cap.h > 0 ? (w => ({ cap: P.cap.h, plan: w, over: w - P.cap.h }))(weekOf(P).hourly) : null;
+  // one day: people on in each hour (all positions), hours, and hourly hours (salaried left out)
+  function dayOf(P, d) {
+    const G = P.days[d] || [], per = Array.from({ length: 24 }, (_, h) => G.reduce((t, g) => t + (g[h] || 0), 0));
+    return { per, hours: per.reduce((a, b) => a + b, 0), hourly: G.reduce((t, g, i) => t + (P.pos[i] && P.pos[i].s ? 0 : g.reduce((a, b) => a + b, 0)), 0) };
+  }
+
+  /* ---------- loading ---------- */
+  const PLAN = {}, PAY = {}, ASK = {};
+  const S = () => typeof SESSION !== "undefined" ? SESSION || {} : {};
+  const payOK = () => typeof root.canSeePay === "function" && root.canSeePay();
+  function load(code) {
+    if (code in PLAN) return Promise.resolve(PLAN[code]);
+    return ASK[code] || (ASK[code] = FS.getDoc(FS.doc(FS.db, "cs_plans", code)).then(s => PLAN[code] = s.exists() ? toPlan(s.data()) : null).finally(() => { delete ASK[code]; }));
+  }
+  function loadPay(code) {
+    if (!payOK()) return Promise.resolve(null);
+    if (code in PAY) return Promise.resolve(PAY[code]);
+    return FS.getDoc(FS.doc(FS.db, "cs_plan_pay", code)).then(s => PAY[code] = s.exists() ? s.data() : null).catch(() => PAY[code] = null);
+  }
+  // people punches had on, by weekday and clock hour, over the store's latest 6 full weeks -> { from, to, n, by: { dow: [24] } } or null
+  function actual(code) {
+    const L = root.LMShiftLead, r = L && L.raw ? L.raw(code) : null; if (!r || !r.days) return null;
+    const W = L.weeks(r.from, r.to).filter(w => Object.keys(r.days).some(d => d >= w.from && d <= w.to)); if (!W.length) return null;
+    const from = W[W.length - 1].from, to = W[0].to, by = Object.fromEntries(WEEK.map(d => [d, Array(24).fill(0)]));
+    Object.entries(r.days).forEach(([d, D]) => Object.entries(D.h || {}).forEach(([x, c]) => {
+      const cal = add(d, Math.floor(+x / 24)); if (cal < from || cal > to) return;
+      by[dowOf(cal)][+x % 24] += (c[0] + c[1] + c[2]) / 60;
+    }));
+    WEEK.forEach(d => { by[d] = by[d].map(v => v / W.length); });
+    return { from, to, n: W.length, by };
+  }
+
+  /* ---------- showing it ---------- */
+  const SEL = {};   // the weekday each store's grid is showing
+  const tone = (plan, had) => had == null ? "" : had < plan - OFF ? "lo" : had > plan + OFF ? "hi" : plan || had >= OFF ? "ok" : "";
+  const shade = n => /\bgm\b/i.test(n) ? "gm" : /agm/i.test(n) ? "agm" : "";
+  function view(code, P, A, pay) {
+    const d = SEL[code] != null ? SEL[code] : today(), D = dayOf(P, d), had = A ? A.by[d] : null, G = P.days[d] || [];
+    const week = weekOf(P), V = vsCap(P);
+    const hadDay = had ? had.reduce((a, b) => a + b, 0) : null, hadWeek = A ? WEEK.reduce((t, k) => t + A.by[k].reduce((a, b) => a + b, 0), 0) : null;
+    const tabs = WEEK.map(k => `<button type="button" data-csplanday="${k}" data-code="${esc(code)}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
+    const head = P.pos.map(p => `<th class="${shade(p.n)}">${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : ""}</th>`).join("");
+    const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null);
+      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => `<td class="${g[h] ? "on " + shade(P.pos[i].n) : ""}">${g[h] || ""}</td>`).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}">${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
+    const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
+      return `<div class="csp-pay" data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}.">
+        <span>Labor ${DOW[d]} <b>${usd(dl)}</b></span><span>Week <b>${usd(wk)}</b></span><span>Month <b>${usd(mo)}</b></span></div>`; })() : "";
+    const off = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "lo").length : 0, over = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "hi").length : 0;
+    return `<div class="csp-top"><div class="seg csp-days" role="tablist" aria-label="Day of the week">${tabs}</div>
+        <span class="csp-note">${had ? `${off ? `<b class="c-bad">${off} hour${off === 1 ? "" : "s"} short</b>` : ""}${off && over ? " · " : ""}${over ? `<b class="c-warn">${over} over</b>` : ""}${off || over ? " on " : "On plan every hour on "}${DOW[d]}s · punches ${esc(day(A.from))} – ${esc(day(A.to))} (${A.n} week${A.n === 1 ? "" : "s"})` : "Punches not loaded yet"}</span></div>
+      <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Plan</th>${had ? '<th class="had" data-tip="People on the clock in that hour, an average of this weekday over the latest weeks of punches. Red: half a person or more under the plan. Amber: over.">Punches</th>' : ""}</tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
+      <div class="csp-sum"><span>${DOW[d]}: <b>${D.hourly}</b> hourly hours${D.hours !== D.hourly ? ` (${D.hours} with salaried)` : ""}</span><span>Week: <b>${week.hourly}</b> hourly hours${week.hours !== week.hourly ? ` (${week.hours} with salaried)` : ""}${hadWeek != null ? ` · punches had <b>${Math.round(hadWeek)}</b>` : ""}</span>${capWords(V)}</div>${money}
+      ${P.file || P.byName ? `<div class="csp-src">${P.file ? "From " + esc(P.file) : ""}${P.byName ? `${P.file ? ", " : ""}last saved by ${esc(P.byName)}` : ""}${P.at ? " on " + esc(new Date(P.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : ""}.</div>` : ""}`;
+  }
+  const capWords = V => !V ? '<span class="csp-note">No hours limit set yet</span>' : V.over > 0 ? `<span class="c-bad"><b>${V.over} hours over</b> the limit of ${V.cap} a week</span>` : `<span>Limit <b>${V.cap}</b> a week${V.over < 0 ? ` · ${-V.over} to spare` : " · right at it"}</span>`;
+  const role = () => S().role || "", csAdmin = () => typeof root.isAdmin === "function" && root.isAdmin() && (typeof root.adminScope !== "function" || root.adminScope() !== "bk");
+  const mine = code => !S()._sim && !!code;   // the page only shows people their own stores, and firestore.rules checks the store again on save; "View as" can't save
+  const canLimit = code => csAdmin() || (/^(director|coach)$/.test(role()) && mine(code));   // sets the hours limit
+  const canEdit = code => canLimit(code) || (role() === "manager" && mine(code));            // arranges people on the grids
+  const flag = P => { const V = vsCap(P); return V && V.over > 0 ? `<span class="pill bad tmtip" tabindex="0" data-tip="${esc(`The plan has ${V.plan} hourly hours a week; the limit is ${V.cap}.\nThe GM can save it over the limit, so it shows here for the Director and District Manager.`)}">${V.over} hrs over limit</span>` : ""; };
+  const box = (code, inner, P) => `<details class="stf-covtile csp-tile" open><summary><span class="car">▸</span><b>Coverage plan</b>${P ? flag(P) : ""}<span class="grow"></span>${canEdit(code) ? `<button type="button" class="btn sm" data-csplanedit="${esc(code)}">Edit</button>` : ""}</summary><div class="stf-covbody">${inner}</div></details>`;
+  async function html(code) {
+    css();
+    const P = await load(code); if (!P) return box(code, `<p class="csp-note">No plan yet for this store.${canEdit(code) ? " Start one under Edit." : ""}</p>`);
+    return box(code, view(code, P, actual(code), await loadPay(code)), P);
+  }
+  const slot = code => `<div data-csplan="${esc(code)}"></div>`;
+  function fill(el) {
+    (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; })
+      .catch(e => { console.warn("C-store plan", e); s.innerHTML = box(s.dataset.csplan, '<p class="csp-note">Couldn\'t load the plan. Reload to try again.</p>'); }));
+  }
+  function css() {
+    if (!root.document || document.getElementById("csp-css")) return;
+    const s = document.createElement("style"); s.id = "csp-css";
+    s.textContent = `.csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 8px}.csp-note{color:var(--muted,#64748b);font-size:.82rem}
+      .csp-days button{min-width:44px}.csp-wrap{overflow:auto}.csp{border-collapse:collapse;font-size:.8rem;min-width:420px}.csp th,.csp td{border:1px solid #c9ced8;padding:2px 8px;text-align:center;white-space:nowrap}
+      .csp thead th{background:#f3f5f9;font-weight:700;vertical-align:bottom;max-width:110px;white-space:normal}.csp thead th .s{display:block;font-weight:500;font-size:.7rem;color:var(--muted,#64748b)}
+      .csp td.hr{text-align:left;color:#334;background:#fafbfc}.csp td.on{background:#e6ecf7;font-weight:700}.csp td.on.gm{background:#fff36b}.csp td.on.agm{background:#7fd0f5}.csp th.gm{background:#fff8b0}.csp th.agm{background:#c6ebfb}
+      .csp .tot{font-weight:800;background:#f3f5f9}.csp .had{font-weight:700}.csp .had.lo{background:#fbd5d5;color:#9b1c1c}.csp .had.hi{background:#ffe7bf;color:#8a4b00}.csp .had.ok{color:#15803d}
+      .csp tfoot td{font-weight:800;background:#f3f5f9}.csp-sum,.csp-pay{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:8px;font-size:.86rem}.csp-pay{color:#14532d}.csp-src{color:var(--muted,#64748b);font-size:.76rem;margin-top:6px}
+      .cspm{position:fixed;inset:0;background:rgba(15,18,40,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
+      .cspm-box{background:var(--surface,#fff);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);width:min(1100px,100%);padding:14px 18px 18px}.cspm-box h3{margin:0;color:var(--navy)}
+      .cspm-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}.cspm .csp td.cell{cursor:pointer;user-select:none;min-width:34px}.cspm .csp td.cell:hover{outline:2px solid var(--navy,#1e2a78)}
+      .cspm .csp thead input[type=text]{width:96px;font-size:.78rem;padding:2px 4px}.cspm .csp thead label{display:block;font-weight:500;font-size:.7rem}.cspm .x{border:0;background:none;color:#9b1c1c;cursor:pointer;font-weight:700}
+      .cspm ul{margin:6px 0;padding-left:18px;font-size:.85rem}.cspm .warn{color:#8a4b00}`;
+    document.head.appendChild(s);
+  }
+
+  /* ---------- Settings → C-store coverage plans ---------- */
+  const ED = { code: "", P: null, pay: null, d: 1, files: null, dirty: false };
+  const stores = () => root.LMCStore ? root.LMCStore.all().filter(r => /^PQS|^STS/.test(r.code)) : [];
+  const nameOf = c => { const r = root.LMCStore && root.LMCStore.find(c); return (r && r.name) || c; };
+  const blank = code => ({ code, cap: null, pos: [{ n: "Cashier 1", s: false }, { n: "Cashier 2", s: false }, { n: "GM", s: true }], days: Object.fromEntries(WEEK.map(k => [k, [Array(24).fill(0), Array(24).fill(0), Array(24).fill(0)]])), file: "" });
+  const copy = P => JSON.parse(JSON.stringify(P));
+  // code: one store, from its page. None: Settings, for admins, with every C-store and Rick's files.
+  async function open(code) {
+    if (code ? !canEdit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's GM, District Manager, Director or a C-store admin can change its plan." : "Only admins for C-stores can load plans."); return; }
+    css(); ED.files = null; ED.dirty = false; ED.one = !!code; ED.d = SEL[code] != null ? SEL[code] : 1;
+    await pick(code || ED.code || (stores()[0] || {}).code || "");
+  }
+  async function pick(code) {
+    ED.code = code; ED.P = null; ED.pay = null; draw();
+    if (!code) return;
+    const [P, pay] = await Promise.all([load(code).catch(() => null), loadPay(code)]);
+    if (ED.code !== code) return;
+    ED.P = P ? copy(P) : null; ED.pay = pay ? Object.assign({}, pay) : null; ED.dirty = false; draw();
+  }
+  function draw() {
+    let m = document.getElementById("cspModal");
+    if (!m) { m = document.createElement("div"); m.id = "cspModal"; m.className = "cspm"; document.body.appendChild(m); m.addEventListener("click", click); m.addEventListener("change", change); m.addEventListener("input", input); }
+    const opts = stores().map(r => `<option value="${esc(r.code)}"${r.code === ED.code ? " selected" : ""}>${esc(r.name)}${r.code in PLAN && !PLAN[r.code] ? " · no plan" : ""}</option>`).join("");
+    m.innerHTML = `<div class="cspm-box" role="dialog" aria-label="C-store coverage plans">
+      <div style="display:flex;align-items:center;gap:10px"><h3>C-store coverage plans</h3><span style="flex:1"></span><button class="btn" data-cspclose>Close</button></div>
+      <p class="csp-note">Who is on in each hour, for every day of the week. The store's Director or District Manager sets how many hourly hours a week it can have; the GM arranges people within that.${ED.one ? "" : " Load Rick's labor modules (one workbook per store, like PQS5.xlsx) to start."}</p>
+      <div class="cspm-row">${ED.one ? `<b>${esc(nameOf(ED.code))}</b>` : `<label class="btn"><input type="file" accept=".xlsx,.xls" multiple data-cspfiles hidden> Load Rick's files…</label>${ED.files ? "" : `<select data-cspstore style="min-width:220px">${opts}</select>`}`}</div>
+      ${ED.files ? files() : editor()}</div>`;
+  }
+  function files() {
+    const F = ED.files, ok = F.filter(f => f.plan && f.plan.code && f.on);
+    return `<h4 style="margin:6px 0">Read ${F.length} file${F.length === 1 ? "" : "s"}</h4><ul>${F.map((f, i) => !f.plan ? `<li class="warn">${esc(f.name)}: couldn't find a grid of hours and positions in it.</li>`
+      : !f.plan.code ? `<li class="warn">${esc(f.name)}: couldn't tell which store it is (no "PQS" number in the name or title).</li>`
+      : (() => { const x = dayOf({ pos: f.plan.pos, days: { 1: f.plan.grid } }, 1);
+        return `<li><label><input type="checkbox" data-cspfile="${i}"${f.on ? " checked" : ""}> <b>${esc(nameOf(f.plan.code))}</b></label> · ${esc(f.name)}${f.plan.sheet && /90/.test(f.plan.sheet) ? ` (sheet "${esc(f.plan.sheet)}")` : ""} · ${f.plan.pos.map(p => esc(p.n)).join(", ")} · ${x.hours} hours a day, ${x.hourly} hourly${f.had ? ' · <span class="warn">replaces the saved plan</span>' : ""}</li>`; })()).join("")}</ul>
+      <p class="csp-note">Each file's one day becomes all seven days; change any day afterwards.${payOK() ? " Pay rate, salary and benefits are saved where only admins with pay access can see them." : " You don't have pay access, so pay rates in the files are skipped."}</p>
+      <div class="cspm-row"><button class="btn" data-cspcancel>Cancel</button><button class="btn primary" data-cspsavefiles ${ok.length ? "" : "disabled"}>Save ${ok.length} plan${ok.length === 1 ? "" : "s"}</button></div>`;
+  }
+  function editor() {
+    if (!ED.code) return '<p class="csp-note">No C-stores loaded yet.</p>';
+    if (!ED.P) return `<p class="csp-note">${ED.code in PLAN ? "No plan yet for this store." : "Loading…"}</p>${ED.code in PLAN ? '<button class="btn" data-cspnew>Start a blank plan</button>' : ""}`;
+    const P = ED.P, d = ED.d, G = P.days[d], D = dayOf(P, d);
+    const tabs = WEEK.map(k => `<button type="button" data-cspday="${k}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
+    const head = P.pos.map((p, i) => `<th><input type="text" value="${esc(p.n)}" data-cspname="${i}" aria-label="Position name"><label><input type="checkbox" data-cspsal="${i}"${p.s ? " checked" : ""}> salaried</label><button class="x" data-cspdel="${i}" title="Remove this position">×</button></th>`).join("");
+    const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => `<td class="cell${g[h] ? " on " + shade(P.pos[i].n) : ""}" data-cspcell="${i}_${h}">${g[h] || ""}</td>`).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
+    const pay = payOK() ? `<div class="cspm-row"><b>Pay</b> <label>Average pay rate $<input type="number" step="0.01" min="0" data-csppay="rate" value="${ED.pay && ED.pay.rate != null ? ED.pay.rate : ""}" style="width:6em"></label>
+      <label>Manager's salary a month $<input type="number" step="1" min="0" data-csppay="salary" value="${ED.pay && ED.pay.salary != null ? ED.pay.salary : ""}" style="width:7em"></label>
+      <label>Tax and benefits a month $<input type="number" step="1" min="0" data-csppay="benefits" value="${ED.pay && ED.pay.benefits != null ? ED.pay.benefits : ""}" style="width:7em"></label><span class="csp-note">Only admins with pay access see these.</span></div>` : "";
+    return `<div class="cspm-row"><div class="seg csp-days">${tabs}</div><span class="csp-note">Click a box to add a person (click again for 2, then empty).</span></div>
+      <div class="cspm-row"><span class="csp-note">Copy ${DOW[d]} to:</span><button class="btn sm" data-cspcopy="all">Every day</button><button class="btn sm" data-cspcopy="wk">Mon–Fri</button><button class="btn sm" data-cspcopy="we">Sat and Sun</button><span style="flex:1"></span><button class="btn sm" data-cspadd>+ Position</button></div>
+      <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
+      <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
+      <div class="csp-sum"><span>${DOW[d]}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
+      ${canLimit(ED.code) ? `<div class="cspm-row"><b>Hours limit</b> <label><input type="number" min="0" step="1" data-cspcap value="${P.cap && P.cap.h ? P.cap.h : ""}" style="width:6em"> hourly hours a week</label><span class="csp-note">The GM arranges people within this. Salaried hours don't count.</span></div>` : P.cap ? `<p class="csp-note">The limit is set by the store's Director or District Manager${P.cap.byName ? ` (last by ${esc(P.cap.byName)})` : ""}.</p>` : ""}${pay}
+      <div class="cspm-row" style="justify-content:flex-end"><button class="btn" data-cspclose>Cancel</button><button class="btn primary" data-cspsave ${ED.dirty ? "" : "disabled"}>Save ${esc(nameOf(ED.code))}</button></div>`;
+  }
+  const touch = () => { ED.dirty = true; draw(); };
+  const stamp = () => ({ at: Date.now(), by: String(S().email || ""), byName: String(S().name || "") });
+  const payDoc = (code, p) => ({ code, rate: +p.rate || 0, salary: +p.salary || 0, benefits: +p.benefits || 0, ...stamp() });
+  async function save(code, P, pay) {
+    if (P.capNew !== undefined) { P.cap = P.capNew > 0 ? Object.assign({ h: P.capNew }, stamp()) : null; delete P.capNew; }
+    await FS.setDoc(FS.doc(FS.db, "cs_plans", code), toDoc(Object.assign({}, P, { code }), stamp()));
+    if (pay && payOK()) { await FS.setDoc(FS.doc(FS.db, "cs_plan_pay", code), payDoc(code, pay)); PAY[code] = payDoc(code, pay); }
+    PLAN[code] = toPlan(toDoc(Object.assign({}, P, { code }), stamp()));
+  }
+  const err = e => root.fsErrorText ? root.fsErrorText(e) : (e && e.message) || String(e);
+  async function click(e) {
+    const t = e.target, q = s => t.closest(s);
+    if (t.id === "cspModal" || q("[data-cspclose]")) { if (ED.dirty && !confirmLeave()) return; document.getElementById("cspModal").remove(); fill(document); return; }
+    if (q("[data-cspcancel]")) { ED.files = null; return draw(); }
+    if (q("[data-cspnew]")) { ED.P = blank(ED.code); return touch(); }
+    const dy = q("[data-cspday]"); if (dy) { ED.d = +dy.dataset.cspday; return draw(); }
+    const c = q("[data-cspcell]"); if (c) { const [i, h] = c.dataset.cspcell.split("_").map(Number), g = ED.P.days[ED.d][i]; g[h] = (g[h] + 1) % 3; return touch(); }
+    const cp = q("[data-cspcopy]"); if (cp) { const to = { all: WEEK, wk: [1, 2, 3, 4, 5], we: [6, 0] }[cp.dataset.cspcopy]; to.forEach(k => { if (k !== ED.d) ED.P.days[k] = copy(ED.P.days[ED.d]); }); return touch(); }
+    if (q("[data-cspadd]")) { ED.P.pos.push({ n: "New position", s: false }); WEEK.forEach(k => ED.P.days[k].push(Array(24).fill(0))); return touch(); }
+    const del = q("[data-cspdel]"); if (del) { const i = +del.dataset.cspdel; if (ED.P.pos.length < 2) return; ED.P.pos.splice(i, 1); WEEK.forEach(k => ED.P.days[k].splice(i, 1)); return touch(); }
+    if (q("[data-cspsave]")) {
+      try { await save(ED.code, ED.P, ED.pay); ED.dirty = false; draw(); if (root.toast) toast(`Saved ${nameOf(ED.code)}'s coverage plan`); }
+      catch (x) { if (root.toast) toast("Couldn't save: " + err(x)); }
+      return;
+    }
+    if (q("[data-cspsavefiles]")) {
+      const L = ED.files.filter(f => f.plan && f.plan.code && f.on); let n = 0;
+      for (const f of L) { const p = f.plan;
+        const was = PLAN[p.code], P = { pos: p.pos, days: Object.fromEntries(WEEK.map(k => [k, copy(p.grid)])), file: f.name, cap: was && was.cap ? was.cap : null };
+        if (!P.cap) P.capNew = weekOf(P).hourly;   // a store's first limit: the file's own weekly hours
+        try { await save(p.code, P, p.rate != null ? { rate: p.rate, salary: p.salary, benefits: p.benefits } : null); n++; }
+        catch (x) { if (root.toast) toast(`Couldn't save ${nameOf(p.code)}: ${err(x)}`); break; } }
+      if (root.toast && n) toast(`Saved ${n} coverage plan${n === 1 ? "" : "s"}`);
+      ED.files = null; if (n) await pick(L[0].plan.code); else draw(); return;
+    }
+  }
+  const confirmLeave = () => root.confirm ? root.confirm("Leave without saving your changes?") : true;
+  async function change(e) {
+    const t = e.target;
+    if (t.matches("[data-cspstore]")) { if (ED.dirty && !confirmLeave()) { t.value = ED.code; return; } return pick(t.value); }
+    if (t.matches("[data-cspsal]")) { ED.P.pos[+t.dataset.cspsal].s = t.checked; return touch(); }
+    if (t.matches("[data-cspfile]")) { ED.files[+t.dataset.cspfile].on = t.checked; return draw(); }
+    if (t.matches("[data-cspfiles]")) {
+      const F = [...t.files]; if (!F.length) return;
+      const X = root.lmLib ? await root.lmLib("XLSX") : root.XLSX; if (!X) { if (root.toast) toast("The spreadsheet reader didn't load. Try again."); return; }
+      const out = [];
+      for (const f of F) { let plan = null; try { plan = fromBook(X, X.read(await f.arrayBuffer(), { type: "array" }), f.name); } catch (x) { console.warn("plan file", x); }
+        if (plan && plan.code) await load(plan.code).catch(() => null);
+        out.push({ name: f.name, plan, on: !!(plan && plan.code), had: !!(plan && plan.code && PLAN[plan.code]) }); }
+      ED.files = out; draw();
+    }
+  }
+  function input(e) {
+    const t = e.target;
+    if (t.matches("[data-cspname]")) { ED.P.pos[+t.dataset.cspname].n = t.value; ED.dirty = true; const b = document.querySelector("[data-cspsave]"); if (b) b.disabled = false; }
+    if (t.matches("[data-cspcap]")) { ED.P.capNew = t.value === "" ? 0 : Math.max(0, Math.round(+t.value)); ED.dirty = true; const b = document.querySelector("[data-cspsave]"); if (b) b.disabled = false; }
+    if (t.matches("[data-csppay]")) { ED.pay = Object.assign({}, ED.pay, { [t.dataset.csppay]: t.value === "" ? null : +t.value }); ED.dirty = true; const b = document.querySelector("[data-cspsave]"); if (b) b.disabled = false; }
+  }
+  if (root.document) {
+    document.addEventListener("click", e => {
+      const b = e.target.closest && e.target.closest("[data-csplanday]"); if (b) { e.preventDefault(); SEL[b.dataset.code] = +b.dataset.csplanday; const s = b.closest("[data-csplan]"); if (s) html(s.dataset.csplan).then(h => { s.innerHTML = h; }); return; }
+      const ed = e.target.closest && e.target.closest("[data-csplanedit]"); if (ed) { e.preventDefault(); e.stopPropagation(); open(ed.dataset.csplanedit); }
+    });
+    let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
+    root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
+  }
+  root.LMCsPlan = { parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
+})(typeof window !== "undefined" ? window : globalThis);

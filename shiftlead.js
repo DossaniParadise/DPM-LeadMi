@@ -256,6 +256,6 @@
     root.document.head.appendChild(st);
     ["leadmi-data", "leadmi-scope", "leadmi-tree"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkSpan, gmStarts, ENOUGH, isFlagged, pill, group, hoursPill, table };
+  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkSpan, gmStarts, ENOUGH, isFlagged, pill, group, hoursPill, table, raw: get };   // raw: a store's hours by clock hour (csplan.js)
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMShiftLead;
 })(typeof window !== "undefined" ? window : globalThis);
