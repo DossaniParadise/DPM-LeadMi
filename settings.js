@@ -53,6 +53,8 @@
         ${block("Salaries", "Only admins ever see what someone earns, at Burger Kings and C-stores alike.\nOff hides salaries and hourly rates from every admin except IT Support.\nOnly IT Support can change this. It saves right away.",
           `<div class="set-list"><label class="set-row"><input type="checkbox" id="paySwitch"><span class="pn">Admins can see salaries<small>Salaries and hourly rates, in both divisions</small></span><span class="tagx" id="payTag"></span></label></div>
           <div class="err" id="payErr"></div>`)}
+        ${block("Who sets C-store hours limits", "Each C-store's coverage plan has a weekly limit of hourly hours.\nAdmins can always change it. Tick anyone else who should, like a VP or a Director.\nEveryone else with the store sees the limit but can't change it.\nChanges save right away.",
+          `<input type="search" id="limSearch" placeholder="Search people" aria-label="Search people"><div id="limList" class="set-list"></div><div class="err" id="limErr"></div>`, { right: `<span id="limCount"></span>` })}
         ${block("Employee phones, emails and Paycom codes", "Only admins can see them.\nNames, stores, certificates and notes stay.\nSign-in isn't affected: it uses FindMi's own contacts.", `<div id="contactPane"></div>`)}
       </div>
       ${block("Who can edit", "Everyone is view only unless you tick them here. Admins can always edit.\nEditors can change certificates, talent notes and bench plans for their own stores.\nClick Save settings to apply.",
@@ -121,6 +123,8 @@
     on("admAdd", "click", addAdmin);
     on("paySwitch", "change", savePay);
     on("edSearch", "input", filterEditors);
+    on("limSearch", "input", () => { const q = $("limSearch").value.toLowerCase().trim(); all("#limList .set-row").forEach(r => { r.hidden = !r.dataset.s.includes(q); }); });
+    on("limList", "change", e => saveLimiter(e.target));
     on("edList", "change", e => tickEditor(e.target));
     on("spSave", "click", () => saveAuthSetup("sp"));
     on("lgWho", "change", pickLogin); on("lgPw", "input", composeLogin); on("lgSend", "click", sendLogin); on("lgCopy", "click", copyLogin);
@@ -135,7 +139,7 @@
   function open() {
     if (!isAllAdmin()) return;
     if (!unlocked) { openPw(); return; }
-    drawContacts(); drawAdmins(); drawEditors(); drawLogins();
+    drawContacts(); drawAdmins(); drawEditors(); drawLogins(); drawLimiters();
     $("pwSection").hidden = CODE_MODE === true;   // no passwords while sign-in is by emailed code
     $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
     drawAliases(); drawCsNames(); drawCsMgr();
@@ -337,6 +341,28 @@
   }
   function countEditors() { const n = Object.keys(editors).length; $("edCount").textContent = n ? `${plural(n, "editor")} (plus admins)` : "Everyone is view only (except admins)"; }
   function filterEditors() { const q = $("edSearch").value.toLowerCase().trim(); all("#edList .set-row").forEach(r => { r.hidden = !r.dataset.s.includes(q); }); }
+
+  /* ---------- Who sets C-store hours limits: config/cs_limits { setters: { email: true } }, saved at once. csplan.js and firestore.rules read it. ---------- */
+  let limiters = null;
+  async function drawLimiters() {
+    const box = $("limList");
+    if (limiters === null) { box.innerHTML = `<p class="set-note">Loading…</p>`; try { const d = await FS.getDoc(FS.doc(FS.db, "config", "cs_limits")); limiters = Object.assign({}, (d.exists() && d.data().setters) || {}); } catch (e) { box.innerHTML = `<p class="set-note">Couldn't load: ${esc(e.message)}</p>`; return; } }
+    const people = loginDirectory();
+    box.innerHTML = [["support", "Support staff and VPs"], ["director", "Directors"], ["coach", "District Managers"], ["viewer", "Viewers"]].map(([role, title]) => {
+      const rows = people.filter(p => p.role === role);
+      return rows.length ? `<h5>${esc(title)}</h5>` + rows.map(p => personRow(p, tag(limiters[p.email] ? "Sets limits" : "Sees them"), { on: !!limiters[p.email], find: true })).join("") : "";
+    }).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
+    const n = Object.values(limiters).filter(Boolean).length; $("limCount").textContent = n ? `${plural(n, "person", "people")} (plus admins)` : "Admins only";
+  }
+  async function saveLimiter(cb) {
+    const e = cb.dataset.email, on = cb.checked; cb.disabled = true; $("limErr").textContent = "";
+    try {
+      await FS.setDoc(FS.doc(FS.db, "config", "cs_limits"), { setters: { [e]: on }, updatedAt: Date.now(), updatedBy: sessionName() }, { merge: true });
+      limiters[e] = on; if (root.LMCsPlan && LMCsPlan.limitersChanged) LMCsPlan.limitersChanged();
+      toast(on ? "Can set C-store hours limits" : "Can no longer set C-store hours limits");
+    } catch (x) { $("limErr").textContent = "Couldn't save: " + x.message; }
+    drawLimiters();
+  }
 
   /* ---------- Employee phones, emails and Paycom codes: what's saved, and the button that deletes it (deleteAllContacts, index.html) ---------- */
   function drawContacts() {
