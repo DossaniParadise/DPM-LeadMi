@@ -316,9 +316,9 @@
     if (PBY.P !== P || PBY.n !== P.length) { const by = {}; P.forEach(p => { (by[p.store] = by[p.store] || []).push(p); }); PBY = { P, n: P.length, by }; }
     return PBY.by[store] || [];
   }
-  function onClockByHour(store, iso) {
+  function onClockByHour(store, iso, list) {   // list: that day's punches, when the caller has them sorted out
     const a = new Float64Array(24); let any = false;
-    punchesAt(store).forEach(p => {
+    (list || punchesAt(store)).forEach(p => {
       if (p.store !== store || p.date !== iso || !p.inAt || !p.outAt) return; any = true;
       const t0 = Date.parse(p.inAt + ":00Z"), t1 = Date.parse(p.outAt + ":00Z"), base = Date.parse(iso + "T00:00:00Z");
       for (let h = 0; h < 30; h++) { const s = base + h * 36e5, e = s + 36e5, ov = Math.min(e, t1) - Math.max(s, t0); if (ov > 0) a[h % 24] += ov / 36e5; }
@@ -473,7 +473,9 @@
   const nf1 = v => (Math.round(v * 10) / 10).toLocaleString("en-US");
   function storeName(num) { const s = SIDX()[num]; return s ? (s.name || "#" + num) : "#" + num; }
   function mondayOf(iso) { const d = dowOf(iso); return addDays(iso, -((d + 6) % 7)); }
-  // Last full week of the BK Labor Variance report: ideal vs scheduled vs actual, and the store's
+  const LV_ENOUGH = 4;   // full weeks of Labor Variance needed before a store is called over or under
+  function ratios(w) { w.pct = w.ih ? w.ah / w.ih - 1 : null; w.dh = w.ah - w.ih; w.dd = w.ad - w.id; w.schPct = w.ih ? w.ch / w.ih - 1 : null; w.vsSch = w.ch ? w.ah / w.ch - 1 : null; return w; }
+  // The BK Labor Variance report's last full week (last) and an average week of its last 6 (long): ideal vs scheduled vs actual, and the store's
   // own ideal-hours line (ideal ≈ a + b × sales) so this week's forecast gets a BK target too.
   function variancePicture(V) {
     if (!V) return null;
@@ -481,15 +483,20 @@
     const end = dowOf(vto) === 0 ? vto : addDays(mondayOf(vto), -1), sumWeek = e => {
       const w = { from: addDays(e, -6), to: e, s: 0, p: 0, ih: 0, ch: 0, ah: 0, id: 0, cd: 0, ad: 0, days: [] };
       for (let i = 0; i < 7; i++) { const d = addDays(w.from, i), x = V.get(d); if (!x) continue; w.days.push(Object.assign({ iso: d }, x)); ["s", "p", "ih", "ch", "ah", "id", "cd", "ad"].forEach(k => w[k] += +x[k] || 0); }
-      w.pct = w.ih ? w.ah / w.ih - 1 : null; w.dh = w.ah - w.ih; w.dd = w.ad - w.id; w.schPct = w.ih ? w.ch / w.ih - 1 : null; w.vsSch = w.ch ? w.ah / w.ch - 1 : null;
-      return w;
+      return ratios(w);
     };
-    const last = sumWeek(end), prior = [1, 2, 3, 4].map(k => sumWeek(addDays(end, -7 * k))).filter(w => w.days.length >= 5);
+    const last = sumWeek(end), prior = [1, 2, 3, 4, 5].map(k => sumWeek(addDays(end, -7 * k))).filter(w => w.days.length >= 5), whole = [last].concat(prior).filter(w => w.days.length >= 5);
+    // What the verdicts and colors go by: an average week of the last 6 full ones. One odd week isn't an alert, so with fewer than 4 there's none.
+    let long = null;
+    if (whole.length >= LV_ENOUGH) {
+      long = { from: whole[whole.length - 1].from, to: whole[0].to, n: whole.length }; ["s", "p", "ih", "ch", "ah", "id", "cd", "ad"].forEach(k => long[k] = whole.reduce((a, w) => a + w[k], 0) / whole.length);
+      ratios(long); if (!long.ih) long = null;
+    }
     // ideal hours vs sales, least squares over the loaded days
     let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0; V.forEach(x => { if (x.s > 0 && x.ih > 0) { n++; sx += x.s; sy += x.ih; sxx += x.s * x.s; sxy += x.s * x.ih; } });
     const b = n >= 14 && n * sxx - sx * sx > 0 ? (n * sxy - sx * sy) / (n * sxx - sx * sx) : null, a = b != null ? (sy - b * sx) / n : null;
     let hrs = 0, dol = 0; V.forEach(x => { if (x.ah > 0 && x.ad > 0) { hrs += x.ah; dol += x.ad; } });
-    return { V, to: vto, last: last.days.length >= 5 ? last : null, prior, idealFor: b != null ? sales => sales > 0 ? Math.max(0, a + b * sales) : 0 : null, a, per: b ? 1 / b : null, wage: hrs ? dol / hrs : null };
+    return { V, to: vto, last: last.days.length >= 5 ? last : null, long, prior, idealFor: b != null ? sales => sales > 0 ? Math.max(0, a + b * sales) : 0 : null, a, per: b ? 1 / b : null, wage: hrs ? dol / hrs : null };
   }
   // BK's projected sales vs LeadMi's forecast (made a week ahead) on the same days, last 8 weeks
   function projAccuracy(p) {
@@ -521,21 +528,23 @@
     // last full week of loaded sales, vs same week last year
     const lwEnd = addDays(mondayOf(asOf), dowOf(asOf) === 0 ? 6 : -1), lwStart = addDays(lwEnd, -6);
     let lw = 0, lwLY = 0, lwCmp = 0, lwDays = 0; for (let i = 0; i < 7; i++) { const d = addDays(lwStart, i), x = tot(S, d); if (x) { lw += x; lwDays++; const ly = addDays(d, -364), l = tot(S, ly); if (l && !holidayOf(d) && !holidayOf(ly)) { lwLY += l; lwCmp += x; } } }
-    // spikes in the last 14 loaded days: actual vs what the model expected a week before
+    // spikes in the last 6 loaded weeks: actual vs what the model expected a week before
     const spikes = [];
-    for (let i = 0; i < 14; i++) { const d = addDays(asOf, -i), x = tot(S, d); if (!x || holidayOf(d)) continue; const f = forecastDay(S, d, addDays(d, -7)); if (f.total && (x / f.total - 1) >= 0.2) spikes.push({ iso: d, actual: x, exp: f.total, up: x / f.total - 1 }); }
-    // labor: latest day with both punches and sales
+    for (let i = 0; i < 42; i++) { const d = addDays(asOf, -i), x = tot(S, d); if (!x || holidayOf(d)) continue; const f = forecastDay(S, d, addDays(d, -7)); if (f.total && (x / f.total - 1) >= 0.2) spikes.push({ iso: d, actual: x, exp: f.total, up: x / f.total - 1 }); }
+    // labor: an average day over the last 6 weeks that have both punches and sales, n of them
     const pr = punchRange(num); let lab = null;
     if (pr) {
-      const lastFull = addDays(pr.to, -1);   // the newest punch day is often a partial export
-      for (let d = lastFull < asOf ? lastFull : asOf, g = 0; g < 10 && d >= pr.from; d = addDays(d, -1), g++) {
-        const oc = onClockByHour(num, d), x = S.get(d); if (!oc || !x || !(x.t > 0) || x.u) continue;
+      const lastFull = addDays(pr.to, -1), end = lastFull < asOf ? lastFull : asOf;   // the newest punch day is often a partial export
+      const T = { n: 0, sales: 0, sugHours: 0, act: HOURS.map(() => 0), sug: HOURS.map(() => 0) }, on = {}; punchesAt(num).forEach(p => { (on[p.date] = on[p.date] || []).push(p); });
+      for (let d = end, g = 0; g < 42 && d >= pr.from; d = addDays(d, -1), g++) {
+        const oc = on[d] ? onClockByHour(num, d, on[d]) : null, x = S.get(d); if (!oc || !x || !(x.t > 0) || x.u) continue;
         const q = x.q(), hs = new Float64Array(24); for (let i = 0; i < QH; i++) hs[i >> 2] += q[i];
-        const sug = staffPlan(num, d, hs), act = HOURS.map(h => oc[h]);
-        const over = [], under = [];
-        HOURS.forEach((h, i) => { if (!sug[i] && act[i] < 0.5) return; const diff = act[i] - sug[i]; if (diff >= 1.5) over.push({ h, diff, act: act[i], sug: sug[i], sales: hs[h] }); if (diff <= -1.5) under.push({ h, diff, act: act[i], sug: sug[i], sales: hs[h] }); });
-        lab = { iso: d, sales: x.t, hours: act.reduce((a, v) => a + v, 0), sugHours: sug.hours || 0, act, sug, hs, over, under };
-        break;
+        const s = staffPlan(num, d, hs); T.n++; T.sales += x.t; T.sugHours += s.hours || 0; T.from = d; T.to = T.to || d; HOURS.forEach((h, i) => { T.act[i] += oc[h]; T.sug[i] += s[i]; });
+      }
+      if (T.n) {
+        const act = T.act.map(v => v / T.n), sug = T.sug.map(v => v / T.n), over = [], under = [];
+        HOURS.forEach((h, i) => { const diff = act[i] - sug[i], o = { h, diff, act: act[i], sug: sug[i] }; if (diff >= 1.5) over.push(o); if (diff <= -1.5) under.push(o); });
+        lab = { from: T.from, to: T.to, n: T.n, sales: T.sales / T.n, hours: act.reduce((a, v) => a + v, 0), sugHours: T.sugHours / T.n, act, sug, over, under };
       }
     }
     // overtime watch: this pay week's hours so far from punches
@@ -703,6 +712,8 @@
       <tr><td>Sales</td>${idx.map(h => `<td>${usdK(hrs[h])}</td>`).join("")}</tr>
       <tr><td>People</td>${idx.map(h => `<td><b>${st[HOURS.indexOf(h)]}</b></td>`).join("")}</tr></table></div>`;
   }
+  const SPIKES = 3, LAB_ENOUGH = 28;   // one busy day isn't an alert, and neither is labor on fewer than 4 weeks of days
+  const labSpan = L => `${dlab(L.from, { month: "short", day: "numeric" })} – ${dlab(L.to, { month: "short", day: "numeric" })}`;
   function alertsFor(p) {
     const A = [];
     p.days.forEach((f, i) => {
@@ -711,12 +722,12 @@
       else if (f.A && f.typical && f.total / f.typical - 1 >= 0.12) A.push({ c: "up", i, t: `<b>${dlab(f.iso)} looks busy:</b> ${usd(f.total)} forecast, ${pctS(f.total / f.typical - 1)} vs a normal ${DOWS[dowOf(f.iso)]}. Consider an extra person at the peak.` });
       else if (f.A && f.typical && f.total / f.typical - 1 <= -0.15) A.push({ c: "bad", slow: 1, i, t: `<b>${dlab(f.iso)} looks slow:</b> ${usd(f.total)} forecast, ${pctS(f.total / f.typical - 1)} vs a normal ${DOWS[dowOf(f.iso)]}.` });
     });
-    p.spikes.slice(0, 3).forEach(s => A.push({ c: "up", t: `<b class="tmtip" tabindex="0" data-tip="If this was a promo or event, tell your District Manager.\nThen the forecast can plan for the next one.">Sales spike ${dlab(s.iso)}:</b> ${usd(s.actual)}, ${pctS(s.up)} over what was expected.` }));
-    if (p.lab) {
+    if (p.spikes.length >= SPIKES) A.push({ c: "up", t: `<b class="tmtip" tabindex="0" data-tip="If these were promos or events, tell your District Manager.\nThen the forecast can plan for the next one.">Sales ran 20% or more over what was expected on ${p.spikes.length} days in the last 6 weeks:</b> ${p.spikes.slice(0, 5).map(s => `${dlab(s.iso)} ${pctS(s.up)}`).join(", ")}${p.spikes.length > 5 ? ` and ${p.spikes.length - 5} more` : ""}.` });
+    if (p.lab && p.lab.n >= LAB_ENOUGH) {
       const L = p.lab;
-      if (L.over.length) A.push({ c: "bad", lab: 1, t: `<b>${dlab(L.iso)}: ${L.over.length} hour${L.over.length === 1 ? "" : "s"} heavier than the guide</b> (${L.over.slice(0, 4).map(o => `${hlab(o.h)} ${o.act.toFixed(1)} on vs ${o.sug}`).join(", ")}). ${nf0.format(L.hours)} hours worked vs ${nf0.format(L.sugHours)} suggested for ${usd(L.sales)} in sales.` });
-      if (L.under.length) A.push({ c: "up", lab: 1, t: `<b>${dlab(L.iso)}: ${L.under.length} hour${L.under.length === 1 ? "" : "s"} lighter than the guide</b> (${L.under.slice(0, 4).map(o => `${hlab(o.h)} ${o.act.toFixed(1)} on vs ${o.sug}`).join(", ")}). Check speed of service at those hours.` });
-      if (!L.over.length && !L.under.length) A.push({ c: "ok", lab: 1, t: `<b>${dlab(L.iso)}: staffing matched the guide.</b> ${nf0.format(L.hours)} hours worked vs ${nf0.format(L.sugHours)} suggested.` });
+      if (L.over.length) A.push({ c: "bad", lab: 1, t: `<b>Usually heavier than the guide in ${L.over.length} hour${L.over.length === 1 ? "" : "s"} of the day</b> (${L.over.slice(0, 4).map(o => `${hlab(o.h)} ${o.act.toFixed(1)} on vs ${o.sug.toFixed(1)}`).join(", ")}). An average day, ${labSpan(L)}: ${nf0.format(L.hours)} hours worked vs ${nf0.format(L.sugHours)} suggested for ${usd(L.sales)} in sales.` });
+      if (L.under.length) A.push({ c: "up", lab: 1, t: `<b>Usually lighter than the guide in ${L.under.length} hour${L.under.length === 1 ? "" : "s"} of the day</b> (${L.under.slice(0, 4).map(o => `${hlab(o.h)} ${o.act.toFixed(1)} on vs ${o.sug.toFixed(1)}`).join(", ")}). An average day, ${labSpan(L)}. Check speed of service at those hours.` });
+      if (!L.over.length && !L.under.length) A.push({ c: "ok", lab: 1, t: `<b>Staffing usually matches the guide.</b> An average day, ${labSpan(L)}: ${nf0.format(L.hours)} hours worked vs ${nf0.format(L.sugHours)} suggested.` });
     }
     if (p.ot && p.ot.length) A.push({ c: p.ot.some(e => e.hours >= 40) ? "bad" : "up", lab: 1, t: `<b>Overtime watch (week of ${dlab(p.ot.weekStart, { month: "short", day: "numeric" })}, punches through ${dlab(p.ot.through, { month: "short", day: "numeric" })}):</b> ${p.ot.slice(0, 5).map(e => `${esc(e.name)} ${e.hours.toFixed(1)} h`).join(", ")}${p.ot.length > 5 ? ` and ${p.ot.length - 5} more` : ""}.` });
     return A;
@@ -959,13 +970,13 @@
     const sub = ok.length ? `${ok.join(" and ").replace(/^./, c => c.toUpperCase())} ${ok.length > 1 ? "are" : "is"} covered.` : "";
     return { cls: short ? "bad" : "ok", head, sub, short };
   }
-  // plain verdict on a week of the BK Labor Variance report
+  // plain verdict on an average week of the BK Labor Variance report
   function idealVerdict(w) {
     const pct = w.pct, h = Math.abs(Math.round(w.dh)), d = Math.abs(w.dd);
     const cls = LMTone.ideal(pct), p = Math.round(pct * 100), lean = cls === "bad" && p < 0;   // lean = red for too few hours
     let head, sub;
-    if (p > 3) { head = `Over BK Ideal by ${nf0.format(h)} hrs`; sub = `About ${usd(d)} more labor than BK's standard for the sales you did (${pctS(pct)}).`; }
-    else if (p < -3) { head = `Under BK Ideal by ${nf0.format(h)} hrs`; sub = `About ${usd(d)} less labor than BK's standard (${pctS(pct)}).${lean ? " That's short on hours: check speed of service, that each shift was covered, and that everyone clocks in at this store." : ""}`; }
+    if (p > 3) { head = `Over BK Ideal by ${nf0.format(h)} hrs a week`; sub = `About ${usd(d)} a week more labor than BK's standard for the sales you did (${pctS(pct)}).`; }
+    else if (p < -3) { head = `Under BK Ideal by ${nf0.format(h)} hrs a week`; sub = `About ${usd(d)} a week less labor than BK's standard (${pctS(pct)}).${lean ? " That's short on hours: check speed of service, that each shift was covered, and that everyone clocks in at this store." : ""}`; }
     else { head = "On BK Ideal"; sub = `Within ${Math.abs(p)}% of BK's standard for the sales you did.`; }
     const sch = ` (Schedule ${pctS(w.schPct)} vs Ideal)`;
     const why = w.vsSch == null ? "" : Math.abs(w.vsSch) < 0.03 ? `${cls === "bad" ? "Fix the schedule: " : ""}the store worked to its schedule.${sch}`
@@ -976,14 +987,14 @@
   }
   function idealCard(p) {
     const L = p.lv; if (!L || !L.last) return "";
-    const w = L.last, V = idealVerdict(w), acc = projAccuracy(p), rng = `${dlab(w.from, { month: "short", day: "numeric" })} – ${dlab(w.to, { month: "short", day: "numeric" })}`;
-    return `<div class="hcard hideal"><h3>Labor vs BK Ideal<span class="hr">last week · ${rng}</span></h3>
-      <div class="hverdict ${V.cls}"><div class="hvh">${esc(V.head)}</div><div class="hvs">${V.why ? `<span class="tmtip" tabindex="0" data-tip="${attr(V.why)}">${esc(V.sub)}</span>` : esc(V.sub)}</div></div>
-      <details class="hwhy"><summary>Show the days</summary>
+    const w = L.last, G = L.long, V = G && idealVerdict(G), acc = projAccuracy(p), rng = x => `${dlab(x.from, { month: "short", day: "numeric" })} – ${dlab(x.to, { month: "short", day: "numeric" })}`;
+    return `<div class="hcard hideal"><h3>Labor vs BK Ideal<span class="hr">${G ? `average of ${G.n} weeks · ${rng(G)}` : ""}</span></h3>
+      ${!V ? `<div class="hnote">Fewer than ${LV_ENOUGH} full weeks loaded, too few to judge.</div>` : `<div class="hverdict ${V.cls}"><div class="hvh">${esc(V.head)}</div><div class="hvs">${V.why ? `<span class="tmtip" tabindex="0" data-tip="${attr(V.why)}">${esc(V.sub)}</span>` : esc(V.sub)}</div></div>`}
+      <details class="hwhy"><summary>Show the latest week, ${rng(w)}</summary>
         <div class="htbl"><table class="hhtab hwk"><tr><th>Day</th><th>Sales</th><th>BK projected</th><th>Ideal hrs</th><th>Scheduled</th><th>Worked</th><th class="tmtip" tabindex="0" data-tip="Hours worked vs BK Ideal hours.\n${attr(LMTone.idealRule)}\nRed over: too many hours. Red under: short on hours.">vs Ideal</th></tr>
         ${w.days.map(x => `<tr><td>${DOWS[dowOf(x.iso)]} ${x.iso.slice(5).replace("-", "/")}</td><td>${usd(x.s)}</td><td>${x.p ? usd(x.p) : "–"}</td><td>${nf0.format(x.ih)}</td><td>${nf0.format(x.ch)}</td><td>${nf0.format(x.ah)}</td><td>${x.ih ? idealPct(x.ah / x.ih - 1) : ""}</td></tr>`).join("")}
         <tr><td><b>Week</b></td><td><b>${usd(w.s)}</b></td><td>${w.p ? usd(w.p) : "–"}</td><td><b>${nf0.format(w.ih)}</b></td><td><b>${nf0.format(w.ch)}</b></td><td><b>${nf0.format(w.ah)}</b></td><td>${idealPct(w.pct)}</td></tr></table></div>
-        ${L.prior.length ? `<div class="hnote">Weeks before: ${L.prior.map(x => `${dlab(x.from, { month: "short", day: "numeric" })} ${toned(LMTone.ideal(x.pct), pctS(x.pct))}`).join(" · ")}</div>` : ""}
+        ${L.prior.length ? `<div class="hnote">Weeks before: ${L.prior.map(x => `${dlab(x.from, { month: "short", day: "numeric" })} ${pctS(x.pct)}`).join(" · ")}</div>` : ""}
         <div class="hnote">Ideal hours are BK's labor standard for the sales the store actually did. Scheduled and worked hours come from the same report.${L.per ? ` At this store, Ideal works out to about ${nf0.format(L.a)} hours a day plus 1 hour per ${usd(L.per)} in sales.` : ""}</div>
         ${acc ? `<div class="hnote">Sales forecasts, last 8 weeks: BK's projected sales were off ${Math.round(acc.bk * 100)}% a day here; LeadMi's forecast (made a week ahead) was off ${Math.round(acc.lm * 100)}%.</div>` : ""}
       </details></div>`;
@@ -1494,7 +1505,7 @@
     const peak = Math.max(0, ...st), todayHours = st.hours || 0;
     const wkChg = p.weekLY ? p.weekCmp / p.weekLY - 1 : null, wkCls = LMTone.ly(wkChg);
     const N = avgNeed(p), NW = N ? (N.thisWeek ? "this week's forecast" : N.sp && N.sp.avgW ? `average week, ${dlab(N.sp.avgW.from, { month: "short", day: "numeric" })} – ${dlab(N.sp.avgW.to, { month: "short", day: "numeric" })}` : "average week") : "";
-    const L = p.lab, labCls = L ? (L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok") : "";
+    const L = p.lab, labCls = L && L.n >= LAB_ENOUGH ? (L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok") : "";
     const stale = Math.round((Date.parse(p.today) - Date.parse(p.asOf)) / DAY);
     const A = alertsFor(p);
     let h = `<div class="hvitals">
@@ -1505,7 +1516,7 @@
         const O = M && Q ? [{ n: N.crew + N.shift, c: N.crew, s: N.shift, l: "by sales", m: peopleBy(N, "sales") }, { n: Q.crew + Q.shift, c: Q.crew, s: Q.shift, l: "by Sales by Man Hour", m: peopleBy(N, "hours") }] : [];
         const tp = (c, sh, m) => attr(needLine(c, sh, hv) + "\n\n" + tipFor(N, m));
         return `<button class="hvt ${V ? V.cls : ""}" data-go="week"><div class="hk tmtip" tabindex="0" data-tip="${attr(`People for ${NW}, so it matches Bench Plan and Tune.${N && !N.thisWeek ? "\nThis week's forecast changes the hours on the schedule, not the hiring goal." : ""}`)}">People needed · ${N && N.thisWeek ? "this week" : "average week"}${M && M.way !== "mix" ? " · " + M.label : ""}</div><div class="hv">${hv != null ? `<span class="hvq">has ${hasN(hv)}</span> ` : ""}<span${M ? ` class="tmtip" tabindex="0" data-tip="${tp(M.crew, M.shift, M)}"` : ""}>${M ? vsHaveT(M.crew + M.shift, hv) : "–"}</span>${O.map(o => ` <span class="hvq tmtip" tabindex="0" data-tip="${tp(o.c, o.s, o.m)}">${vsHaveT(o.n, hv)} ${o.l}</span>`).join("")}</div><div class="hs">${!V ? "no forecast yet" : N.have ? `<b>${esc(V.head)}</b>` : "roster not loaded"}</div></button>`; })()}
-      ${p.lv && p.lv.last ? (() => { const w = p.lv.last, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last week vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(w.pct))}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))}</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · " + dlab(L.iso, { month: "short", day: "numeric" }) : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested` : "Load time punches to compare"}</div></button>`}
+      ${p.lv && p.lv.long ? (() => { const w = p.lv.long, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last ${w.n} weeks vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(w.pct))}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))} a week</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · average day" : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested, ${labSpan(L)}` : "Load time punches to compare"}</div></button>`}
     </div>`;
     h += `<div class="hgrid2"><div>
       <div class="hcard hplan">${planSeg()}${planView() === "week" ? `<h3>This week's sales<span class="hr">each day beside the same weekday last year</span></h3>${weekBars(p.week.map(x => ({ iso: x.iso, v: x.val, l: tot(p.S, addDays(x.iso, -364)), fc: !x.actual })))}</div>` : `<h3>${f.iso === p.today ? "Today's plan" : dlab(f.iso, { weekday: "long", month: "short", day: "numeric" }) + " plan"}<span class="hr">bars = forecast sales · line = suggested people</span></h3>${f.closed ? `<div class="hnote">Likely closed: ${esc(f.method)}.</div>` : f.shape ? chart(p, ui.day) + hourTable(p, ui.day) : `<div class="hnote">Not enough hourly history yet for this day.</div>`}
@@ -1545,29 +1556,29 @@
     const ok = rows.filter(r => !r.none && !r.err);
     const sum = (f) => ok.reduce((a, r) => a + (f(r) || 0), 0);
     const tToday = sum(r => r.days[0].closed ? 0 : r.days[0].total), tHrs = sum(r => r.staff.hours || 0), tWeek = sum(r => r.weekVal), tWeekLY = sum(r => r.weekLY), tWeekCmp = sum(r => r.weekCmp);
-    const labRows = ok.filter(r => r.lab), over = labRows.reduce((a, r) => a + Math.max(0, r.lab.hours - r.lab.sugHours), 0);
-    const spikes = ok.reduce((a, r) => a + r.spikes.length, 0), otN = ok.reduce((a, r) => a + (r.ot || []).filter(e => e.hours >= 40).length, 0);
+    const labRows = ok.filter(r => r.lab && r.lab.n >= LAB_ENOUGH), over = labRows.reduce((a, r) => a + Math.max(0, r.lab.hours - r.lab.sugHours), 0);
+    const spikes = ok.filter(r => r.spikes.length >= SPIKES).length, otN = ok.reduce((a, r) => a + (r.ot || []).filter(e => e.hours >= 40).length, 0);
     rows.sort((a, b) => (b.days ? b.days[0].total : 0) - (a.days ? a.days[0].total : 0));
-    // BK Labor Variance: chain total for last week, and the stores furthest from Ideal
-    const lvRows = ok.filter(r => r.lv && r.lv.last), lvW = { ih: 0, ah: 0, ch: 0, id: 0, ad: 0 };
-    lvRows.forEach(r => ["ih", "ah", "ch", "id", "ad"].forEach(k => lvW[k] += r.lv.last[k]));
+    // BK Labor Variance: chain total for an average week of the last 6, and the stores furthest from Ideal
+    const lvRows = ok.filter(r => r.lv && r.lv.long), lvW = { ih: 0, ah: 0, ch: 0, id: 0, ad: 0 };
+    lvRows.forEach(r => ["ih", "ah", "ch", "id", "ad"].forEach(k => lvW[k] += r.lv.long[k]));
     lvW.pct = lvW.ih ? lvW.ah / lvW.ih - 1 : 0; lvW.dh = lvW.ah - lvW.ih; lvW.dd = lvW.ad - lvW.id; lvW.schPct = lvW.ih ? lvW.ch / lvW.ih - 1 : null; lvW.vsSch = lvW.ch ? lvW.ah / lvW.ch - 1 : null;
     // "furthest off" is judged against the chain's own pace, so a store running like everyone else isn't flagged
-    const where = lvRows.map(r => ({ r, off: r.lv.last.pct - lvW.pct })).filter(x => Math.abs(x.off) >= 0.08).sort((a, b) => Math.abs(b.off) - Math.abs(a.off)).slice(0, 6);
+    const where = lvRows.map(r => ({ r, off: r.lv.long.pct - lvW.pct })).filter(x => Math.abs(x.off) >= 0.08).sort((a, b) => Math.abs(b.off) - Math.abs(a.off)).slice(0, 6);
     let h = `<div class="hvitals">
       <div class="hvt"><div class="hk">Today · ${ok.length} stores</div><div class="hv">${usdT(tToday)}</div><div class="hs">forecast sales</div></div>
       <div class="hvt"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(tHrs)} hrs</div><div class="hs">${tHrs ? usd(tToday / tHrs) + " sales per labor hour" : ""}</div></div>
       <div class="hvt ${tWeekLY ? LMTone.ly(tWeekCmp / tWeekLY - 1) : ""}"><div class="hk">This week</div><div class="hv">${usdT(tWeek)}</div><div class="hs">${tWeekLY ? toned(LMTone.ly(tWeekCmp / tWeekLY - 1), `${pctS(tWeekCmp / tWeekLY - 1)} vs same week last year`) + " (stores open both years)" : ""}</div></div>
-      ${lvRows.length ? (() => { const V = idealVerdict(lvW); return `<div class="hvt ${V.cls}"><div class="hk">Last week vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(lvW.pct))}</div><div class="hs">${nf0.format(Math.abs(Math.round(lvW.dh)))} hrs ${lvW.dh > 0 ? "over" : "under"} across ${lvRows.length} stores · ~${usd(Math.abs(lvW.dd))}</div></div>`; })() : `<div class="hvt ${over > 20 ? "bad" : "ok"}"><div class="hk">Hours over the guide</div><div class="hv">${nf0.format(over)} hrs</div><div class="hs">${labRows.length ? dlab(labRows[0].lab.iso, { month: "short", day: "numeric" }) + ", " : ""}${labRows.length} stores with punches</div></div>`}
-      <div class="hvt ${otN ? "bad" : spikes ? "warn" : "ok"}"><div class="hk">Heads up</div><div class="hv">${spikes + otN}</div><div class="hs">${spikes} sales spikes · ${otN} people at 40+ hrs this week</div></div>
+      ${lvRows.length ? (() => { const V = idealVerdict(lvW); return `<div class="hvt ${V.cls}"><div class="hk">Last 6 weeks vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(lvW.pct))}</div><div class="hs">${nf0.format(Math.abs(Math.round(lvW.dh)))} hrs a week ${lvW.dh > 0 ? "over" : "under"} across ${lvRows.length} stores · ~${usd(Math.abs(lvW.dd))}</div></div>`; })() : `<div class="hvt ${over > 20 ? "bad" : "ok"}"><div class="hk">Hours over the guide</div><div class="hv">${nf0.format(over)} hrs</div><div class="hs">an average day of the last 6 weeks, ${labRows.length} stores with enough punches</div></div>`}
+      <div class="hvt ${otN ? "bad" : spikes ? "warn" : "ok"}"><div class="hk">Heads up</div><div class="hv">${spikes + otN}</div><div class="hs">${spikes} store${spikes === 1 ? "" : "s"} with repeated sales spikes · ${otN} people at 40+ hrs this week</div></div>
     </div>
-    ${where.length ? `<div class="hcard"><h3>Where to look<span class="hr">last week vs BK Ideal, compared with the chain's ${pctS(lvW.pct)}</span></h3><div class="hwhere">${where.map(({ r, off }) => { const w = r.lv.last, V = idealVerdict(w); return `<div class="row" data-store="${esc(r.num)}"><b>${esc(storeName(r.num))}</b><span>${off > 0 ? `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(off * 100)} points heavier than the chain` : `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(-off * 100)} points leaner than the chain${w.vsSch != null && w.vsSch < -0.1 ? `; worked ${Math.round(-w.vsSch * 100)}% under its own schedule` : ""}`}</span><span class="hmuted">~${usd(Math.abs(w.dd))}</span></div>`; }).join("")}</div></div>` : ""}
+    ${where.length ? `<div class="hcard"><h3>Where to look<span class="hr">last 6 weeks vs BK Ideal, compared with the chain's ${pctS(lvW.pct)}</span></h3><div class="hwhere">${where.map(({ r, off }) => { const w = r.lv.long, V = idealVerdict(w); return `<div class="row" data-store="${esc(r.num)}"><b>${esc(storeName(r.num))}</b><span>${off > 0 ? `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(off * 100)} points heavier than the chain` : `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(-off * 100)} points leaner than the chain${w.vsSch != null && w.vsSch < -0.1 ? `; worked ${Math.round(-w.vsSch * 100)}% under its own schedule` : ""}`}</span><span class="hmuted">~${usd(Math.abs(w.dd))} a week</span></div>`; }).join("")}</div></div>` : ""}
     <div class="hcard"><h3>Stores<span class="hr">click a store for its plan</span></h3><div class="htbl"><table class="hst"><tr><th>Store</th><th>Today</th><th>vs normal</th><th>Suggested hrs</th><th>Peak people</th><th>This week</th><th>vs last year</th><th>${lvRows.length ? "vs BK Ideal" : "Labor vs guide"}</th><th>Heads up</th></tr>
     ${(() => {
       const one = (r, g) => {
       if (r.none || r.err) return `<tr${g}><td>${esc(storeName(r.num))}</td><td colspan="8" class="hmuted">${r.err ? "Couldn't load: " + esc(r.err) : "No sales history loaded"}</td></tr>`;
       const d = r.days[0], hrsT = r.staff.hours || 0, L = r.lab, n = alertsFor(r).filter(toLookAt).length;
-      return `<tr class="row" data-store="${esc(r.num)}"${g}><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? lyPct(r.weekCmp / r.weekLY - 1) : `<span class="hmuted">new</span>`}</td><td>${lvRows.length ? (r.lv && r.lv.last ? idealPct(r.lv.last.pct) : `<span class="hmuted">–</span>`) : (L ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`)}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
+      return `<tr class="row" data-store="${esc(r.num)}"${g}><td><b>${esc(storeName(r.num))}</b></td><td>${d.closed ? "Closed" : usd(d.total)}</td><td>${d.typical && d.A && !d.closed ? pctS(d.total / d.typical - 1) : ""}</td><td>${nf0.format(hrsT)}</td><td>${Math.max(0, ...r.staff)}</td><td>${usd(r.weekVal)}</td><td>${r.weekLY ? lyPct(r.weekCmp / r.weekLY - 1) : `<span class="hmuted">new</span>`}</td><td>${lvRows.length ? (r.lv && r.lv.long ? idealPct(r.lv.long.pct) : `<span class="hmuted">–</span>`) : (L && L.n >= LAB_ENOUGH ? `<span class="pill ${L.hours - L.sugHours > 4 ? "bad" : L.hours - L.sugHours < -4 ? "warn" : "ok"}">${(L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours)} h</span>` : `<span class="hmuted">–</span>`)}</td><td>${n ? `<span class="pill warn">${n}</span>` : ""}</td></tr>`;
           };
       // With more than one District Manager, each one's stores fold under a summary row; click it to open them in place.
       const dmOf = r => ((root.LM && root.LM.stores || {})[r.num] || {}).dmName || "No District Manager";
@@ -1764,7 +1775,7 @@
     const agg = n => { const k = n.stores.map(x => x.num).join(); return sums[k] || (sums[k] = addUp(n)); };
     const addUp = n => {
       const L = n.stores.map(x => pics[x.num]).filter(Boolean), S = f => L.reduce((a, p) => a + (f(p) || 0), 0);
-      const lv = L.filter(p => p.lv && p.lv.last), ih = lv.reduce((a, p) => a + p.lv.last.ih, 0), ah = lv.reduce((a, p) => a + p.lv.last.ah, 0);
+      const lv = L.filter(p => p.lv && p.lv.long), ih = lv.reduce((a, p) => a + p.lv.long.ih, 0), ah = lv.reduce((a, p) => a + p.lv.long.ah, 0);
       const need = L.map(needAt).filter(Boolean);   // same count as Bench Plan and Tune
       const short = need.filter(N => N.have).reduce((a, N) => a + Math.max(0, gapOf(N.crew, N.have.crew)) + Math.max(0, gapOf(N.shift, N.have.shift)), 0);
       return { n: L.length, today: S(p => p.days[0].closed ? 0 : p.days[0].total), hrs: S(p => p.staff.hours || 0), week: S(p => p.weekVal), ly: S(p => p.weekLY), cmp: S(p => p.weekCmp), lv: ih ? ah / ih - 1 : null, ppl: need.reduce((a, N) => a + N.crew + N.shift, 0), short, hasNeed: need.length > 0, hasHave: need.some(N => N.have) };
@@ -1780,7 +1791,7 @@
         hrs: brk(n, b => ({ v: b.hrs, t: `${nf0.format(b.hrs)} hrs` }), n.kind === "store" ? "Suggested labor hours for today, from the sales forecast." : "Suggested labor hours today:", ""),
         ly: a.ly ? brk(n, b => b.ly ? { v: b.ly - b.cmp, t: pctS(b.cmp / b.ly - 1) } : null, n.kind === "store" ? "This week so far vs the same days last year." : "Vs last year, furthest behind first:", "") : "",
         short: brk(n, b => b.hasHave && b.short ? { v: b.short, t: String(b.short) } : null, n.kind === "store" || !a.short ? (a.short ? `You should have ${a.short} more ${a.short === 1 ? "person" : "people"} for an average week's sales. (Need ${a.ppl})` : `You have enough people for an average week's sales. (Need ${a.ppl})`) : "Short for an average week's sales (same as Bench Plan):", ""),
-        lv: a.lv == null ? "" : brk(n, b => b.lv == null ? null : { v: Math.abs(b.lv), t: pctS(b.lv) }, n.kind === "store" ? "Last full week: hours worked vs BK Ideal hours." : "Last full week vs BK Ideal hours, furthest off first:", `${n.kind === "store" ? "" : "All together: "}${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`),
+        lv: a.lv == null ? "" : brk(n, b => b.lv == null ? null : { v: Math.abs(b.lv), t: pctS(b.lv) }, n.kind === "store" ? "Last 6 weeks: hours worked vs BK Ideal hours." : "Last 6 weeks vs BK Ideal hours, furthest off first:", `${n.kind === "store" ? "" : "All together: "}${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`),
       };
       return `<div class="foot"><span class="tmtip"${tipA(T.today)}>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip"${tipA(T.hrs)}>${nf0.format(a.hrs)} hrs</span></span></div>
         <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? lyPct(a.cmp / a.ly - 1, T.ly, " vs LY") : ""}</span></div>
@@ -1790,7 +1801,7 @@
       const p = pics[n.num];
       const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div><div data-whenrow></div>`;
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
-      const N = avgNeed(p), V = verdict(N), w = p.lv && p.lv.last, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(toLookAt).length;
+      const N = avgNeed(p), V = verdict(N), w = p.lv && p.lv.long, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(toLookAt).length;
       return head + LMOrg.actions([
         V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed for this week's sales, against who's on the roster.\nHire to close the gap." } : null,
         IV ? { text: esc(IV.head), tone: IV.cls, tip: IV.sub } : null,
@@ -1799,7 +1810,7 @@
     };
     if (P.store) { ui.store = P.store; ui.day = 0; ui.lastPic = pics[P.store] || null; } else { ui.store = null; ui.lastPic = null; }
     $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
-      chip: n => { const a = agg(n); return a.n && a.lv != null ? `<span class="c-${LMTone.ideal(a.lv)}" data-tip="${attr(`Last full week: hours worked vs BK Ideal hours.\n${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`)}">${pctS(a.lv)}</span>` : ""; } });
+      chip: n => { const a = agg(n); return a.n && a.lv != null ? `<span class="c-${LMTone.ideal(a.lv)}" data-tip="${attr(`Last 6 weeks: hours worked vs BK Ideal hours.\n${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`)}">${pctS(a.lv)}</span>` : ""; } });
     if (P.level === "store") showWhen(A.here.stores, null);
     LMOrg.bind($("homeOrg"));
     // the numbers go in the fixed summary row at every level: a store's own, or the sum of the stores at this level
@@ -1888,7 +1899,7 @@
     get: () => ({ store: ui.store || "" }),
     set(p) { ui.store = p.store || null; ui.day = 0; if (p.dm) ui.open = new Set([p.dm]); }
   };
-  // Last full week vs BK Ideal for each store, for the bench page. Reads only the month or two that week falls in.
+  // An average week of the last 6 vs BK Ideal for each store, for the bench page. Reads only the two or three months those weeks fall in.
   const icache = {};
   root.LMIdealWeek = async function (nums) {
     if (!fsOK()) return {};
@@ -1898,9 +1909,9 @@
       const last = vs[num]; if (!last) return;
       const key = num + "|" + vstamp();
       if (!(key in icache)) icache[key] = (async () => {
-        const docs = (await Promise.all(monthsSpan(addDays(last.to, -13).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m))))).filter(Boolean);
+        const docs = (await Promise.all(monthsSpan(addDays(last.to, -48).slice(0, 7), last.to.slice(0, 7)).map(m => cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m))))).filter(Boolean);
         const V = new Map(); docs.forEach(d => Object.entries(d.days || {}).forEach(([dd, x]) => V.set(d.month + "-" + dd, x)));
-        const P = V.size ? variancePicture(V) : null, w = P && P.last;
+        const P = V.size ? variancePicture(V) : null, w = P && P.long;
         return w && w.ih ? { from: w.from, to: w.to, pct: w.pct, ih: w.ih, ah: w.ah, dh: w.dh, dd: w.dd } : null;
       })().catch(() => null);
       const w = await icache[key]; if (w) out[num] = w;
