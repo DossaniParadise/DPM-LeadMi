@@ -203,6 +203,19 @@ test("C-stores show transactions, never dollars, and say so when a week has no c
   try {
     const seen = await Promise.all([["card", "2026-11-02"], ["panel", "2026-11-02"], ["card", "2026-08-03"], ["panel", "2026-08-03"]].map(([kind, mon]) => V.weekHtml(kind, ["PQS05"], I.cstore, mon, V.through(I))));
     seen.forEach(h => assert.doesNotMatch(h, /\$|\bsales\b|4,321|30,247/i));
-    assert.match(seen[0], /2,100/); assert.match(seen[1], /2,100/); assert.match(seen[2], /No transaction counts for this week/); assert.match(seen[3], /no count for this week/);
+    assert.match(seen[0], /class="pill info tmtip"[^>]*data-rank="transactions" data-rankv="2100"[^>]*>Transactions 2,100</, "a badge that sorts by the week's total"); assert.match(seen[1], /2,100/); assert.match(seen[2], /No transaction counts for this week/); assert.match(seen[3], /no count for this week/);
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
+});
+test("a store's card sorts by seven average days when a day is missing, and money orders by how many more or fewer than last year", async () => {
+  const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), days = (mon, t, mc, skip) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, lo: 1, li: 1, mc, ma: 5, mf: 1, s: "" }, k === skip ? {} : { t })]));
+  const docs = { PQS01_2026: { days: days("2026-12-14", 100, 1) }, PQS01_2025: { days: days("2025-12-15", 125, 2) }, PQS02_2026: { days: days("2026-12-14", 90, 6, 3) }, PQS02_2025: { days: days("2025-12-15", 90, 4) }, PQS02_traffic: { traffic: { a: { from: "2026-06-23", to: "2026-12-20", h: Array(24).fill(181 * 5) } } } };
+  const span = { from: "2025-01-01", to: "2026-12-20" }, stores = { PQS01: span, PQS02: span }, was = globalThis.FS;
+  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-20", stores, yearAt: { 2025: 7, 2026: 7 } }, cstoreHours: { to: "2026-12-20", stores }, cstoreTraffic: { at: 7, stores: { PQS02: span } } };
+  globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
+  delete require.cache[require.resolve("../cstore-sales.js")]; const F = require("../cstore-sales.js");
+  const out = {}; const card = code => new Promise(res => { const s = { dataset: { cssales: "card", codes: code }, closest: () => null, set innerHTML(h) { res(h); } }; F.fill({ querySelectorAll: () => [s] }); });
+  try { for (const c of Object.keys(stores)) out[c] = [...(await card(c)).matchAll(/class="pill (\w+)[^>]*?data-rank="([^"]+)" data-rankv="([^"]+)"[^>]*>([^<]+)</g)].map(m => m.slice(1)); }
+  finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
+  assert.deepEqual(out.PQS01.map(x => x.slice(1)), [["transactions", "700", "Transactions 700"], ["transactions vs ly", "-20", "−20% vs LY"], ["orders", "7", "Money orders 7"], ["orders vs ly", "-7", "−7 vs LY"]]);
+  assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "840", "Transactions about 840"], ["orders", "42", "Money orders 42"], ["orders vs ly", "14", "+14 vs LY"]]);
 });
