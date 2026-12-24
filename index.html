@@ -56,7 +56,7 @@ window.lmWait = (() => {
     --shadow-md: 0 4px 12px rgba(20,16,74,.10), 0 2px 4px rgba(20,16,74,.06);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { height: 100%; }
+  html { height: 100%; overflow-y: scroll; }   /* the scroll bar's room is always there, so the page never slides sideways */
   body { font-family: var(--font-sans); color: var(--ink); background: var(--bg); line-height: 1.4; font-size: 14px; display: flex; flex-direction: column; min-height: 100dvh; }
   button { font-family: inherit; cursor: pointer; }
   input, select, textarea { font-family: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; }
@@ -284,7 +284,11 @@ window.lmWait = (() => {
   .org-up b { display: block; font-size: .95rem; line-height: 1.2; }
   .org-up-ar { font-size: 1.4rem; font-weight: 800; line-height: 1; }
   .org-up-to { display: block; font-size: .72rem; opacity: .85; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .org-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+  /* an opened store's warnings: one line for each kind, always in the same place (org.js, lines) */
+  .org-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; gap: 4px 24px; margin: 8px 0 4px; }
+  .org-ln { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 28px; font-size: .78rem; }
+  .org-ln > span:first-child { color: var(--muted); } .org-ln > div { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; color: var(--muted); } .org-ln .pill { white-space: normal; }
+  @media (max-width: 760px) { .org-lines { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; } }
   .org-act { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: .82rem; font-weight: 800; background: #fee2e2; color: #991b1b; }
   .org-act.warn { background: #fef3c7; color: #92400e; }
   .org-act.ok { background: #dcfce7; color: #166534; }
@@ -313,7 +317,8 @@ window.lmWait = (() => {
   body.one-page #tabs, body.one-page .search-wrap, body.one-page #staffingView .lm-thead { display: none !important; }
   body.nothing-yet #peopleView, body.nothing-yet #laborView, body.nothing-yet #staffingView, body.nothing-yet #homeView, body.nothing-yet #tabs, body.nothing-yet #viewAsBtn, body.nothing-yet .search-wrap { display: none !important; }
   /* View as (admins): banner + framed app while viewing as someone else */
-  .va-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+  .va-list { display: flex; flex-direction: column; gap: 6px; height: 52vh; overflow-y: auto; }   /* one height, so the search box stays put while the list gets shorter */
+  .va-list > * { flex: none; }
   .va-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--bg, #f6f7fb); border: 1px solid var(--line, #e2e8f0); border-radius: 9px; text-align: left; cursor: pointer; font: inherit; }
   .va-row:hover { border-color: #f59e0b; background: #fff; }
   .va-row b { font-size: .86rem; } .va-row span { font-size: .72rem; color: var(--muted, #64748b); }
@@ -1329,12 +1334,13 @@ function certPanel(n) {
   let h = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span>
     <span class="sub">${esc(n.row.dm)}</span><span class="grow"></span>${fm && fm.pos ? personChip(fm) : ""}${meterHtml(a)}
 </div>`;
-  h += LMOrg.actions([
-    a.missing ? { text: `Collect ${a.missing}`, tip: `${a.missing} required certificate${a.missing === 1 ? " is" : "s are"} not on file.\nClick \"Gaps only\" to see who, and collect them.` } : null,
-    a.expired ? { text: `Renew ${a.expired}`, tip: "Certificates past their expiry date.\nHave these people renew them." } : null,
-    a.expiring ? { text: `${a.expiring} expiring soon`, tone: "warn", tip: `Certificates that expire within ${config.warnDays || 30} days.\nRenew them before they lapse.` } : null,
-    !onRoster ? { text: "No roster for this store", tone: "warn", tip: "Only FindMi's GM and AGM are known here.\nImport a punch file.\nIf payroll uses a different store number, add a store alias in Settings." } : null,
-  ], a.tracked ? "✓ Everyone is certified" : "Nothing to collect");
+  const none = a.tracked ? "✓ None" : "";
+  h += LMOrg.lines([
+    ["Missing", [a.missing ? { text: `Collect ${a.missing}`, tip: `${a.missing} required certificate${a.missing === 1 ? " is" : "s are"} not on file.\nClick \"Gaps only\" to see who, and collect them.` } : null], none],
+    ["Expired", [a.expired ? { text: `Renew ${a.expired}`, tip: "Certificates past their expiry date.\nHave these people renew them." } : null], none],
+    ["Expiring", [a.expiring ? { text: `${a.expiring} expiring soon`, tone: "warn", tip: `Certificates that expire within ${config.warnDays || 30} days.\nRenew them before they lapse.` } : null], none],
+    ["Roster", [!onRoster ? { text: "No roster for this store", tone: "warn", tip: "Only FindMi's GM and AGM are known here.\nImport a punch file.\nIf payroll uses a different store number, add a store alias in Settings." } : null], "✓ On file"],
+  ]);
   if (fm) h += laborFocus(fm) + talentFocus(fm);
   h += `<div class="org-people">`;
   if (!list.length) h += `<div class="empty">${view === "all" ? "Nobody on the roster for this store." : "Nobody matches this filter here."}</div>`;
@@ -2878,21 +2884,21 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="settings.js?v=20261227b"></script>
+<script src="settings.js?v=20261228a"></script>
 <script src="labor.js?v=20261225i"></script>
 <script src="uploads.js?v=20261225i"></script>
-<script src="cstore.js?v=20261227a"></script>
-<script src="saleswhen.js?v=20261226t"></script>
-<script src="cstore-sales.js?v=20261226v"></script>
+<script src="cstore.js?v=20261228a"></script>
+<script src="saleswhen.js?v=20261228a"></script>
+<script src="cstore-sales.js?v=20261228a"></script>
 <script src="comments.js?v=20261226b"></script>
 <script src="gmview.js?v=20261226t"></script>
 <script src="cstore-labor.js?v=20261226t"></script>
 <script src="csplan.js?v=20261227c"></script>
 <script src="cstore-forecast.js?v=20261226t"></script>
 <script src="cardsort.js?v=20261225c" onerror="this.remove()"></script>
-<script src="org.js?v=20261226t"></script>
+<script src="org.js?v=20261228a"></script>
 <script src="csteam.js?v=20261225h"></script>
-<script src="staffing.js?v=20261226hq" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261228a" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261224y" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224zz" onerror="this.remove()"></script>
@@ -2902,12 +2908,12 @@ function syncEmployeeWatch() {
 <script src="dmcard.js?v=20261225h" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261225h" onerror="this.remove()"></script>
 <script src="sales.js?v=20261225j"></script>
-<script src="home.js?v=20261226u"></script>
+<script src="home.js?v=20261228a"></script>
 <script src="closer.js?v=20261225i"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "203";
+window.LEADMI_VERSION = "204";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

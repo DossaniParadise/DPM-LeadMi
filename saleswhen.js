@@ -56,7 +56,7 @@
       .when button { height: 32px; min-width: 32px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--navy); font: inherit; font-size: .78rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
       .when button:hover:not(:disabled) { background: var(--tint); border-color: var(--navy); } .when button:disabled { opacity: .35; cursor: default; }
       .when button:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
-      .when .wl { width: 196px; text-align: center; line-height: 1.2; white-space: nowrap; } .when .wl b { display: block; font-size: .84rem; color: var(--ink); font-variant-numeric: tabular-nums; } .when .wl span { font-size: .7rem; color: var(--muted); }
+      .when .wl { width: 196px; text-align: center; line-height: 1.2; white-space: nowrap; } .when .wl b { display: block; font-size: .84rem; color: var(--ink); font-variant-numeric: tabular-nums; } .when .wl > span { font-size: .7rem; color: var(--muted); }
       [data-whenrow]:empty { display: none; } [data-whenrow] { margin: 10px 0; }
       .when .now { margin-left: 6px; border-color: var(--navy); }
       .when .ws { display: none; }
@@ -64,14 +64,15 @@
     document.head.appendChild(s);
   }
   // mon: the week on screen; first: the oldest day of sales these stores have; latest: what "no pick" shows here; what: "traffic" for C-stores
+  // "Back to this week" keeps its place when it's hidden, so the arrows never move under a thumb
   function bar(mon, first, latest, what) {
     css();
     const now = thisWeek(), S = steps(mon, first, now);
     const b = (k, to, html, label, none) => `<button type="button" data-step="${k}" data-when="${to}"${to ? "" : " disabled"} aria-label="${label}" title="${to ? `${label}: ${esc(span(to))}` : none}">${html}</button>`;
     const old = `No older ${what || "sales"} loaded`, far = "Goes up to one year ahead";
     return `<div class="when" role="group" aria-label="Week shown">${b("backYear", S.backYear, `«<span class="wd"> Year</span>`, "Back one year", old)}${b("back", S.back, `‹<span class="wd"> Week</span>`, "Back one week", old)}
-      <div class="wl" aria-live="polite"><b>${esc(span(mon))}</b><span>${away(weeksFrom(now, mon))}</span></div>
-      ${b("next", S.next, `<span class="wd">Week </span>›`, "Forward one week", far)}${b("nextYear", S.nextYear, `<span class="wd">Year </span>»`, "Forward one year", far)}${mon === latest ? "" : `<button type="button" class="now" data-step="now" data-when="">${latest === now ? `<span class="wd">Back to this week</span><span class="ws">Now</span>` : `<span class="wd">Back to latest</span><span class="ws">Latest</span>`}</button>`}</div>`;
+      <div class="wl" aria-live="polite"><b><span class="wd">${esc(span(mon))}</span><span class="ws">${esc(span(mon).replace(/, \d{4} –/, " –"))}</span></b><span>${away(weeksFrom(now, mon))}</span></div>
+      ${b("next", S.next, `<span class="wd">Week </span>›`, "Forward one week", far)}${b("nextYear", S.nextYear, `<span class="wd">Year </span>»`, "Forward one year", far)}<button type="button" class="now" data-step="now" data-when=""${mon === latest ? ` disabled style="visibility:hidden"` : ""}>${latest === now ? `<span class="wd">Back to this week</span><span class="ws">Now</span>` : `<span class="wd">Back to latest</span><span class="ws">Latest</span>`}</button></div>`;
   }
   // puts the controls on the Sales tab and gives the keyboard back to the button that was pressed
   function show(view, html) {   // an opened store has its own spot, since opening one scrolls past the tools row
