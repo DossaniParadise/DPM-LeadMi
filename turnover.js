@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 10;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 11;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -128,6 +128,7 @@
     const me = run, X = root.LMCSales, P = (await X.whole()).cstorePunches; if (!P || !P.to) return null;
     const A = await average(), by = {}, codes = root.LMCStore.rows().map(r => r.code).filter(c => (P.stores || {})[c]); if (me !== run) return null;
     if (saver() && (A.csAt !== P.at || A.csV !== V)) {
+      if (root.LMCsTeam && !((root.LM || {}).hrRows || []).length) { csAsked = false; return null; }   // csteam.js goes by the HR report's names: try again when it's in
       const from = add(P.to, -GONE - YEAR - 60), jobs = [];   // a little before the period, so people hired just before it aren't taken for new
       Object.entries(P.stores).forEach(([c, s]) => { for (let y = +from.slice(0, 4); y <= +P.to.slice(0, 4); y++) if (y >= +s.from.slice(0, 4) && y <= +s.to.slice(0, 4)) jobs.push(X.readDoc(c + "_" + y + "_punches", (P.yearAt || {})[y] || 0), X.readDoc("timeoff_" + c + "_" + y, (P.yearAt || {})[y] || 0)); });
       const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to), opened = Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from]));
@@ -135,18 +136,20 @@
       const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, csOpen(docs, P.to, root.LMHabits.DAYS), auto) : {};   // how well people clock in and out
       const managers = Object.fromEntries(root.LMCStore.all().map(r => [r.code, r.managers.map(m => m.name)]));
       const lead = root.LMShiftLead && root.LMShift ? root.LMShiftLead.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), root.LMShift.changes, managers) : {};   // hours and shifts with no manager
+      const X2 = root.LMCsTeam, staff = Object.fromEntries(root.LMCStore.all().map(r => [r.code, root.LMCStore.roster(r.code).filter(x => !/-\d$/.test(x.id)).map(x => ({ name: `${x.row.f} ${x.row.l}`, boss: /general manager/i.test(x.job), sal: x.row.y > 0 && !(x.row.r > 0) }))]));
+      const team = X2 ? X2.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), staff, { changes: root.LMShift && root.LMShift.changes, find: root.LMFloat && root.LMFloat.find, nameOf: c => (root.LMCStore.find(c) || {}).name || c }) : {};   // usual shifts, floaters, managers not clocking in
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, clock: clock[c] || null, lead: lead[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, clock: clock[c] || null, lead: lead[c] || null, team: team[c] || null, updatedAt: Date.now() }));
       Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_fix"), { store: c, cs: true, to: P.to, open: open[c] || [], turnover: r.by[c] || null, pace, updatedAt: Date.now() }));   // all a store's own login may read of this
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto, open, clock, lead };
+      return { by: r.by, pace, auto, open, clock, lead, team };
     }
     if (!A.csAt) return null;
-    const auto = {}, open = {}, clock = {}, lead = {};
-    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.clock) clock[c] = d.clock; if (d && d.lead) lead[c] = d.lead; }));
-    return me === run ? { by, pace: A.cs, auto, open, clock, lead } : null;
+    const auto = {}, open = {}, clock = {}, lead = {}, team = {};
+    await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.clock) clock[c] = d.clock; if (d && d.lead) lead[c] = d.lead; if (d && d.team) team[c] = d.team; }));
+    return me === run ? { by, pace: A.cs, auto, open, clock, lead, team } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -157,6 +160,7 @@
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
   const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
   const lead = code => { csStart(); return (CS && (CS.lead || {})[code]) || null; };   // for shiftlead.js
+  const teamOf = code => { csStart(); return (CS && (CS.team || {})[code]) || null; };   // for csteam.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   // Several stores together: everyone who left ÷ how many people those stores usually have.
   function together(L) {
@@ -182,6 +186,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, fixes, openPill, tone, pill, bk, cs, together, group, auto, clock: clockOf, lead };
+  root.LMTurnover = { calc, csPeople, csOpen, fixes, openPill, tone, pill, bk, cs, together, group, auto, clock: clockOf, lead, team: teamOf };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);

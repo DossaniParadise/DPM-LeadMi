@@ -70,10 +70,11 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Tests: `node --test tests/turnover.test.js`.
 
 **Auto-filled clock times** (`autofill.js`): HR can have Paycom fill in the same shift every day for certain people. An "Auto-filled?" tag on a person's card, with the reason on hover, marks someone with 8 or more shifts in the latest 6 weeks when at least 9 in 10 start at the same exact minute with both ends on a quarter hour, or (C-stores) have hours but no clock times. The store gets a tag when half its hours or more come from flagged people. District Managers, Directors and admins see it.
+- `csteam.js` uses that same run for three more things Burger King has: each hourly person's usual shift, floaters, and salaried managers not clocking in. They're saved as `team` in the same record (names, stores, hours and days, never pay). Weekdays with no manager hours in Settings, and time off, don't count against a manager; Settings apply when the page is drawn.
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
-**District Manager, Director and company cards** (`dmcard.js`): every card has the same lines in the same order, and every line says good, medium or poor. Burger King has Hire, Open seats, No punches, Clock-ins, Turnover, Shifts and Hours; C-stores have Clock-ins, Turnover and Shifts. The stores (or District Managers) behind a line are on hover. A line with nothing to judge yet says "No data yet".
+**District Manager, Director and company cards** (`dmcard.js`): every card has the same lines in the same order, and every line says good, medium or poor. Burger King has Hire, Open seats, No punches, Clock-ins, Turnover, Shifts and Hours; C-stores have Clock-ins, Turnover and Shifts, plus No punches on Bench Plan (`csteam.js`). The stores (or District Managers) behind a line are on hover. A line with nothing to judge yet says "No data yet".
 - Open seats, No punches, Clock-ins, Shifts: good is no store, medium is some, poor is 2 or more stores that are at least a quarter of them. Clock-ins are also medium when some stores are fair, and Burger King shifts when experience is mostly on one shift.
 - Hire: medium is anyone, poor is 3 or more people a store on average.
 - Turnover: against the average for the same kind of store. Good is clearly fewer, poor is clearly more.

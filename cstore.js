@@ -143,8 +143,9 @@
   // C-stores together, on a District Manager's, a Director's or the company's card (dmcard.js)
   const badges = (n, open) => root.LMDmCard ? cardRows(n, open) : "";
   function cardRows(n, open) {
-    const c = n.kind === "dm" && onBench() ? root.LeadMiStaffing.csCounts(codes(n)) : {};
-    return root.LMDmCard.html(root.LMDmCard.shared(n), [c.risk, c.ready, c.promo], open);
+    const c = n.kind === "dm" && onBench() ? root.LeadMiStaffing.csCounts(codes(n)) : {}, R = root.LMDmCard.shared(n);
+    if (onBench()) R.out = root.LeadMiStaffing.csOut(n);   // on Bench Plan, like Burger King's
+    return root.LMDmCard.html(R, [c.risk, c.ready, c.promo], open);
   }
   const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
   const row = b => /class="dmc/.test(b) ? b : `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;

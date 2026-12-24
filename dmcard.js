@@ -2,13 +2,13 @@
    good, medium or poor, so cards can be compared at a glance. What's behind the word is next to it, and the stores (or District Managers) are on hover.
      Hire        shift managers and team members to hire        medium: anyone. poor: 3 or more a store, on average
      Open seats  GM and AGM seats nobody holds                  by stores
-     No punches  GMs and AGMs who aren't clocking in (clockin.js)   by stores
+     No punches  GMs and AGMs who aren't clocking in (clockin.js, csteam.js)   by stores
      Clock-ins   stores with poor clock-ins (habits.js)         by stores; medium too when some are only fair
      Turnover    people who left (turnover.js)                  against the average for the same kind of store: good is clearly fewer, poor clearly more
      Shifts      stores with no manager on some shifts (shiftlead.js)   by stores; medium too when experience is mostly on one shift (Burger King, shifts.js)
      Hours       hours worked against BK Ideal                  good is the green range (org.js, LMTone); medium is up to 5 points past it
    By stores: none is good, some is medium, and 2 or more stores that are at least a quarter of them is poor.
-   C-stores have no hiring goals, seats or BK Ideal, so their cards have Clock-ins, Turnover and Shifts.
+   C-stores have no hiring goals, seats or BK Ideal, so their cards have No punches (on Bench Plan), Clock-ins, Turnover and Shifts.
    Ideas (ready to move up, consider promoting, closer to home) are one quiet line at the bottom of a District Manager's card.
    A line is { grade: "good" | "medium" | "poor", note, tip }, or null when there's nothing to judge yet. */
 (function (root) {
