@@ -3278,15 +3278,15 @@ function syncEmployeeWatch() {
 <script src="cstore-sales.js?v=20261224u"></script>
 <script src="cstore-labor.js?v=20261224a"></script>
 <script src="org.js?v=20261224p"></script>
-<script src="staffing.js?v=20261224u" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261224x" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
-<script src="shifts.js?v=20261224p" onerror="this.remove()"></script>
+<script src="shifts.js?v=20261224w" onerror="this.remove()"></script>
 <script src="shiftlead.js?v=20261224r" onerror="this.remove()"></script>
 <script src="habits.js?v=20261224r" onerror="this.remove()"></script>
-<script src="turnover.js?v=20261224r" onerror="this.remove()"></script>
+<script src="turnover.js?v=20261224w" onerror="this.remove()"></script>
 <script src="dmcard.js?v=20261224t" onerror="this.remove()"></script>
-<script src="leaders.js?v=20261224t" onerror="this.remove()"></script>
+<script src="leaders.js?v=20261224w" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261224l" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224k"></script>
 <script src="home.js?v=20261224l"></script>
@@ -3294,7 +3294,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "165";
+window.LEADMI_VERSION = "166";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

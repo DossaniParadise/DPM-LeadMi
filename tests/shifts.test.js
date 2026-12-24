@@ -45,11 +45,28 @@ test("experience is lopsided only when it's far apart and both shifts have real 
   assert.equal(S.lopsided([p("days", 100, 0.6), p("nights", 100, 0.1)], 40).lo.name, "nights");
   assert.equal(S.lopsided([p("days", 100, 0.6), p("nights", 100, 0.4)], 40), null); assert.equal(S.lopsided([p("days", 100, 0.6), p("nights", 20, 0)], 40), null);
 });
+test("longest-serving is the top quarter of a job, and a job with under 5 people has no cutoff", () => {
+  assert.deepEqual(S.cutoffs({ tm: [40, 10, 20, 0, 30], shift: [50, 60, 70, 80] }), { tm: 30, shift: null });
+  assert.deepEqual(S.cutoffs(null), { tm: null, shift: null });
+});
+test("Burger King: each job is held to its own cutoff, and nothing is said until the cutoffs are known", () => {
+  const days = Array.from({ length: 18 }, (_, i) => i + 1), P = [], tm = [], shift = [];
+  [["a", 8, 16, 20], ["b", 8, 16, 20], ["c", 17, 25, 14], ["d", 17, 25, 14]].forEach(([e, a, b, m]) => { P.push(...run(e, days, a, b)); tm.push({ eid: e, m }); });
+  P.push(...run("s", days, 17, 25, "Mgmt Hrly")); shift.push({ eid: "s", m: 20 });
+  global.LM = { punches: P }; const s = { num: "1", tm, shift }, of = cut => S.exper(s, p => p.m, cut);
+  assert.equal(of(null), null);
+  const r = of({ tm: 15, shift: 30 }); assert.deepEqual([r.hi.name, r.hi.s, r.lo.name, r.lo.s, r.cut.tm], ["days", 1, "nights", 0, 15]);
+  assert.equal(of({ tm: 13, shift: 13 }), null);     // everyone is past it, on both shifts
+  assert.equal(of({ tm: null, shift: 30 }), null);   // too much of the store can't be judged
+  delete global.LM;
+});
 test("a C-store's own changeover times, and experience on one of its shifts; managers and newer stores left out", () => {
-  const days = {}, put = (iso, s) => { days[iso] = days[iso] ? days[iso] + ";" + s : s; };
-  for (let i = 0; i < 42; i++) { const d = new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(5, 10); put(d, `${i % 2 ? "old1" : "old2"},362,845,8,T,h`); put(d, "new1,842,1322,8,T,h"); put(d, "boss,840,1320,8,G,s"); }
-  const docs = [{ store: "PQS01", year: "2025", punches: { "01-05": "old1,360,840,8,T,h;old2,360,840,8,T,h" } }, { store: "PQS01", year: "2026", punches: days }];
-  const r = S.csFind(docs, "2026-12-12", { PQS01: "2025-01-01" }, null).PQS01;
+  const days = {}, put = (iso, s) => { days[iso] = days[iso] ? days[iso] + ";" + s : s; }, far = {};
+  for (let i = 0; i < 42; i++) { const d = new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(5, 10); put(d, `old${i % 3},362,845,8,T,h`); put(d, `new${i % 2},842,1322,8,T,h`); put(d, "boss,840,1320,8,G,s"); far[d] = `far${i % 6},362,845,8,T,h`; }
+  const docs = [{ store: "PQS01", year: "2025", punches: { "01-05": "old0,360,840,8,T,h;old1,360,840,8,T,h;old2,360,840,8,T,h" } }, { store: "PQS01", year: "2026", punches: days }, { store: "PQS17", year: "2026", punches: far }];
+  const o = { PQS01: "2025-01-01", PQS17: "2026-11-01" }, R = S.csFind(docs, "2026-12-12", o, null), r = R.PQS01;
   assert.deepEqual([r.hi.name, r.hi.s, r.lo.name, r.lo.s], ["mornings", 1, "evenings", 0.01]); assert.deepEqual([r.hi.from, r.hi.to], [360, 840]);
-  assert.deepEqual(S.csFind(docs, "2026-12-12", { PQS01: "2026-06-01" }, null), {});
+  assert.deepEqual(Object.keys(R), ["PQS01"]); assert.equal(r.cut.shift, null);
+  assert.deepEqual(S.csFind(docs.slice(0, 2), "2026-12-12", { PQS01: "2025-01-01" }, null).PQS01.cut, r.cut);   // people at a store too new to judge don't move the cutoff
+  assert.deepEqual(S.csFind(docs, "2026-12-12", { PQS01: "2026-11-20" }, null), {});
 });

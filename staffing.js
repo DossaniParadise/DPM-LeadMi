@@ -549,7 +549,7 @@
     return n < 0 ? `<span class="stf-gap need"${t}>⚠ Hire ${-n}</span>` : n > 0 ? `<span class="stf-gap over"${t}>${n} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`;
   }
   // Who usually works days or nights, and what that says about this store (shifts.js). Kept on the store object, which is rebuilt when anything changes.
-  function shiftsOf(s) { if (!global.LMShift || s.T.counting) return null; return s._sh || (s._sh = LMShift.store(s, tenureMo)); }
+  function shiftsOf(s) { if (!global.LMShift || s.T.counting) return null; return s._sh || (s._sh = LMShift.store(s, tenureMo, expCut())); }
   const splitWords = (s, k) => { const R = shiftsOf(s); return R && R[k] ? LMShift.words(R[k]) : ""; };
   const splitWhy = (s, k) => { const R = shiftsOf(s); return R && R[k] ? "\n" + LMShift.why(R[k], R.when) : ""; };
   // Variance to fill = hourly people on the plan (shift managers + team members) minus their targets, like the store bench plan sheets
@@ -603,18 +603,26 @@
       Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = PROMO_PCT / 100 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
       return out;
     };
-    return { brands: cut("tm"), shift: cut("shift") };
+    return { brands: cut("tm"), shift: cut("shift"), exp: expLive(M) };
   }
+  /* Who counts as longest-serving for "Less experience on nights" (shifts.js): a percentile of the same job across every Burger King, worked out and saved
+     along with the promotion cutoffs. -> { tm, shift } in months */
+  function expLive(M) {
+    if (!global.LMShift) return null;
+    const by = role => M.stores.filter(s => brandOf(s.num) === "bk").flatMap(s => s[role].map(tenureMo)).filter(m => m != null), c = LMShift.cutoffs({ tm: by("tm"), shift: by("shift") });
+    return c.tm == null && c.shift == null ? null : Object.assign({ pct: LMShift.EXP_PCT }, c);
+  }
+  const expCut = () => { const e = (PROMO.live || PROMO.saved || {}).exp; return e && global.LMShift && e.pct === LMShift.EXP_PCT ? e : null; };   // null: a cutoff from another percentile, or none saved yet
   function promoPrep(M) {
     const S = G.session(), all = typeof isAllAdmin === "function" && isAllAdmin() && S && !S._sim;
     if (all && M.stores.length) {
       PROMO.live = promoLive(M); PROMO.saved = PROMO.live;   // what everyone else reads (View as uses it too)
       const key = JSON.stringify(PROMO.live), FS = global.FS;
-      if ((Object.keys(PROMO.live.brands).length || Object.keys(PROMO.live.shift).length) && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live.brands, shift: PROMO.live.shift, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
+      if ((Object.keys(PROMO.live.brands).length || Object.keys(PROMO.live.shift).length) && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live.brands, shift: PROMO.live.shift, exp: PROMO.live.exp, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
     } else PROMO.live = null;
     if (!PROMO.asked && global.FS && !BENCH.local) {
       PROMO.asked = true;
-      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {} }; redrawSoon(); } }).catch(() => {});
+      FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {}, exp: d.data().exp || null }; redrawSoon(); } }).catch(() => {});
     }
   }
   function promoCut(num, role) { const b = brandOf(num), src = PROMO.live || PROMO.saved || {}; return ((role === "shift" ? src.shift : src.brands) || {})[b] || null; }
@@ -904,7 +912,7 @@
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
   // Alerts go up one level only: the District Manager can fix them, so they stop at that card. A Director's or the company's says how the District Managers are doing (leaders.js).
   const benchFor = (n, list) => Object.assign(benchAgg(list), n.kind === "dm" ? {} : { clock: [], up: true });
-  const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo) : null; return s._ex; };   // experience mostly on one shift
+  const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo, expCut()) : null; return s._ex; };   // experience mostly on one shift
   function leaderRows(n, byNum, open) {
     return global.LMLeaders ? LMLeaders.rows(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }, open) : "";
   }
