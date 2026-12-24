@@ -29,3 +29,5 @@ test("the hover says why a line has its word, first", () => {
   assert.equal(D.why(2, 8), "Poor: 2 of 8 stores is a quarter or more."); assert.match(D.why(1, 11), /^Medium: it's 1 store of 11\./); assert.match(D.why(2, 11), /^Medium: 2 of 11 stores is under a quarter\./); assert.equal(D.why(0, 5), "");
   assert.match(D.html({ shifts: { grade: "poor", note: "2 of 8 no manager", why: "Poor: x.", tip: "Stores:" } }), /data-tip="Poor: x\.\nStores:"/);
 });
+test("a store's card: every line stays, in the order given, even with nothing to say", () =>
+  assert.deepEqual(words(D.lines([["Turnover", D.badge("Good", "ok", "x", "turnover", 0)], ["Shifts", ""]])), ["Turnover", "Good", "Shifts", "No data yet"]));
