@@ -193,7 +193,7 @@
     Object.keys(saved).sort().forEach(n => addCsName(n, saved[n]));
     LMCSales.whole().then(W => {   // names in the last upload that no store matched
       const I = root.LeadMiSalesIndex || W, have = new Set(all("#csNameRows .cn-old").map(x => x.value));
-      [...new Set(["cstore", "cstorePunches"].flatMap(k => (I[k] || {}).unknown || []))].filter(n => !have.has(n) && !LMCStore.codeByName(n)).forEach(n => addCsName(n, "", true));
+      [...new Set(["cstore", "cstorePunches"].flatMap(k => (I[k] || {}).unknown || []))].filter(n => !have.has(n) && LMCStore.codeByName(n) === "").forEach(n => addCsName(n, "", true));
     }).catch(e => console.warn("old C-store names", e));
   }
   function addCsName(name, code, found) {

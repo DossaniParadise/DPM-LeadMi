@@ -9,7 +9,9 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const vals = o => Object.values(o || {}).filter(Boolean);
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim());
+  // Stores that are in FindMi but never in LeadMi, by number or by name. api/leadmi-login.js has the same list.
+  const GONE = ["nvs", "nashville", "nashvillestore"], gone = s => GONE.includes(nameKey(s));
+  const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim()) && !gone(r.storeNumber) && !gone(r.storeName);
   function codeOf(r) {
     const name = String(r.storeName || ""), raw = String(r.storeNumber || "").replace(/[^a-z0-9]/gi, "").toUpperCase(), d = raw.replace(/\D/g, "").replace(/^0+/, "");
     if (/quick\s*stop/i.test(name) && d) return "PQS" + d.padStart(2, "0");
@@ -39,8 +41,9 @@
     known = ROWS.map(r => r.code);
     return ROWS;
   }
-  // A store as CStorePro names it ("PQS #05 - Hope", "Scarborough Travel Stop") -> its code, or "" when it isn't a C-store of ours
+  // A store as CStorePro names it ("PQS #05 - Hope", "Scarborough Travel Stop") -> its code, "" when it isn't a C-store of ours, or null when it's in GONE, so files skip it without a word
   const finder = B => name => {   // B: book(), so a background reader can look names up without FindMi
+    if (gone(name)) return null;
     const m = String(name || "").match(/^\s*PQS\s*#?\s*0*(\d+)\b/i), code = m ? "PQS" + m[1].padStart(2, "0") : B.byName[nameKey(name)] || "";
     return B.codes.includes(code) ? code : "";
   };
