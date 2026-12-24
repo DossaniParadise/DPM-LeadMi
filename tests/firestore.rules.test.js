@@ -535,9 +535,3 @@ test("C-store coverage plans: the store's people read them and arrange people; a
   for (const db of [csgm(), csdm(), csdo(), support(), bk()]) await assertFails(getDoc(doc(db, "cs_plan_pay", "PQS05")));
   await assertFails(setDoc(doc(csdm(), "cs_plan_pay", "PQS05"), { code: "PQS05", rate: 99 }));
 });
-
-test("how LeadMi changed: itsupport@ only, not other all-stores admins", async () => {
-  const own = as("admin", null, { lmScope: "all", lmEmail: "itsupport@dossaniparadise.com" }), at = db => doc(db, "versions", "index");
-  await assertSucceeds(setDoc(at(own), { list: [] })); await assertSucceeds(getDoc(at(own)));
-  for (const db of [admin(), bk(), as("support"), as("viewer"), DO(), dm(), gm(), env.unauthenticatedContext().firestore()]) { await assertFails(getDoc(at(db))); await assertFails(setDoc(at(db), { list: [] })); }
-});

@@ -186,9 +186,6 @@ service cloud.firestore {
     match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
     match /sales_imports/{id}   { allow read, write: if allAdmin(); }
 
-    // How LeadMi changed (versions.js): pictures and notes on each version, for itsupport@ only
-    match /versions/{id}        { allow read, write: if allAdmin() && owner(); }
-
     // Sign-in codes: only the server touches these. Never open to browsers.
     match /login_codes/{id}     { allow read, write: if false; }
   }

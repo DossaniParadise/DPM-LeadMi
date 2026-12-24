@@ -9,7 +9,7 @@ concurrency: { group: version-slideshow }   # one at a time; when merges pile up
 jobs:
   slideshow:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 45   # a minute or so, except the first run, which pictures every version so far
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
