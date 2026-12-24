@@ -73,6 +73,9 @@ The database enforces the store limits (see Database rules). It also enforces tw
 **District Manager cards** (`dmcard.js`): short labelled rows in the same order on every card, Burger King or C-store: Hire, Open seats, No punches, Clock-ins, Turnover, Shifts, Hours. A card shows only what needs action; what's fine is left out, and opening the District Manager shows all of it. Ready to move up, consider promoting and closer to home are one quiet line at the bottom. Every number has its stores on hover. `window.LMShiftLead.group(node)` adds shifts with no leader to the Shifts row when it's there.
 - Tests: `node --test tests/dmcard.test.js`.
 
+**Sorting stores** (`cardsort.js`): with a District Manager open, click any number on a store card, on any tab, and the stores shuffle into that order. First click is highest first, second is lowest first, third is the usual order. An arrow marks the number in use, and stores without it go last. The rest of the card still opens the store. Numbers are read off the cards, so new lines sort by themselves; where the words change with the number ("2 short", "✓ Staffed") the card carries `data-rank` (see the top of the file).
+- Tests: `node --test tests/cardsort.test.js`.
+
 **Director and company cards** (`leaders.js`): alerts go up one level only, so open seats, hiring, at risk, promotions, closer to home and not clocking in stop at the District Manager's card. A Director's card says how their District Managers are doing, and names them on hover. It uses the same labelled rows as a District Manager's card (`dmcard.js`). A District Manager counts when it's a pattern:
 - Poor clock-ins, GM seats open, no manager on shift, uneven experience: 2 or more of their stores, and at least a quarter of them.
 - High turnover: their stores together lose clearly more people than usual for that kind of store.

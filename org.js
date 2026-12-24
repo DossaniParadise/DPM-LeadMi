@@ -204,7 +204,7 @@
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
         ${o.focus ? o.focus(f) : ""}</div>
-      <div class="stem"></div><div class="roots-wrap"><div class="roots">${A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("") || '<div class="empty">Nothing here.</div>'}</div></div>
+      <div class="stem"></div><div class="roots-wrap"><div class="roots"${f.kind === "dm" ? ` data-sortable="${esc(f.name)}"` : ""}>${A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("") || '<div class="empty">Nothing here.</div>'}</div></div>
       ${o.below || ""}</div>`;
   }
   // Clicks on any card, pill or chip move you there (and Enter / Space do too).
@@ -216,12 +216,14 @@
     el.querySelectorAll("[data-orgshow]").forEach(b => b.addEventListener("click", () => { setShow(b.dataset.orgshow); const t = G.tab(), fn = listeners[t]; if (fn) fn(place());
       const again = [...document.querySelectorAll(`[data-orgshow="${show}"]`)].find(x => x.offsetParent); if (again) again.focus({ preventScroll: true }); }));
     el.querySelectorAll("[data-orgp]").forEach(t => {
-      const goT = e => { if (e && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
+      const goT = e => { if (e && root.LMSort && root.LMSort.click(e)) return;   // a number on a store card sorts the stores (cardsort.js)
+        if (e && e.type === "click" && e.target && e.target.closest("a, input, select, textarea, label, button:not([data-orgp])")) return;
         if (e && e.type === "click" && e.target.closest("[data-tip]") && e.target.closest("[data-tip]") !== t && matchMedia("(hover: none)").matches) return;   /* phones: a tap on a number shows its tip; tap the card's name to open it */
         let p = {}; try { p = JSON.parse(t.dataset.orgp); } catch (x) {} go(p); if (p.store) reveal(); };
       t.addEventListener("click", goT);
-      if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(); } });
+      if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(e); } });
     });
+    if (root.LMSort) root.LMSort.dress(el);
   }
   // after opening a store, make sure its action items are on screen
   function reveal() {
