@@ -355,7 +355,6 @@
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
     .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   }
-  .stf .cs-board .stf-tile{cursor:default}.stf .cs-board .stf-tile:hover{border-color:var(--line-2,#cbd5e1)}.stf .cs-board .stf-bk.tm{grid-column:span 12}   /* C-stores (cstore.js): nothing to drag, no High Potential box beside the team */
   body.stf-drag-on{cursor:grabbing;user-select:none;-webkit-user-select:none}
   .stf .stf-sec{padding:12px 14px;border-bottom:1px solid var(--line,#dee1e8)}
   .stf .stf-sec:last-child{border-bottom:0}
@@ -598,7 +597,7 @@
   function promoLive(M) {
     const cut = role => {
       const by = {};
-      M.stores.forEach(st => st[role].forEach(p => { const m = tenureMo(p); if (m != null) (by[brandOf(st.num)] = by[brandOf(st.num)] || []).push(m); }));
+      M.stores.concat(csModels()).forEach(st => st[role].forEach(p => { const m = tenureMo(p); if (m != null) (by[st.cs ? "cstore" : brandOf(st.num)] = by[st.cs ? "cstore" : brandOf(st.num)] || []).push(m); }));
       const out = {};
       Object.entries(by).forEach(([b, L]) => { if (L.length < 10) return; L.sort((x, y) => x - y); const i = PROMO_PCT / 100 * (L.length - 1), lo = Math.floor(i); out[b] = { m: Math.round((L[lo] + (L[Math.ceil(i)] - L[lo]) * (i - lo)) * 10) / 10, n: L.length }; });
       return out;
@@ -617,15 +616,16 @@
     const S = G.session(), all = typeof isAllAdmin === "function" && isAllAdmin() && S && !S._sim;
     if (all && M.stores.length) {
       PROMO.live = promoLive(M); PROMO.saved = PROMO.live;   // what everyone else reads (View as uses it too)
-      const key = JSON.stringify(PROMO.live), FS = global.FS;
-      if ((Object.keys(PROMO.live.brands).length || Object.keys(PROMO.live.shift).length) && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live.brands, shift: PROMO.live.shift, exp: PROMO.live.exp, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
+      const key = JSON.stringify(PROMO.live), FS = global.FS, csIn = !global.LMCStore || !LMCStore.known() || ((LM0().hrRows || []).length > 0);   // not before the HR report is in, or C-stores' cutoffs would be saved as missing
+      if (csIn && (Object.keys(PROMO.live.brands).length || Object.keys(PROMO.live.shift).length) && key !== PROMO.wrote && FS && !BENCH.local) { PROMO.wrote = key; FS.setDoc(FS.doc(FS.db, "config", "promo_cutoff"), { brands: PROMO.live.brands, shift: PROMO.live.shift, exp: PROMO.live.exp, pct: PROMO_PCT, at: Date.now() }).catch(e => console.warn("promo cutoff", e)); }
     } else PROMO.live = null;
     if (!PROMO.asked && global.FS && !BENCH.local) {
       PROMO.asked = true;
       FS.getDoc(FS.doc(FS.db, "config", "promo_cutoff")).then(d => { if (d.exists() && d.data().pct === PROMO_PCT) { PROMO.saved = { brands: d.data().brands || {}, shift: d.data().shift || {}, exp: d.data().exp || null }; redrawSoon(); } }).catch(() => {});
     }
   }
-  function promoCut(num, role) { const b = brandOf(num), src = PROMO.live || PROMO.saved || {}; return ((role === "shift" ? src.shift : src.brands) || {})[b] || null; }
+  const isCs = num => !!(global.LMCStore && LMCStore.find(num)), LM0 = () => global.LM || {};
+  function promoCut(num, role) { const b = isCs(num) ? "cstore" : brandOf(num), src = PROMO.live || PROMO.saved || {}; return ((role === "shift" ? src.shift : src.brands) || {})[b] || null; }
   // Who to consider promoting: high potential first, then the longest with the company. "No Promotion now" leaves them out (all: keep them).
   function promoOf(s, all, role) {
     role = role || "tm";
@@ -677,15 +677,20 @@
     const now = Date.now(); if (!soonBy) soonBy = now + 1500;
     clearTimeout(soonT); soonT = setTimeout(() => { soonBy = 0; rerenderLast(); }, Math.max(0, Math.min(250, soonBy - now)));
   }
+  // An opened C-store is the same on every tab (LMOrg.csView), so its board can be on screen outside Bench Plan.
+  let csMount = null;
+  const csShown = () => csMount && csMount.isConnected && csMount.offsetParent && !(lastMount && lastMount.container.contains(csMount)) ? csMount : null;
+  const typing = el => { const a = document.activeElement; return !!(a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
   function rerenderLast() {
+    const cs = csShown(); if (cs) LMOrg.csView(cs);
     if (!lastMount) return;
     if (DRAG.on) { pendingRender = true; return; }
-    const a = document.activeElement;
-    if (a && lastMount.container.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { pendingRender = true; return; }
+    if (typing(lastMount.container)) { pendingRender = true; return; }
     render(lastMount.container, lastMount.LM);
   }
   // A filter the user just changed applies at once (rerenderLast waits while a field has focus, which held back dropdown changes).
   function renderNow(src) {
+    const cs = csShown(); if (cs) { if (document.activeElement && cs.contains(document.activeElement)) document.activeElement.blur(); LMOrg.csView(cs); }
     if (!lastMount) return;
     pendingRender = false;
     const act = src && src.dataset && src.dataset.act, pf = src && src.dataset && src.dataset.pf;
@@ -723,7 +728,7 @@
     const w = {}; BENCH.unsub = () => { w.stop = true; if (w.u) w.u(); };
     w.u = global.FSync.watch("bench", d => {
       BENCH.docs = d; BENCH.loaded = true; BENCH.err = ""; benchChanged(); redrawSoon();
-      realignBench();
+      realignBench(); realignCs();
     }, err => { BENCH.err = err && err.message || String(err); BENCH.loaded = true; rerenderLast(); }, sc ? { field: "fmStore", values: sc } : null);
     if (w.stop && w.u) w.u();   // stopped (scope changed) while it was starting
   }
@@ -746,7 +751,20 @@
       await global.FSync.markMoved("bench");
     } catch (e) { console.warn("bench stores", e); } finally { realigning = false; }
   }
-  global.addEventListener("leadmi-data", realignBench);
+  // A C-store person's doc has the store's code in its id, so when they change store it's written again under the new one.
+  let csMoving = false;
+  async function realignCs() {
+    const FS = global.FS, C = global.LMCStore, S = G.session();
+    if (csMoving || !FS || BENCH.local || !BENCH.loaded || !C || !S || S._sim || !(typeof isAllAdmin === "function" && isAllAdmin()) || !(LM0().hrRows || []).length) return;
+    const mv = C.moves(BENCH.docs).slice(0, 200); if (!mv.length) return;
+    csMoving = true;
+    try {
+      const b = FS.writeBatch(FS.db);
+      mv.forEach(m => { b.set(FS.doc(FS.db, "bench", m.to), Object.assign({}, BENCH.docs[m.from], { fmStore: m.code, updatedAt: Date.now() })); b.delete(FS.doc(FS.db, "bench", m.from)); });
+      await b.commit(); await global.FSync.markDeleted("bench", mv.map(m => m.from));
+    } catch (e) { console.warn("C-store bench", e); } finally { csMoving = false; }
+  }
+  global.addEventListener("leadmi-data", realignBench); global.addEventListener("leadmi-data", realignCs);
   let goalT = 0; global.addEventListener("leadmi-goals", () => { clearTimeout(goalT); goalT = setTimeout(() => { redrawSoon(); benchChanged(); }, 300); });   // LeadMi's people counts arrived: redraw, and let the closer-to-home list rebuild
   // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
   function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
@@ -854,14 +872,7 @@
       gm.push(...placed.gm); agm.push(...placed.agm); shift.push(...placed.shift); tm.push(...placed.tm);
       const all = [...gm, ...agm, ...shift, ...tm];
       all.forEach(p => { p.doc = BENCH.docs[p.eid] || {}; });
-      // Managers count as high potential only when someone flags them; team members also by the older section / code rule.
-      const hord = p => typeof p.doc.hipoOrder === "number" ? p.doc.hipoOrder : Infinity;
-      // once per person, even if they show up twice (two punch IDs, or FindMi and the punches spell them differently)
-      all.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc)))
-        .forEach(p => { if (!hipo.some(q => q.eid === p.eid || samePerson(q.name, p.name))) hipo.push(p); });
-      hipo.sort((a, b) => hord(a) - hord(b) || 0);
-      // A store login doesn't see whether its GM is flagged (that's for their DM and up).
-      if (viewer() === "gm" && !(typeof isAdmin === "function" && isAdmin())) { for (let i = hipo.length - 1; i >= 0; i--) if (gm.includes(hipo[i])) hipo.splice(i, 1); }
+      fillHipo({ gm, agm, shift, hipo, people: all });
       const T = storeTargets(num, LM), target = T.shift;
       const counts = {}; CODES.forEach(c => counts[c] = 0);
       all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
@@ -881,6 +892,38 @@
     // Within each District Manager, the stores that need the most help come first.
     stores.sort((a, b) => a.dm.localeCompare(b.dm) || need(b) - need(a) || a.name.localeCompare(b.name));
     return { stores, trackFrom, hasPeople: Object.keys(byStore).length > 0 };
+  }
+
+  function fillHipo({ gm, agm, shift, hipo, people }) {
+    // Managers count as high potential only when someone flags them; team members also by the older section / code rule.
+    const hord = p => typeof p.doc.hipoOrder === "number" ? p.doc.hipoOrder : Infinity;
+    // once per person, even if they show up twice (two punch IDs, or FindMi and the punches spell them differently)
+    people.filter(p => p.doc.hipo === true || (!gm.includes(p) && !agm.includes(p) && !shift.includes(p) && isHipo(p.doc)))
+      .forEach(p => { if (!hipo.some(q => q.eid === p.eid || samePerson(q.name, p.name))) hipo.push(p); });
+    hipo.sort((a, b) => hord(a) - hord(b) || 0);
+    // A store login doesn't see whether its GM is flagged (that's for their DM and up).
+    if (viewer() === "gm" && !(typeof isAdmin === "function" && isAdmin())) { for (let i = hipo.length - 1; i >= 0; i--) if (gm.includes(hipo[i])) hipo.splice(i, 1); }
+  }
+  /* A C-store in the shape of a Burger King on this page, so both use the same boxes, cards and drawer. People and jobs come from the HR report
+     (cstore.js). There are no goals or open seats until C-stores have rules of their own. */
+  const CS_BOX = { "General Manager": "gm", "Assistant General Manager": "agm", "Shift Manager": "shift", "Team Member": "tm" };
+  function csModel(code) {
+    const C = global.LMCStore, r = C.find(code) || {}, s = { cs: true, num: code, name: r.name || code, dm: r.dm || "No District Manager", gm: [], agm: [], shift: [], tm: [], other: [], hipo: [], T: { src: {} }, counts: {} };
+    s.people = C.roster(code).map(x => ({ cs: true, eid: x.id, name: x.name, role: x.job, hr: x.row, doc: BENCH.docs[x.id] || {} }));
+    s.people.forEach(p => s[CS_BOX[p.role] || "other"].push(p));
+    const ord = p => typeof p.doc.slotOrder === "number" ? p.doc.slotOrder : Infinity;
+    ["gm", "agm", "shift", "tm", "other"].forEach(k => s[k].sort((a, b) => ord(a) === ord(b) ? 0 : ord(a) - ord(b)));
+    fillHipo(s);
+    CODES.forEach(c => { s.counts[c] = s.people.filter(p => p.doc.code === c).length; });
+    s.have = { shift: s.shift.length, team: s.tm.length };
+    return s;
+  }
+  const csModels = () => global.LMCStore ? LMCStore.all().map(r => csModel(r.code)) : [];   // every C-store, for the promotion cutoffs
+  const csUp = s => promoOf(s).map(p => ({ p, s, box: "tm" })).concat(promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })));
+  function csPrep() {   // an all-stores admin's own cutoffs, on a tab that doesn't work out Burger King's
+    const S = G.session();
+    if (!PROMO.live && typeof isAllAdmin === "function" && isAllAdmin() && S && !S._sim && !BENCH.csLive && (LM0().hrRows || []).length) { BENCH.csLive = true; promoPrep(benchModel(LM0())); }
+    else if (!PROMO.asked) promoPrep({ stores: [] });
   }
 
   // How badly a store needs people: an open GM seat outranks an open AGM seat, which outranks shift and crew gaps.
@@ -1062,11 +1105,12 @@
   // A salaried person's old hourly rate from before a promotion doesn't count once there's a salary.
   function payFor(p, num) {
     if (!(typeof canSeePay === "function" && canSeePay())) return null;
+    if (p.cs) return p.hr.r > 0 ? { r: p.hr.r } : p.hr.y > 0 ? { y: p.hr.y } : null;
     const hr = hrRec(Object.assign({}, p, { store: num })), y = hr && hr.y > 0 ? { y: hr.y } : null, r = +p.rate > 0 ? { r: +p.rate } : null;
     return p.ghost || /salar/i.test(p.role || "") ? y || r : r || y;
   }
   const payWords = x => !x ? "" : x.y ? `$${Math.round(x.y).toLocaleString("en-US")} a year` : money(x.r) + "/hr";
-  const hrRec = p => (window.LMHR && LMHR.loaded() && LMHR.find(p.eid, p.fmName || p.name, p.store || "")) || null;
+  const hrRec = p => p.cs ? p.hr : (window.LMHR && LMHR.loaded() && LMHR.find(p.eid, p.fmName || p.name, p.store || "")) || null;
   const monthsSince = iso => { if (!iso) return null; const d = new Date(iso + "T00:00:00"), n = new Date(); return Math.max(0, (n - d) / (864e5 * 30.44)); };
   const fmtLong = iso => { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
   function codePill(c) { return c ? `<span class="pill ${CODE_PILL[c] || "na"}" title="${esc(CODE_LABEL[c] || c)}">${esc(c)}</span>` : `<span class="stf-muted">—</span>`; }
@@ -1192,6 +1236,7 @@
     // Past the cutoff with no open seat above them here: where they could step up instead (closer.js), or why nowhere.
     // GMs don't see other stores or home ZIPs, so they get only the first line.
     const upWhere = (p, sec) => {
+      if (s.cs) return "";   // C-stores have no goals yet, so there's no telling which seats are open
       if (sec !== "tm" && sec !== "shift" || (sec === "tm" ? s.varShift < 0 : !agmHeld(s))) return "";
       const seat = sec === "tm" ? "shift manager" : "AGM";
       if (!(global.LMHome && LMHome.who())) return `\nNo open ${seat} seat at this store right now.`;
@@ -1205,12 +1250,13 @@
       if (far >= LMHome.FAR && !(global.LMAddr && LMAddr.ok(p.eid, hr.z, s.num))) return `\nNo open ${seat} seat here. Their home ZIP is ${Math.round(far)} miles away, so we wait for someone to confirm the address (Settings → Home ZIPs).`;
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
+    const csTags = p => (global.LMAuto ? LMAuto.csPill(s.num, p.hr.l, p.hr.f) : "") + habits("csPerson", s.num, p.hr.l, p.hr.f);
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && !s.cs && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${s.cs ? "C-store " : ""}${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", s.cs ? (copy ? "" : csTags(p)) : [!copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join(""), copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || p.role || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!s.cs && !copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
@@ -1235,7 +1281,7 @@
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
       // people whose main store is another one but who work here too (floaters.js)
-      const fl = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
+      const fl = !s.cs && global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.tiles(s, k, num => M.stores.some(x => x.num === num)) : { n: 0, html: "" }, sp = !s.cs && global.LMFloat && (k === "shift" || k === "tm") ? LMFloat.splitTip(s, k) : null;
       const covBy = k === "agm" && cov > 0 ? s.gm[s.gm.length - 1] : null;
       const empty = covBy ? `<div class="stf-seat stf-tp" tabindex="0" data-tip="${esc(`This store has two GMs and no AGM, so ${covBy.name} covers the AGM seat.`)}">Covered by ${esc(covBy.name)} (GM)</div>`
         : !list.length && !seats && !fl.n ? `<div class="stf-seat">${edit ? (k === "hipo" ? `<span class="tmtip" tabindex="0" data-tip="Drag someone here to flag them as high potential.\nThey stay in their own box too.">Drag here to flag</span>` : "Nobody here yet") : "Nobody here yet"}</div>` : "";
@@ -1250,7 +1296,7 @@
       const hrD = !d.hired && hrRec(p);   // the HR report date shows in the box until someone types over it (it's only saved when edited)
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
-        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payWords(payFor(p, s.num)), p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
+        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payWords(payFor(p, s.num)), s.cs && sec ? "" : p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
         ${edit ? `<span class="lbl">Job</span><div class="stf-moveto"><span class="stf-note" style="flex:1 1 100%">${esc(SLOT_NAME[sec] || box[sec] || "")}. To change it, update the HR system.</span>
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
@@ -1264,6 +1310,10 @@
       </div>`;
     };
     const T = s.T, H = T.hist, canT = canSetTargets();
+    if (s.cs) return `<div class="stf-board cs-board">
+        ${bucket("gm", "General Manager", s.gm, s.gm.length)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length)}${bucket("shift", "Shift Managers", s.shift, s.shift.length)}
+        ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length)}${bucket("tm", "Team Members", s.tm, s.tm.length)}${s.other.length ? bucket("other", esc([...new Set(s.other.map(p => p.role))].join(", ")), s.other, s.other.length) : ""}
+      </div>${pick ? drawer(pick) : ""}<datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
         ${sug != null ? `<div class="stf-sug" tabindex="0" data-tip="${esc(whyTarget(Object.assign({}, T, { [k]: sug, src: Object.assign({}, T.src, { [k]: T.goal ? "leadmi" : "suggested" }) }), k))}">Suggested: ${sug}</div>` : `<div class="stf-muted" style="font-size:.7rem">&nbsp;</div>`}</div>`;
@@ -1291,6 +1341,68 @@
     </div>`;
   }
 
+
+  /* ---------- C-stores ---------- */
+  // What an opened C-store needs, first thing on its sheet, worded like a Burger King's (sheetActions)
+  function csActions(s) {
+    const n = csUp(s).length, ready = s.counts.R + s.counts.R1;
+    return [s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
+      ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
+      n ? { text: `⬆ ${n} to consider promoting`, tone: "info", tip: `${moveUpWords(csUp(s).map(x => x.p))}\nThey've been with us longer than ${PROMO_PCT}% of C-store people in the same job.` } : null].filter(Boolean)
+      .map(x => `<span class="org-act ${x.tone}" tabindex="0" data-tip="${esc(x.tip)}">${esc(x.text)}</span>`).join("");
+  }
+  // The opened store's boxes, person cards and drawer (cstore.js draws the rest of its sheet)
+  function csSheet(code) { startBench(); csPrep(); const s = csModel(code); return { board: benchSheet(s, { trackFrom: "", stores: [] }), actions: csActions(s) }; }
+  function csBind(el) {
+    const board = el.querySelector(".cs-board"), at = board && LMOrg.at().here; if (!board) return;
+    if (!(lastMount && lastMount.container.contains(el))) {
+      if (!el._stfOut) { el._stfOut = true; el.addEventListener("focusout", () => setTimeout(() => { if (pendingRender && !typing(el)) { pendingRender = false; rerenderLast(); } }, 0)); }
+      csMount = el;
+    }
+    bindSheet(el, csModel(at.num));
+  }
+  // true while someone is typing on or dragging a card, so a redraw doesn't take it out of their hands; it's drawn when they finish
+  const csHold = el => { const hold = !!el.querySelector(".cs-board") && (DRAG.on || !!(typing(el) && document.activeElement.closest(".stf-drawer"))); if (hold) pendingRender = true; return hold; };
+  // How many are ready, at risk and to consider at these C-stores: a District Manager's card (dmcard.js) and a store's own
+  function csCounts(codes) {
+    csPrep(); const L = codes.map(csModel), sum = f => L.reduce((a, s) => a + f(s), 0), ready = s => s.counts.R + s.counts.R1, risk = s => s.counts.AR, up = s => csUp(s).length;
+    const by = (f, head) => head + "\n" + L.filter(f).sort((a, b) => f(b) - f(a)).slice(0, 8).map(s => `• ${s.name}: ${f(s)}`).join("\n");
+    const one = (f, text, tone, head) => { const n = sum(f); return n ? { n, text: `${n} ${text}`, tone, tip: by(f, head) } : null; };
+    return { ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
+  }
+  const csPills = code => { const c = csCounts([code]); return [[c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}">${pre}${esc(x.text)}</span>`).join(""); };
+  // Bench Plan's cards, search and lists of names over the C-stores at this level
+  function csTop() {
+    const L = LMOrg.here().filter(x => x.cs).map(x => csModel(x.num)), all = f => L.flatMap(s => s.people.filter(f).map(p => ({ p, s }))), q = state.bq.trim().toLowerCase();
+    const lists = { cready: all(p => /^(R|R1)$/.test(p.doc.code || "")), crisk: all(p => p.doc.code === "AR"), chipo: L.flatMap(s => s.hipo.map(p => ({ p, s }))), promo: L.flatMap(csUp).sort((a, b) => tenureMo(b.p) - tenureMo(a.p)) };
+    const card = (k, cls, l, sub, t) => { const v = lists[k].length, on = state.blist === k; return `<button type="button" class="stat stf-fcard ${v ? cls : "quiet"} ${on ? "on" : ""}" data-blist="${k}" aria-expanded="${on}" data-tip="${esc(`${t}\nClick ${on ? "again to hide them" : "for the names"}.`)}"><div class="l">${l}${on ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${v ? sub : "Nobody right now"}</div></button>`; };
+    const list = (rows, label) => `<div class="stf-panel stf-plist" role="region" aria-label="${esc(label)}">${rows.map(({ p, s }) => `<div class="r"><button type="button" class="who" data-goto="${esc(s.num + "|" + p.eid)}">${esc(p.name)}</button><span class="sub">${esc(p.role)} at ${esc(s.name)}${(m => m == null ? "" : ` · with us ${m < 1 ? "under a month" : fmtMo(m).replace(/^1 months$/, "1 month")}`)(tenureMo(p))}</span>${p.doc.code ? codePill(p.doc.code) : ""}</div>`).join("") || `<div class="stf-empty">Nobody${label === "Search" ? " by that name" : " right now"}.</div>`}</div>`;
+    const names = { cready: "Ready to move up", crisk: "At risk", chipo: "High potential", promo: "Consider promoting" };
+    const found = q ? all(() => true).filter(({ p, s }) => (p.name + " " + s.name + " " + s.dm).toLowerCase().includes(q)) : null;
+    return `<div class="stf-cards lm-sum">
+        <div class="stat stf-fcard"><div class="l">Stores</div><div class="v">${L.length}</div><div class="s">${(n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(L.map(s => s.dm)).size)}</div></div>
+        ${card("chipo", "ok", "★ High potential", "flagged", "People flagged as high potential.")}
+        ${card("cready", "ok", "Ready ≤1 mo", "coded R or R1", "Ready to move up now or within a month.")}
+        ${card("crisk", "bad", "At risk", "coded AR", "People coded AR may leave soon.")}
+        ${card("promo", "ok", "⬆ Consider promoting", "longest with us", `With us longer than ${PROMO_PCT}% of C-store people in the same job.\n"No Promotion now" takes someone off.`)}
+      </div>${names[state.blist] ? list(lists[state.blist], names[state.blist]) : ""}
+      <div class="stf-bar lm-tools"><input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq"><span class="grow"></span>
+        <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span></div>
+      ${found ? list(found.slice(0, 60), "Search") : ""}`;
+  }
+  function renderCsBench(el, LM) {
+    promoPrep(benchModel(LM));
+    LMOrg.on("staffing", () => { state.bpick = ""; rerenderLast(); });
+    el.innerHTML = `${csTop()}<div data-csv style="display:flex;flex-direction:column;gap:12px"></div>`;
+    LMOrg.csView(el.querySelector("[data-csv]"));
+    el.querySelectorAll("[data-blist]").forEach(b => b.addEventListener("click", () => { state.blist = state.blist === b.dataset.blist ? "" : b.dataset.blist; rerenderLast(); }));
+    el.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => {
+      const [num, eid] = b.dataset.goto.split("|"), n = LMOrg.stores().find(x => x.num === num); if (!n) return;
+      state.blist = ""; state.bq = ""; LMOrg.go({ do: n.do, dm: n.dm, store: num }); state.bpick = eid; rerenderLast(); LMOrg.reveal();
+    }));
+    const q = el.querySelector('[data-act="bq"]');
+    q.addEventListener("input", () => { state.bq = q.value; const pos = q.selectionStart; render(lastMount.container, lastMount.LM); const x = lastMount.container.querySelector('[data-act="bq"]'); if (x) { x.focus(); x.setSelectionRange(pos, pos); } });
+  }
 
   // One-time seed from the District Managers' Bench Planning Template files
   async function seedFromTemplates(parsedFiles, LM) {
@@ -1506,7 +1618,7 @@
   }
 
   function renderBench(el, LM) {
-    if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => { state.bpick = ""; rerenderLast(); }); LMOrg.csView(el); return; }   // C-stores: none of BK's goals or seats
+    if (orgReady() && LMOrg.atCs()) { renderCsBench(el, LM); return; }   // C-stores: none of BK's goals or seats
     const M = benchModel(LM);
     promoPrep(M);
     const dms = [...new Set(M.stores.map(s => s.dm))].sort();
@@ -1591,6 +1703,10 @@
       saveDoc("target_" + sel.num, { fmStore: sel.num, [inp.dataset.tk]: raw === "" ? null : Math.max(0, Math.round(+raw)), ...stamp() }).then(rerenderLast);
     }));
     on("usesug", "click", () => { const g = sel && (sel.T.goal ? { shift: sel.T.goal.shift, team: sel.T.goal.crew } : sel.T.hist); if (!g) return; saveDoc("target_" + sel.num, { fmStore: sel.num, shift: g.shift, team: g.team, ...stamp() }).then(rerenderLast); });
+    bindSheet(el, sel);
+  }
+  // The opened store's boxes, person cards and drawer
+  function bindSheet(el, sel) {
     el.querySelectorAll("[data-unwhatif]").forEach(b => b.addEventListener("click", e => {
       e.stopPropagation(); if (b.dataset.unwhatif === "*") state.whatif[sel.num] = {}; else setWhatIf(sel.num, b.dataset.unwhatif, ""); rerenderLast();
     }));
@@ -1618,7 +1734,7 @@
       });
       dr.addEventListener("keydown", e => { if (e.key === "Escape") { state.bpick = ""; renderNow(); } });
     }
-    on("bpclose", "click", () => { state.bpick = ""; rerenderLast(); });
+    const x = el.querySelector('[data-act="bpclose"]'); if (x) x.addEventListener("click", () => { state.bpick = ""; rerenderLast(); });
     if (sel) bindBenchBoard(el, sel);
   }
 
@@ -1946,6 +2062,6 @@
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
-  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, onCoverage: () => state.view === "coverage" };
+  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, csSheet, csBind, csHold, csCounts, csPills, onCoverage: () => state.view === "coverage" };
 
 })(window);
