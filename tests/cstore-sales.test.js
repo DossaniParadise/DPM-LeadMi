@@ -164,3 +164,13 @@ test("approvals and a different home store are kept apart from the punches, with
   assert.doesNotMatch(JSON.stringify([r.docs, r.extra]), /0AB1C2D3E|JaneB/);
   assert.deepEqual(S.csPunchDocs(rows.map(x => x.filter((_, i) => ![7, 8, 9].includes(i))), C.codeByName, "2026-03-05", {}).extra, {}, "a lighter copy without those columns leaves what was saved alone");
 });
+test("an average week averages each weekday over its counted days only, store by store", () => {
+  const run = (mon, n, f) => Object.fromEntries(Array.from({ length: n }, (_, k) => [add(mon, k), { t: f(k) }]));
+  const A = Object.assign(run("2026-07-13", 7, () => 100), run("2026-12-14", 7, k => k === 4 ? 300 : 100)); delete A["2026-12-14"].t; A["2026-06-01"] = { t: 9999 };
+  const w = V.weekly({ A, B: run("2026-12-14", 7, () => 50), C: run("2026-12-14", 3, () => 70) }, ["A", "B", "C"], "2026-06-23", "2026-12-22");
+  assert.deepEqual([w.h, w.week, w.n, w.least, w.most, w.from, w.to], [[150, 150, 150, 150, 250, 150, 150], 1150, 2, 7, 13, "2026-07-13", "2026-12-20"]);
+  assert.equal(V.weekly({ A: {} }, ["A"], "2026-06-23", "2026-12-22"), null);
+  const t = { from: "2026-06-23", to: "2026-12-22", h: Array(24).fill(5) };
+  assert.match(V.chart(t, w, ["A", "B", "C"]), /Based on 7 to 13 counted days per store between Jul 13 and Dec 20; the other days aren't loaded\. From 2 of 3 stores/);
+  assert.doesNotMatch(V.chart(t, null, ["A"]), /data-cschart/, "no button until there are daily counts");
+});
