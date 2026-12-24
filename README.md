@@ -2,11 +2,11 @@
 
 One place to see how each store is staffed, how its labor is running, who the high-potential people are, and whether everyone's certifications are current. LeadMi is built on TrainMi and shares its database, so it covers everything TrainMi does.
 
-It's plain static files with no build step: `index.html`, `labor.js`, `staffing.js`. Host it with GitHub Pages (Settings → Pages → Deploy from a branch → `main` / root) or any static host.
+It's plain static files with no build step: `index.html`, `labor.js`, `staffing.js`. It lives at https://dpm-leadmi.vercel.app/, served by the Vercel project **dpm-leadmi**.
 
 ## Sign in
 
-**Email code:** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by [`api/leadmi-login.js`](api/leadmi-login.js), which runs on Vercel in the **dpm-leadmi** project (it deploys this repository on every push to `main`; the page itself stays on GitHub Pages) and hands back a Firebase custom token for `dpm-trainmi`. Tests: `node --test tests/leadmi-login.test.js`.
+**Email code:** enter your work email; if it's in FindMi, LeadMi emails you a 6-digit code (good for 10 minutes, 5 tries, at most 5 codes an hour). Enter it and you're signed in to Firebase on that device until you sign out. There are no passwords. The code is sent and checked by [`api/leadmi-login.js`](api/leadmi-login.js), which runs on Vercel in the **dpm-leadmi** project (it deploys this repository on every push to `main`, page included) and hands back a Firebase custom token for `dpm-trainmi`. Tests: `node --test tests/leadmi-login.test.js`.
 
 **What the token says:** the server looks the person up in FindMi and signs their role and store numbers into the token (`lmRole`, `lmStores`). [`firestore.rules`](firestore.rules) reads those, so the database itself limits each person to their stores. Access lapses after 24 hours (`lmExp`) unless the page renews it, which it does on opening and every 6 hours. Each renewal checks FindMi again, so a store change shows up at the next renewal and someone removed from FindMi loses access within a day.
 
