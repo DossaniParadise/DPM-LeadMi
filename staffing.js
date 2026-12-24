@@ -954,23 +954,20 @@
   // Who could work closer to home (closer.js; admins, District Managers and Directors only)
   const homeOn = () => !!(global.LMHome && LMHome.who());
   const nearOf = list => homeOn() ? LMHome.listFrom(new Set(list.map(s => s.num))) : [];
-  // Alerts go up one level only: the District Manager can fix them, so they stop at that card. A Director's or the company's says how the District Managers are doing (leaders.js).
+  // for the chart without the shared ladder (orgChart): a Director's card there leaves alerts to the District Managers
   const benchFor = (n, list) => Object.assign(benchAgg(list), n.kind === "dm" ? {} : { clock: [], up: true });
   const unevenAt = s => { if (s._ex === undefined) s._ex = s && global.LMShift ? LMShift.exper(s, tenureMo, expCut()) : null; return s._ex; };   // experience mostly on one shift
-  function leaderRows(n, byNum, open) {
-    return global.LMLeaders ? LMLeaders.rows(Object.assign({}, n, { stores: n.all || n.stores }), num => { const s = byNum[num]; return s ? { gmOpen: !s.gm.length, short: s.T.counting ? 0 : shortOf(s), uneven: !!unevenAt(s) } : null; }, open) : "";
-  }
-  // a District Manager's card and their opened card (dmcard.js)
-  function dmRows(n, byNum, a, T, open) {
+  // a District Manager's, Director's or the company's card, and the same opened (dmcard.js). C-stores under a Director count on the lines they have.
+  function cardRows(n, byNum, a, T, open) {
     if (!global.LMDmCard) return `<div class="stf-pills">${aggPills(a, T)}</div>`;
-    const p = (v, text, tone, k) => v ? { text, tone, tip: T[k] } : null, R = LMDmCard.shared(n, num => byNum[num] ? unevenAt(byNum[num]) : null), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
-    R.hire = [a.hire ? p(1, a.hire === 1 ? "1 person" : `${a.hire} people`, "bad", "hire") : p(1, "full", "ok", "hire"),
-      p(a.target, `shift managers ${a.shift} of ${a.target}`, "", "shift")];
-    R.seats = [p(a.gmOpen, `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}`, "bad", "gm"), p(a.agmOpen, `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}`, "bad", "agm")];
-    R.out = [p(a.clock.length, a.clock.length ? LMClock.kinds(a.clock) : "", "bad", "clock")];
-    R.turn.push(p(a.risk, `${a.risk} at risk`, "bad", "risk"));
-    R.hours = [w ? { text: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", tone: LMTone.ideal(w.pct), tip: idealTip(w, "", T.ideal) } : null];
-    return LMDmCard.html(R, [p(a.ready, `${a.ready} ready to move up`, "", "ready"), p(a.promo, `${a.promo} to consider promoting`, "", "promo"), p(a.near, `${a.near} closer to home`, "", "near")], open);
+    const D = LMDmCard, list = n.stores.map(x => byNum[x.num]).filter(Boolean), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
+    const R = D.shared(Object.assign({}, n, { stores: n.all || n.stores }), num => byNum[num] ? unevenAt(byNum[num]) : null), idea = (v, text, k) => v ? { text: `${v} ${text}`, tip: T[k] } : null;
+    const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), by = f => D.byStores(list.filter(f).length, list.length);
+    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", tip: T.hire } : null;
+    R.seats = list.length ? { grade: by(s => !s.gm.length || !agmHeld(s)), note: seats.join(", "), tip: seats.length ? [T.gm, T.agm, D.RULE].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
+    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(s => clockOut([s]).length), note: LMClock.kinds(a.clock), tip: a.clock.length ? `${T.clock}\n${D.RULE}` : "Every GM and AGM is clocking in." } : null;
+    R.hours = w ? { grade: LMTone.idealGrade(w.pct), note: off > 3 ? `${off}% over` : off < -3 ? `${-off}% under` : "on Ideal", tip: `${idealTip(w, "", T.ideal)} ${LMTone.gradeRule}` } : null;
+    return D.html(R, n.kind === "dm" ? [idea(a.risk, "at risk", "risk"), idea(a.ready, "ready to move up", "ready"), idea(a.promo, "to consider promoting", "promo"), idea(a.near, "closer to home", "near")] : [], open);
   }
   function aggPills(a, T) {
     if (a.up) return ""; T = T || {};
@@ -1060,10 +1057,10 @@
   function benchLadder(M, sel) {
     const byNum = {}; M.stores.forEach(s => { byNum[s.num] = s; });
     const listOf = n => n.stores.map(x => byNum[x.num]).filter(Boolean);
-    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span><span>${a.ideal ? idealCell(a.ideal, "", T.ideal) : ""}</span></div>`;
+    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchFor(n, listOf(n)), T = benchTips(n, byNum, a); if (n.kind === "dm") return dmRows(n, byNum, a, T); return leaderRows(n, byNum) + foot(a, T); }
+        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return cardRows(n, byNum, a, T) + foot(a, T); }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
@@ -1071,7 +1068,7 @@
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `<span data-rank="ready" data-rank0>${st.counts.R + st.counts.R1} ready</span>` : ""}${st.counts.AR ? ` · <span class="c-bad" data-rank="risk" data-rank0>${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return leaderRows(f, byNum, true) + foot(a, T); },
+      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return cardRows(f, byNum, a, T, true) + foot(a, T); },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
@@ -1371,6 +1368,13 @@
     const one = (f, text, tone, head) => { const n = sum(f); return n ? { n, text: `${n} ${text}`, tone, tip: by(f, head) } : null; };
     return { out: off.length ? { n: off.length, text: LMCsTeam.kinds(off), tone: "bad", tip: `${LMCsTeam.RULE}:\n${off.slice(0, 8).map(r => `• ${r.s.name}: ${r.p.name} (${r.title})`).join("\n")}` } : null,
       ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
+  }
+  // The "No punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
+  function csOut(n) {
+    if (!global.LMCsTeam || !global.LMDmCard) return null;
+    csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n); if (!all(n).length) return null;
+    return { grade: LMDmCard.byStores(new Set(O.map(r => r.s.num)).size, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "",
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) } : null; }, LMCsTeam.RULE + ":", LMDmCard.RULE) : "Every GM and AGM is clocking in." };
   }
   const csPills = code => { const c = csCounts([code]); return [[c.out && Object.assign({}, c.out, { text: c.out.text + " not clocking in" }), "bad", ""], [c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}">${pre}${esc(x.text)}</span>`).join(""); };
   // Bench Plan's cards, search and lists of names over the C-stores at this level
@@ -2070,6 +2074,6 @@
   global.LMBench = { docs: () => BENCH.docs, save: saveDoc, start: startBench, loaded: () => BENCH.loaded, isHipo };
   // open one of the lists behind the stat cards from anywhere, at the highest level this person can stand on
   global.LMBenchList = k => { state.view = "bench"; state.blist = k; if (typeof setTab === "function") setTab("staffing"); if (orgReady()) { if (LMOrg.atCs()) LMOrg.setShow("all"); LMOrg.go({}); } rerenderLast(); window.scrollTo({ top: 0 }); };
-  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, csSheet, csBind, csHold, csCounts, csPills, onCoverage: () => state.view === "coverage" };
+  global.LeadMiStaffing = { css, history: storeHistory, ghostId, samePerson, normName, inScope, promo: () => PROMO, promoOf, compute, benchModel, parseBenchWorkbook, importBenchFiles, findmiStores, fmNumOf, DEFAULT_TARGETS, _bench: BENCH, csCover, csSheet, csBind, csHold, csCounts, csOut, csPills, onCoverage: () => state.view === "coverage" };
 
 })(window);
