@@ -164,7 +164,7 @@
   /* An opened store: Bench Plan's own panel, role boxes and person cards (staffing.js, csSheet), so the two kinds of store look and
      work alike. No goals, open seats or hours until C-stores have rules of their own. */
   function panel(n) {
-    if (root.LMGm && root.LMGm.on()) return root.LMGm.page(rowOf(n), jobsIn(people(n.num)));   // a GM gets one short page (gmview.js)
+    if (root.LMGm && root.LMGm.on()) { const ids = new Map(roster(n.num).map(x => [x.row, x.id])); return root.LMGm.page(rowOf(n), jobsIn(people(n.num)), n.num, p => ids.get(p)); }   // a GM gets one short page (gmview.js)
     const stepped = root.LMSalesWhen && root.LMSalesWhen.week();   // the next 7 days don't belong above another week
     if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div><div data-whenrow></div>${root.LMCForecast && !stepped ? root.LMCForecast.slot(n.num) : ""}${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), SF = root.LeadMiStaffing; if (!SF) return "";

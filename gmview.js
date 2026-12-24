@@ -2,7 +2,7 @@
    It has only what a GM can act on today:
      Next 7 days     expected transactions and weather (cstore-forecast.js)
      Fix in Paycom   punches from the last 30 days with a clock-in or clock-out missing
-     Your team       who works there, by job, and how long they've been with us
+     Your team       who works there, by job, how long they've been with us, and comments on them (comments.js)
      Turnover        how many people left, and the average for our C-stores
      Sales           the same as a District Manager sees for one store (cstore-sales.js): last week against last year, transactions by hour and day, and 8 weeks
    Left to District Managers, Directors and admins: the clock-in badge, auto-filled times, shifts without a manager, experience by shift,
@@ -28,11 +28,14 @@
 
   /* ---------- the parts ---------- */
   // jobs: [{ job, list }] from cstore.js. With nobody in the HR report yet, FindMi's managers.
-  function team(jobs, managers) {
+  // idOf: a person's Bench Plan id, which their comments go by (comments.js)
+  function team(jobs, managers, code, idOf) {
     const n = jobs.reduce((t, j) => t + j.list.length, 0), row = (name, right) => `<li><span>${esc(nice(name))}</span><span class="gmv-n">${esc(right)}</span></li>`;
+    const person = (p, job) => { const name = p.f + " " + p.l, h = `<span>${esc(nice(name))}</span><span class="gmv-n">${esc(since(p.n))}</span>`;
+      return `<li>${root.LMComments ? root.LMComments.fold({ eid: idOf(p), name: nice(name), store: code, gm: job === "General Manager" }, h) : h}</li>`; };
     if (!n) return part("Your team", managers.length ? `<ul>${managers.map(m => row(m.name, m.title)).join("")}</ul>` : sub("Nobody is listed yet."));
     const order = L => L.slice().sort((a, b) => String(a.f).localeCompare(b.f) || String(a.l).localeCompare(b.l));
-    return part(`Your team: ${n} ${n === 1 ? "person" : "people"}`, `<div class="gmv-team">${jobs.map(j => `<div><b>${esc(j.job)}${/manager|member/i.test(j.job) && j.list.length > 1 ? "s" : ""}</b><ul>${order(j.list).map(p => row(p.f + " " + p.l, since(p.n))).join("")}</ul></div>`).join("")}</div>`);
+    return part(`Your team: ${n} ${n === 1 ? "person" : "people"}`, `<div class="gmv-team">${jobs.map(j => `<div><b>${esc(j.job)}${/manager|member/i.test(j.job) && j.list.length > 1 ? "s" : ""}</b><ul>${order(j.list).map(p => person(p, j.job)).join("")}</ul></div>`).join("")}</div>`);
   }
   // F: { to, open } from turnover.js, or null
   function fix(F) {
@@ -59,14 +62,14 @@
       @media(max-width:700px){.gmv{padding:14px}.gmv-two{grid-template-columns:1fr}}`;
     document.head.appendChild(s);
   }
-  function page(r, jobs) {
+  function page(r, jobs, code, idOf) {
     css();
     return `<div class="stf-panel accent gmv"><div><h3>${esc(r.name)}</h3>${r.dm ? sub("District Manager: " + esc(r.dm)) : ""}</div>
       ${root.LMCForecast ? root.LMCForecast.slot(r.code, true) : ""}
       ${root.LMCsPlan ? root.LMCsPlan.slot(r.code) : ""}
       <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div>
       ${root.LMCSales ? part("Sales last week", root.LMCSales.slot("panel", [r.code])) : ""}
-      ${team(jobs, r.managers)}</div>`;
+      ${team(jobs, r.managers, code, idOf)}</div>`;
   }
   // org.js calls this once the page is on screen
   function fill(el) {

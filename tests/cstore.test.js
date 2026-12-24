@@ -61,7 +61,7 @@ test("the toggle shows one kind of store at a time, and only to someone with bot
   assert.deepEqual(nums(), ["101"]); assert.doesNotMatch(LMOrg.chart({}), /data-orgshow/);
   LMOrg.setShow("all"); globalThis.SESSION = office;
 });
-const css = () => { require("../staffing.js"); globalThis.LeadMiStaffing.css = () => {}; globalThis.LeadMiStaffing._bench.unsub = () => {}; return globalThis.LeadMiStaffing; };
+const css = () => { globalThis.LMComments = require("../comments.js"); require("../staffing.js"); globalThis.LeadMiStaffing.css = () => {}; globalThis.LeadMiStaffing._bench.unsub = () => {}; return globalThis.LeadMiStaffing; };
 const person = (f, l, s, d, n) => ({ f, l, s, d, n: n || "2024-01-01", h: "", y: 50000, z: "75001" }), P5 = "Paradise Quick Stop 05";
 const opened = num => C.panel({ kind: "store", num, stores: [{ num, cs: true }] });
 test("an opened C-store uses Bench Plan's boxes and cards, High Potential included, with no goals or open seats", () => {

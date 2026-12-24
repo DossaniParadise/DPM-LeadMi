@@ -90,7 +90,29 @@ service cloud.firestore {
       return signedIn() && claims().lmRole in ['manager', 'coach', 'director'] && d.moveUpNo is bool && d.moveUpBy == claims().lmEmail && d.moveUpAt is number;
     }
     function moveUpKeys() { return ['moveUpNo', 'moveUpBy', 'moveUpName', 'moveUpAt', 'updatedAt']; }
-    // Comments, codes and flags on C-store people are for their District Manager and up: a C-store's own login never reads or writes them.
+    // Comments on people (comments.js), one document each, signed with the writer's sign-in email. GMs, District Managers and Directors
+    // add them at their own stores without being editors, and may take back their own; an editor may take back any. Nobody rewrites one.
+    // gm: true is about the store's own GM, so a store login can read it but not write it.
+    function commentStore(n) { return n != '' && (everyStore() || myStore(n)); }
+    function newComment() {
+      let d = request.resource.data;
+      return commentStore(d.store) && (claims().lmRole in ['manager', 'coach', 'director'] || editor())
+        && d.keys().hasOnly(['eid', 'store', 'name', 'gm', 'text', 'by', 'byName', 'at', 'updatedAt']) && d.eid is string
+        && d.gm is bool && (claims().lmRole != 'manager' || !d.gm) && d.by == claims().lmEmail
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 4000 && d.at is number && d.updatedAt is number;
+    }
+    function takeBack() {
+      return commentStore(resource.data.store) && (resource.data.by == claims().lmEmail || editor())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gone', 'text', 'updatedAt'])
+        && request.resource.data.gone == true && request.resource.data.text == '';
+    }
+    match /comments/{id} {
+      allow read:   if everyStore() || myStore(resource.data.store);
+      allow create: if allAdmin() || newComment();
+      allow update: if allAdmin() || takeBack();
+      allow delete: if allAdmin();
+    }
+    // Codes and flags on C-store people are for their District Manager and up: a C-store's own login never reads or writes them.
     // C-stores go by a code (PQS05), Burger Kings by a number.
     function csGm() { return claims().lmRole == 'manager' && claims().lmStores.join(',').matches('.*[A-Z].*'); }
     match /bench/{id} {
