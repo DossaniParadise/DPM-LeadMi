@@ -217,8 +217,9 @@
   const hrsPill = code => `<span data-csphrs="${esc(code)}" style="display:contents"></span>`;
   const side = (have, cap) => { const d = Math.round(have - cap); return Math.abs(have - cap) <= cap * HRS.AT ? { k: "at", d: 0 } : d > 0 ? { k: "over", d } : { k: "under", d: -d }; };
   function hrsFill(s, P) {
-    const V = vsCap(P), T = root.LMTurnover, W = T && T.hrs ? T.hrs(s.dataset.csphrs) : null; s.innerHTML = ""; if (!V || !W) return;
-    const sal = +W.sal || 0, all = W.wk + sal, x = side(all, V.cap), text = x.k === "at" ? "Hours at limit" : `${x.d} hrs ${x.k} limit`;
+    const V = P && vsCap(P), T = root.LMTurnover, W = T && T.hrs ? T.hrs(s.dataset.csphrs) : null; const no = (t, tip) => { s.innerHTML = `<span class="pill na tmtip" tabindex="0" data-tip="${tip}">${t}</span>`; };
+    if (!V) return no("No limit set", "This store has no coverage plan with a weekly limit yet."); if (!W) return no("No data yet", "Not enough punches yet to say.");
+    const sal = +W.sal || 0, all = W.wk + sal, x = side(all, V.cap), text = x.k === "at" ? "At limit" : `${x.d} hrs ${x.k} limit`;
     const by = P.cap && (P.cap.byName || P.cap.at) ? `\nThe ${V.h} was set${P.cap.byName ? ` by ${P.cap.byName}` : ""}${P.cap.at ? ` on ${new Date(P.cap.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}${P.file ? `, with the labor module ${P.file}` : ""}.` : "";
     const tip = [`An average week, ${day(W.from)} – ${day(W.to)} (${W.n} full weeks of punches):`,
       `Worked: ${Math.round(all)} hours${sal ? ` (${Math.round(W.wk)} hourly + ${Math.round(sal)} salaried)` : ""}`,
@@ -227,7 +228,7 @@
       + (V.sal && !sal ? "\nNo salaried punches in those weeks, so the manager's hours show as not worked." : "") + by
       + (W.miss ? `\n⚠ ${W.miss} shift${W.miss === 1 ? "" : "s"} in those weeks ${W.miss === 1 ? "is" : "are"} missing a clock-in or clock-out and ${W.miss === 1 ? "isn't" : "aren't"} counted, so worked hours read low.` : "")
       + "\nClick to sort the stores by this.";
-    // data-rank: cardsort.js sorts the cards by it, most over first; stores with no plan or limit have no badge and go last
+    // data-rank: cardsort.js sorts the cards by it, most over first; stores with no plan or limit have no number and go last
     s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-rank="hours vs limit" data-rankv="${Math.round(all - V.cap)}" data-tip="${esc(tip)}">${esc(text)}${W.miss ? ' <span class="csp-low" aria-label="reads low: shifts missing a clock time">⚠</span>' : ""}</span>`;
     if (root.LMSort && root.LMSort.dress) root.LMSort.dress(s.closest("[data-sortable]"));   // the badge arrives after the cards are drawn
   }
@@ -239,7 +240,7 @@
     s.dataset.tip = `Every hour a week in the store's coverage plan, salaried manager included${V ? `, against its limit: ${capOf(V)}` : ""}. Hiring goals aren't set up for C-stores yet.`;
   }
   function fill(el) {
-    (el || document).querySelectorAll("[data-csphrs]").forEach(s => load(s.dataset.csphrs).then(P => P && hrsFill(s, P)).catch(() => {}));
+    (el || document).querySelectorAll("[data-csphrs]").forEach(s => load(s.dataset.csphrs).then(P => hrsFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-cspbadge]").forEach(s => load(s.dataset.cspbadge).then(P => badgeFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; })
       .catch(e => { console.warn("C-store plan", e); s.innerHTML = box(s.dataset.csplan, '<p class="csp-note">Couldn\'t load the plan. Reload to try again.</p>'); }));

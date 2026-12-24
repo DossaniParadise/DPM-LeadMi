@@ -138,8 +138,13 @@
     if (sales()) return sales().slot("card", codes(n));
     if (covering()) return row(root.LMShiftLead.hoursPill(n.stores.filter(s => s.cs)));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
-    const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMCsPlan ? root.LMCsPlan.hrsPill(num) : "") + (root.LMHabits ? root.LMHabits.pill(num) : "") + leads("pill", num) + (onBench() ? root.LeadMiStaffing.csPills(num) : "") : badges(n, open);   // the opened store has the details
-    return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : b ? "" : none}</span><span>${b || !L.length ? "" : none}</span></div>`;
+    const one = n.kind === "store", num = n.stores[0].num, b = one ? storeRows(num) : badges(n, open);   // the opened store has the details
+    return `${one ? `<div class="sub org-who">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : b ? "" : none}</span><span>${b || !L.length ? "" : none}</span></div>`;
+  }
+  // a store's lines, in the order of its District Manager's card
+  function storeRows(num) {
+    const D = root.LMDmCard, see = !!(root.LMClock && root.LMClock.canSee()), S = onBench() ? root.LeadMiStaffing.csLines(num) : null; if (!D) return "";
+    return D.lines([S && see && ["No punches", S.out], see && ["Clock-ins", root.LMHabits ? root.LMHabits.bare(num) : ""], ["Turnover", root.LMOrg.bare(turn(num), "Turnover ")], ["Shifts", leads("line", num)], ["Hours", root.LMCsPlan ? root.LMCsPlan.hrsPill(num) : ""], S && ["Promote", S.promo]].filter(Boolean)) + (S ? S.more : "");
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const leads = (f, ...a) => root.LMShiftLead ? root.LMShiftLead[f](...a) : "";   // shifts with no manager (shiftlead.js)
