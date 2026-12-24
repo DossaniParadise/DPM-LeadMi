@@ -108,7 +108,7 @@ function findMiRole(master, e) {
   if (vals(M.vps).some(me)) return "support";   // FindMi's Support Staff list
   if (vals(M.directors).some(me)) return "director";
   if (vals(M.areaCoaches).some(me)) return "coach";
-  if (vals(M.restaurants).filter(isRestaurant).some(me)) return "manager";
+  if (vals(M.restaurants).some(r => me(r) && (isRestaurant(r) || (isCStore(r) && cstoreCode(r))))) return "manager";   // a store's own email
   return null;
 }
 const digits = v => String(v || "").replace(/\D/g, "").replace(/^0+/, "");
@@ -158,7 +158,10 @@ function storesFor(master, email, role, aliases) {
   } else if (role === "coach") {
     const id = idOf(M.areaCoaches);
     mine = rests.filter(r => coachIds(r).includes(id)); cs = cstores.filter(r => coachIds(r).includes(id));
-  } else mine = rests.filter(r => lc(r.email) === e).slice(0, 1);
+  } else {
+    mine = rests.filter(r => lc(r.email) === e).slice(0, 1);
+    if (!mine.length) return cstores.filter(r => lc(r.email) === e).map(cstoreCode).filter(Boolean).slice(0, 1);   // a C-store's GM: that one code, no payroll aliases
+  }
   const out = withAliases(mine.map(storeNo), aliases);
   return role === "manager" ? out : out.concat([...new Set(cs.map(cstoreCode).filter(Boolean))].sort(), "");
 }

@@ -141,7 +141,10 @@ service cloud.firestore {
 
     // Sales and BK Labor Variance: the id starts with the store number
     match /sales_hourly/{id}    { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
-    match /sales_daily/{id}     { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
+    // C-store punches and what's worked out from them (who looks auto-filled, how well people clock in) are for District Managers and up.
+    // A store's own login gets sales and {code}_fix, the clock times it has to fix.
+    function gmBlocked(id)      { return claims().lmRole == 'manager' && id.matches('.*_(punches|turnover)'); }
+    match /sales_daily/{id}     { allow read: if everyStore() || (myStore(id.split('_')[0]) && !gmBlocked(id)); allow write: if allAdmin(); }
     match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
     match /sales_imports/{id}   { allow read, write: if allAdmin(); }
 

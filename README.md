@@ -26,7 +26,7 @@ One-time setup:
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
-| General Manager (store email) | their store | nothing, unless ticked as an editor |
+| General Manager (store email) | their store. At a C-store, one short page (`gmview.js`) | nothing, unless ticked as an editor (a C-store's page has nothing to edit) |
 
 Talent and notes are only shown for people below your own level.
 
@@ -49,6 +49,9 @@ The database enforces the store limits (see Database rules). It also enforces tw
 **Labor**: hours, overtime, estimated labor cost and headcount by role (Crew, Hourly mgmt, Manager, Salaried mgmt) per store, grouped by District Manager. It includes hours by day, a per-store people list, and **Hires & departures**.
 
 **C-stores** (`cstore.js`): C-stores and car washes, in the same tree as the Burger Kings, under the Director and District Manager FindMi gives them. Their people and jobs come from the HR report, since they have no RTI punches; goals and hours say "No data yet" until C-store formulas are set. Their sales come from the C-store daily file and show on the Sales tab only (`cstore-sales.js`: last full week, the same week last year, eight weeks per store). Settings → Sales history takes that file too, and stops a file whose stores belong to the other business. Every week after that takes one report, CStorePro's Sales and Services Activity (Day report - Summary, by date, all stores), dropped just as it downloads: its Grocery column is TXBL + NonTXBL. The lottery and money order reports are optional, and leaving them out keeps what's saved. Several files can go in one drop with one Apply. One workbook can hold daily sales on one sheet and traffic by hour on another. An opened C-store uses Bench Plan's own boxes and cards (the `stf-` classes in `staffing.js`), without goals or open seats. They stay out of `storeIndex` and `LM.stores`, so no BK goal, average, forecast or total counts them. An all-stores admin's browser saves each C-store's people to `labor_hr_store/{code}` (names, jobs and dates; no pay or home ZIPs) for its Director and District Manager. C-store store logins can't sign in yet. Anyone with both kinds of stores gets an **All / Fast food / C-store** toggle on the tree (`org.js`): fast food is Burger King and Subway. It narrows what every tab's tree shows and adds up, never how a store is worked out.
+
+**A C-store GM's page** (`gmview.js`): one page and no tabs: the next 7 days' transactions, punches to fix in Paycom, last week against last year, and the team. Admins can see it with View as. Turnover, clock-in badges, auto-filled times, shifts without a manager, Coverage, the sales charts, lottery and money orders are for District Managers and up, and `firestore.rules` keeps the punches and `_turnover` records from store logins. The list to fix is saved apart, in `sales_daily/{code}_fix`. Burger King GMs keep the tabs; `KINDS` in the file is the switch.
+- Tests: `node --test tests/gmview.test.js`.
 
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
