@@ -5,7 +5,6 @@
    PANES is the list of what's in it. To add a pane, add a row there and its markup in BODY (or leave the body empty and
    give it a draw function). What a pane needs to know:
      save   the pane has fields that wait for Save settings, so the bar at the bottom shows; the text says what waits
-     full   the pane gets the whole screen: these lists are made to be screenshotted, one District Manager's card at a time
      draw   runs each time the pane is opened
    Uploads, Sales history, Home ZIPs and Name spelling are drawn by uploads.js, sales.js, closer.js and labor.js.
 
@@ -25,8 +24,8 @@
     { group: "Set up", key: "certs", label: "Certificates", save: "Changes wait for Save settings." },
     { group: "Data", key: "uploads", label: "Uploads", draw: () => root.LMUploads && LMUploads.pane() },
     { group: "Data", key: "sales", label: "Sales history" },
-    { group: "Lists to fix", key: "homes", label: "Home ZIPs", full: true, draw: () => root.renderHomePane && renderHomePane() },
-    { group: "Lists to fix", key: "spell", label: "Name spelling", full: true, draw: () => root.renderSpellPane && renderSpellPane() }
+    { group: "Lists to fix", key: "homes", label: "Home ZIPs", draw: () => root.renderHomePane && renderHomePane() },
+    { group: "Lists to fix", key: "spell", label: "Name spelling", draw: () => root.renderSpellPane && renderSpellPane() }
   ];
   // Labor formulas open in windows of their own
   const TOOLS = [
@@ -158,7 +157,6 @@
     all(".set-pane").forEach(el => el.classList.toggle("on", el.dataset.pane === key));
     all("[data-go]").forEach(b => { if (b.dataset.go === key) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     $("setJump").value = key;
-    $("setModal").querySelector(".modal").classList.toggle("full", !!p.full);
     $("setModal").querySelector(".mf").hidden = !p.save; $("setWait").innerHTML = p.save || "";
     if (moved) $("setModal").querySelector(".mb").scrollTop = 0;
     if (p.draw) p.draw();
@@ -440,8 +438,7 @@
   /* ---------- how it looks: colors, fonts and buttons come from index.html ---------- */
   const CSS = `
   #setModal { align-items: flex-start; }   /* the top stays put while panes of different heights come and go */
-  #setModal .modal { max-width: 1180px; min-height: min(560px, calc(100dvh - 24px)); }
-  #setModal .modal.full { max-width: none; height: calc(100dvh - 24px); }
+  #setModal .modal { max-width: 1180px; height: calc(100dvh - 24px); }   /* one size for every section */
   #setModal .mh { gap: 10px; } #setModal .mh .x { margin-left: auto; } #setJump { display: none; }
   .set-main { flex: 1 1 auto; min-height: 0; display: flex; }
   #setModal .mb { flex: 1 1 auto; min-width: 0; padding: 16px 18px; }
@@ -486,7 +483,7 @@
   .set-table { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; } .set-table th, #setModal .upl th { font-size: .7rem; font-weight: 700; color: var(--muted); letter-spacing: 0; text-transform: none; } .set-table th, .set-table td { text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); }
   #setModal .mf { align-items: center; } .set-wait { margin-right: auto; font-size: .78rem; color: var(--ink-2); } #setModal .mf .err { margin: 0; }
   @media (max-width: 760px) {
-    #setModal { align-items: flex-end; } #setModal .modal, #setModal .modal.full { height: 94dvh; min-height: 0; }
+    #setModal { align-items: flex-end; } #setModal .modal { height: 94dvh; }
     .set-nav { display: none; } #setJump { display: block; flex: 1; min-width: 0; }
     #setModal .mb { padding: 12px; }
     .set-cols, .set-cols.narrow { grid-template-columns: minmax(0, 1fr); } .set-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

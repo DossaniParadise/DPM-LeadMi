@@ -238,12 +238,14 @@
       if (top < 0 || top > window.innerHeight * .35) window.scrollBy({ top, behavior: "smooth" });
     }, 30);
   }
-  // A store's action items: short and bold, the why on hover. items: [{ text, tone: "bad"|"warn"|"ok", tip }]
-  function actions(items, empty) {
-    const tip = t => t ? ` tabindex="0" data-tip="${esc(t)}"` : "";
-    const list = (items || []).filter(Boolean);
-    return `<div class="org-acts" role="list">${list.length ? list.map(i => `<span role="listitem" class="org-act ${i.tone || "bad"}${i.tip ? " tmtip" : ""}"${tip(i.tip)}>${i.text}</span>`).join("") : `<span class="org-act ok">${esc(empty || "✓ Nothing to do here")}</span>`}</div>`;
+  /* A store's action items, short and bold with the why on hover. Each kind has its own line and every line is always there, so nothing
+     moves from store to store. rows: [[label, items, what to say with none]]; an item is { text, tone: "bad"|"warn"|"ok", tip } or ready HTML. */
+  function lines(rows) {
+    const one = i => typeof i === "string" ? i : `<span class="org-act ${i.tone || "bad"}${i.tip ? " tmtip" : ""}"${i.tip ? ` tabindex="0" data-tip="${esc(i.tip)}"` : ""}>${i.text}</span>`;
+    return `<div class="org-lines" style="--rows:${Math.ceil(rows.length / 2)}">${rows.map(([label, items, none]) => `<div class="org-ln"><span>${label}</span><div>${items.filter(Boolean).map(one).join("") || none || "–"}</div></div>`).join("")}</div>`;
   }
+  // a card's badge ("Turnover 12% in 15 wks") on a line that already has that label
+  const bare = (html, label) => String(html || "").replace(`>${label}`, ">").replace(/>([a-z])/, (m, c) => ">" + c.toUpperCase());
 
   /* ---------- hover tips on a card ----------
      A card's number, broken down one level: a District Manager's card by store, a Director's by District Manager,
@@ -284,5 +286,5 @@
     idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
   };
 
-  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, actions, placeOf, groups, tipLines, tipAttr, NODO, NODM };
+  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, lines, bare, placeOf, groups, tipLines, tipAttr, NODO, NODM };
 })(window);

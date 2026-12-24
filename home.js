@@ -589,6 +589,7 @@
   .home .hdy .hdm { font-size: .95rem; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .home .hdy .hdx { color: var(--muted); }
   .home table.hst { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  @media (min-width: 761px) { .home table.hfix { table-layout: fixed; min-width: 820px; } }   /* columns stay put as the numbers change */
   .home table.hst th { text-align: right; font-size: .64rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .home table.hst th:first-child, .home table.hst td:first-child { text-align: left; }
   .home table.hst td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -1690,22 +1691,23 @@
       ${tile("Last year", t.l ? usdT(t.l) : "–", !t.l ? "no sales loaded" : lyEnd > last ? `so far, through ${md(last)}` : had(t.nl, W().span(addDays(mon, -364))))}
       ${tile("2 years ago", t.l2 ? usdT(t.l2) : "–", t.l2 ? had(t.nl2, W().span(addDays(mon, -728))) : "no sales loaded")}`;
   }
+  /* Day by day has the same columns every week, with a dash where there's no number, so nothing moves as weeks change. A store has three more:
+     the forecast's for a week still to come, hours worked for one that's past. */
   function weekDays(t, mon, num, last, X) {
     X = X || {}; const has = j => Object.values(X).some(x => x[j] > 0), sumX = j => Object.values(X).reduce((a, x) => a + (x[j] || 0), 0);
-    const more = [has("fc") && ["Forecast", x => x.closed ? blankT("Closed") : usd(x.fc), () => usd(sumX("fc"))], has("hrs") && ["Suggested hrs", x => x.hrs ? nf0.format(x.hrs) : blankT(), () => nf0.format(sumX("hrs"))], has("peak") && ["Peak people", x => x.peak || blankT(), () => Math.max(...Object.values(X).map(x => x.peak || 0))],
-      has("ah") && ["Hours worked", x => x.ah ? nf0.format(x.ah) : blankT(), () => nf0.format(sumX("ah"))], has("ih") && ["BK Ideal hrs", x => x.ih ? nf0.format(x.ih) : blankT(), () => nf0.format(sumX("ih"))], has("ih") && has("ah") && ["vs Ideal", x => x.ih && x.ah ? idealPct(x.ah / x.ih - 1) : blankT(), () => idealPct(sumX("ah") / sumX("ih") - 1)]].filter(Boolean);
+    const next = has("fc") || (num && mon > todayIso()), was = has("ah") || has("ih") || (num && !next), more = [next && ["Forecast", x => x.closed ? blankT("Closed") : usd(x.fc), () => money(sumX("fc"))], next && ["Suggested hrs", x => x.hrs ? nf0.format(x.hrs) : blankT(), () => sumX("hrs") ? nf0.format(sumX("hrs")) : blankT()], next && ["Peak people", x => x.peak || blankT(), () => Math.max(0, ...Object.values(X).map(x => x.peak || 0)) || blankT()],
+      was && ["Hours worked", x => x.ah ? nf0.format(x.ah) : blankT(), () => sumX("ah") ? nf0.format(sumX("ah")) : blankT()], was && ["BK Ideal hrs", x => x.ih ? nf0.format(x.ih) : blankT(), () => sumX("ih") ? nf0.format(sumX("ih")) : blankT()], was && ["vs Ideal", x => x.ih && x.ah ? idealPct(x.ah / x.ih - 1) : blankT(), () => sumX("ah") && sumX("ih") ? idealPct(sumX("ah") / sumX("ih") - 1) : blankT()]].filter(Boolean);
     const heads = more.map(c => `<th>${c[0]}</th>`).join(""), cells = iso => more.map(c => `<td>${X[iso] ? c[1](X[iso]) : blankT()}</td>`).join("");
     const plan = t.v || t.l || has("fc") ? `<div class="hcard"><h3>The week by day<span class="hr">each day beside the same weekday last year</span></h3>${weekBars(t.days.map(d => ({ iso: d.iso, v: d.v || (X[d.iso] || {}).fc || 0, l: d.l, fc: !d.v })))}${num && mon > todayIso() && !has("fc") ? `<div class="hnote" style="margin-top:8px">Forecasts start about 6 weeks before.</div>` : ""}</div>` : "";
-    const ahead = mon > todayIso(), two = t.l2 > 0, c = W().change(t);
+    const ahead = mon > todayIso(), c = W().change(t);
     const past = (v, iso) => `<td>${v > 0 ? usd(v) : noSales(num, iso, last)}${holidayOf(iso) ? `<div class="hmuted">${esc(holidayOf(iso))}</div>` : ""}</td>`;
-    return `${plan}<div class="hcard"><h3>Day by day<span class="hr">${ahead ? "past years for a week still to come" : "beside the same weekday in past years"}</span></h3>${t.n > 1 && t.l && t.nl < t.n ? `<div class="hnote">Last year has sales for ${t.nl} of these ${t.n} stores.${ahead ? "" : " The change compares only stores and days with both years."}</div>` : ""}<div class="htbl"><table class="hst hdayt"><tr><th>Day</th><th>Sales</th>${ahead ? "" : "<th>vs last year</th>"}<th>Last year</th>${two ? "<th>2 years ago</th>" : ""}${heads}</tr>
-      ${t.days.map(d => { const hol = holidayOf(d.iso) || holidayOf(addDays(d.iso, -364)); return `<tr><td><b>${DOWS[dowOf(d.iso)]}</b> ${dlab(d.iso, { month: "short", day: "numeric" })}${holidayOf(d.iso) ? `<div class="hmuted">${esc(holidayOf(d.iso))}</div>` : ""}</td><td>${d.v > 0 ? usd(d.v) : noSales(num, d.iso, last)}</td>${ahead ? "" : `<td>${d.cmpL ? lyPct(d.cmp / d.cmpL - 1) : hol && d.v && d.l ? `<span class="hmuted" tabindex="0" data-tip="${attr(CMP_TIP)}">holiday</span>` : blankT()}</td>`}${past(d.l, addDays(d.iso, -364))}${two ? past(d.l2, addDays(d.iso, -728)) : ""}${cells(d.iso)}</tr>`; }).join("")}
-      <tr class="htot"><td><b>Week</b></td><td><b>${money(t.v)}</b></td>${ahead ? "" : `<td>${c == null ? blankT() : lyPct(c, CMP_TIP)}</td>`}<td><b>${money(t.l)}</b></td>${two ? `<td><b>${money(t.l2)}</b></td>` : ""}${more.map(c => `<td><b>${c[2]()}</b></td>`).join("")}</tr></table></div></div>`;
+    return `${plan}<div class="hcard"><h3>Day by day<span class="hr">${ahead ? "past years for a week still to come" : "beside the same weekday in past years"}</span></h3>${t.n > 1 && t.l && t.nl < t.n ? `<div class="hnote">Last year has sales for ${t.nl} of these ${t.n} stores.${ahead ? "" : " The change compares only stores and days with both years."}</div>` : ""}<div class="htbl"><table class="hst hdayt hfix"><tr><th>Day</th><th>Sales</th><th>vs last year</th><th>Last year</th><th>2 years ago</th>${heads}</tr>
+      ${t.days.map(d => { const hol = holidayOf(d.iso) || holidayOf(addDays(d.iso, -364)); return `<tr><td><b>${DOWS[dowOf(d.iso)]}</b> ${dlab(d.iso, { month: "short", day: "numeric" })}${holidayOf(d.iso) ? `<div class="hmuted">${esc(holidayOf(d.iso))}</div>` : ""}</td><td>${d.v > 0 ? usd(d.v) : noSales(num, d.iso, last)}</td><td>${d.cmpL ? lyPct(d.cmp / d.cmpL - 1) : hol && d.v && d.l ? `<span class="hmuted" tabindex="0" data-tip="${attr(CMP_TIP)}">holiday</span>` : blankT()}</td>${past(d.l, addDays(d.iso, -364))}${past(d.l2, addDays(d.iso, -728))}${cells(d.iso)}</tr>`; }).join("")}
+      <tr class="htot"><td><b>Week</b></td><td><b>${money(t.v)}</b></td><td>${c == null ? blankT() : lyPct(c, CMP_TIP)}</td><td><b>${money(t.l)}</b></td><td><b>${money(t.l2)}</b></td>${more.map(c => `<td><b>${c[2]()}</b></td>`).join("")}</tr></table></div></div>`;
   }
   function weekStores(L, mon) {
-    const ahead = mon > todayIso(), two = L.some(w => w.l2 > 0);
-    return `<div class="hcard"><h3>Stores<span class="hr">click a store to open it</span></h3><div class="htbl"><table class="hst"><tr><th>Store</th><th>Sales</th>${ahead ? "" : "<th>vs last year</th>"}<th>Last year</th>${two ? "<th>2 years ago</th>" : ""}</tr>
-      ${L.slice().sort((a, b) => b.v - a.v || b.l - a.l || b.l2 - a.l2).map(w => { const c = W().change(w); return `<tr class="row" data-store="${esc(w.num)}"><td><b>${esc(storeName(w.num))}</b></td><td>${money(w.v)}</td>${ahead ? "" : `<td>${c == null ? (w.v && !w.l ? blankT("new") : blankT()) : lyPct(c)}</td>`}<td>${money(w.l)}</td>${two ? `<td>${money(w.l2)}</td>` : ""}</tr>`; }).join("")}</table></div></div>`;
+    return `<div class="hcard"><h3>Stores<span class="hr">click a store to open it</span></h3><div class="htbl"><table class="hst hfix"><tr><th>Store</th><th>Sales</th><th>vs last year</th><th>Last year</th><th>2 years ago</th></tr>
+      ${L.slice().sort((a, b) => b.v - a.v || b.l - a.l || b.l2 - a.l2).map(w => { const c = W().change(w); return `<tr class="row" data-store="${esc(w.num)}"><td><b>${esc(storeName(w.num))}</b></td><td>${money(w.v)}</td><td>${c == null ? (w.v && !w.l ? blankT("new") : blankT()) : lyPct(c)}</td><td>${money(w.l)}</td><td>${money(w.l2)}</td></tr>`; }).join("")}</table></div></div>`;
   }
   async function drawWeek(el, nums, seq, mon) {
     const org = !!(root.LMOrg && LMOrg.stores().length && nums.length > 1), have = new Set(nums), P = org ? LMOrg.place() : null, A = org ? LMOrg.at(P) : null;
@@ -1802,11 +1804,11 @@
       const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div><div data-whenrow></div>`;
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
       const N = avgNeed(p), V = verdict(N), w = p.lv && p.lv.long, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(toLookAt).length;
-      return head + LMOrg.actions([
-        V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed for this week's sales, against who's on the roster.\nHire to close the gap." } : null,
-        IV ? { text: esc(IV.head), tone: IV.cls, tip: IV.sub } : null,
-        al ? { text: `${al} heads up`, tone: "warn", tip: "Sales spikes, overtime and other things to look at this week.\nSee Heads up below." } : null,
-      ], "✓ Nothing to act on") + `<div id="homeBody" style="margin-top:10px">${storeView(p)}</div>`;
+      return head + LMOrg.lines([
+        ["People", [V && N.have ? { text: esc(V.head), tone: V.cls === "ok" ? "ok" : "bad", tip: "People needed for this week's sales, against who's on the roster.\nHire to close the gap." } : null]],
+        ["BK Ideal", [IV ? { text: esc(IV.head), tone: IV.cls, tip: IV.sub } : null]],
+        ["Heads up", [al ? { text: `${al} heads up`, tone: "warn", tip: "Sales spikes, overtime and other things to look at this week.\nSee Heads up below." } : null], "✓ None"],
+      ]) + `<div id="homeBody" style="margin-top:10px">${storeView(p)}</div>`;
     };
     if (P.store) { ui.store = P.store; ui.day = 0; ui.lastPic = pics[P.store] || null; } else { ui.store = null; ui.lastPic = null; }
     $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
