@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 14;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 15;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -124,14 +124,17 @@
   }
   function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger Kings") : ""; }
 
-  /* Punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report: { store: { from, to, n, wk, sal } }.
+  /* Punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report: { store: { from, to, n, wk, sal, miss } }.
      wk: hourly people; sal: salaried (pay "s"). People above the store are in neither. csplan.js counts both against the weekly limit plus the manager's hours. */
   function csHours(docs, to) {
     const end = add(to, -new Date(to + "T12:00:00Z").getUTCDay()), from = add(end, -41), sum = {}, sal = {};   // end: the last Sunday on or before the report's last day
     docs.forEach(d => Object.entries((d && d.punches) || {}).forEach(([md, x]) => { const date = d.year + "-" + md; if (!x || date < from || date > end) return;
       x.split(";").forEach(p => { const [, , , h, role, pay] = p.split(","); if (!(+h > 0) || role === "M") return; const k = pay === "s" ? sal : sum; k[d.store] = (k[d.store] || 0) + +h; }); }));   // M: above the store, in neither
+    const miss = {};   // shifts with no clock-in or no clock-out: saved apart as "open", not as hours, so the hours read low by them
+    docs.forEach(d => Object.entries((d && d.open) || {}).forEach(([md, x]) => { const date = d.year + "-" + md; if (!x || date < from || date > end) return;
+      x.split(";").forEach(p => { if (p && p.split(",")[3] !== "M") miss[d.store] = (miss[d.store] || 0) + 1; }); }));
     const wk = h => Math.round((h || 0) / 6 * 10) / 10;
-    return Object.fromEntries(Object.entries(sum).map(([c, h]) => [c, { from, to: end, n: 6, wk: wk(h), sal: wk(sal[c]) }]));
+    return Object.fromEntries(Object.entries(sum).map(([c, h]) => [c, { from, to: end, n: 6, wk: wk(h), sal: wk(sal[c]), miss: miss[c] || 0 }]));
   }
   /* Who usually works each hour, for hovering a C-store coverage plan (csplan.js): the same 6 full weeks as csHours, by the calendar day an
      hour falls on (after midnight is the next day). Someone is on an hour they were clocked in for at least 30 minutes of. Names only, never
