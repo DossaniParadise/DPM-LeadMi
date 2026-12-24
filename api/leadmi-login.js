@@ -409,4 +409,4 @@ module.exports = async (req, res) => {
   }
 };
 
-module.exports._t = { roleFor, adminScope, scopeStores, storesFor, readIdToken, customToken, signJwt, codeEmail, serviceAccount, problem: () => saProblem };
+module.exports._t = { roleFor, adminScope, scopeStores, storesFor, readIdToken, customToken, signJwt, codeEmail, serviceAccount, accessToken, problem: () => saProblem };

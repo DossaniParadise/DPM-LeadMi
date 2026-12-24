@@ -1,12 +1,13 @@
 /* LeadMi: how the app changed, one version at a time. Only IT Support (OWNER_EMAIL) gets it, by clicking the version number.
    index.html loads this file on that click, so nobody else downloads it.
    Nothing about a version is in this file or this repository, which is public. It sits in Firestore, where firestore.rules lets only the owner read it:
-     versions/index      { list: [{ v, date, title, problem, fix, bubble, pic, also, box }] }   problem "" = the pull request didn't say why
+     versions/index      { list: { "58": { v, date, title, problem, fix, bubble, pic, also, box }, … } }   problem "" = the pull request didn't say why
      versions/{picture}  { img }   one picture as a data URL, of a made-up company
    bubble: nothing on screen changed, so a speech bubble says what did, over the picture before it. pic: the picture that shows, by its id below.
    also: the change was on another screen. Playing stays on pic with the bubble; paused, this picture of that screen shows instead.
-   box: where the paused picture differs from the version just before it, [left, top, width, height] in % of the picture.
-   "Add versions" takes a file { list, pics: { picture: data URL } } and saves it. */
+   box: where the paused picture differs from the version just before it, [{ left, top, width, height }] in % of the picture.
+   Each merge to main adds its own version: .github/workflows/versions.yml pictures it (tools/versions/picture.js) and api/versions.js saves it.
+   "Add versions" takes a file { list: [...], pics: { picture: data URL } } and saves it, for versions from before that. */
 (function (root) {
   "use strict";
   const FLIP = 600, READ = 2200;   // ms on a picture while playing, and on a speech bubble
@@ -66,7 +67,7 @@
     let src = ""; try { src = await picture(away ? x.also : x.pic); } catch (e) { console.warn("version picture", e); }
     if (mine !== asked) return;
     const was = stage.querySelector("img.new"), old = was && was.src !== src ? `<img src="${esc(was.src)}" alt="">` : "";
-    stage.innerHTML = `<div class="page">${old}${src ? `<img class="${old ? "new" : "new still"}" src="${esc(src)}" alt="LeadMi version ${x.v}">` : `<div class="empty">Couldn't load this picture.</div>`}${(x.box || []).map(b => `<div class="spot" style="left:${+b[0]}%;top:${+b[1]}%;width:${+b[2]}%;height:${+b[3]}%"></div>`).join("")}${x.bubble && !away ? `<div class="say">${esc(x.bubble)}</div>` : ""}<div class="corner turn"><b>v${x.v}</b></div></div>`;
+    stage.innerHTML = `<div class="page">${old}${src ? `<img class="${old ? "new" : "new still"}" src="${esc(src)}" alt="LeadMi version ${x.v}">` : `<div class="empty">Couldn't load this picture.</div>`}${(x.box || []).map(b => `<div class="spot" style="left:${+b.left}%;top:${+b.top}%;width:${+b.width}%;height:${+b.height}%"></div>`).join("")}${x.bubble && !away ? `<div class="say">${esc(x.bubble)}</div>` : ""}<div class="corner turn"><b>v${x.v}</b></div></div>`;
     if (list[i + 1]) picture(list[i + 1].pic).catch(() => {});
   }
   const step = d => { stop(); if (list[at + d]) show(at + d); };
@@ -82,18 +83,18 @@
   async function saveWhy() {
     const t = el.querySelector("textarea").value.trim(); if (!t) return;
     const was = list[at].problem; list[at].problem = t;
-    try { await FS.setDoc(ref("index"), { list, updatedAt: Date.now() }); show(at); } catch (e) { list[at].problem = was; toast("Couldn't save: " + e.message); }
+    try { await saveList([{ v: list[at].v, problem: t }]); show(at); } catch (e) { list[at].problem = was; toast("Couldn't save: " + e.message); }
   }
-  // New versions join the list. A "problem" typed in here is kept when a file brings the same version again without one.
+  const saved = async () => { const s = await FS.getDoc(ref("index")); return Object.values((s.exists() && s.data().list) || {}).sort((a, b) => a.v - b.v); };
+  const saveList = xs => FS.setDoc(ref("index"), { list: Object.fromEntries(xs.map(x => [x.v, x])), updatedAt: Date.now() }, { merge: true });   // merge: only these versions change
+  // A "problem" typed in here is kept when a file brings the same version again without one.
   async function add(file) {
     if (!file) return;
     try {
-      const f = JSON.parse(await file.text()), by = Object.fromEntries(list.map(x => [x.v, x]));
+      const f = JSON.parse(await file.text()), fresh = f.list.map(x => { const y = Object.assign({}, x); if (!y.problem) delete y.problem; return y; });
       for (const [v, img] of Object.entries(f.pics)) await FS.setDoc(ref(v), { img, updatedAt: Date.now() });
-      f.list.forEach(x => { by[x.v] = Object.assign({}, x, { problem: x.problem || (by[x.v] || {}).problem || "" }); });
-      const all = Object.values(by).sort((a, b) => a.v - b.v);
-      await FS.setDoc(ref("index"), { list: all, updatedAt: Date.now() });
-      list = all; shots = {}; toast(`${f.list.length} versions added`); start();
+      await saveList(fresh);
+      list = await saved(); shots = {}; toast(`${f.list.length} versions added`); start();
     } catch (e) { console.warn("add versions", e); toast("Couldn't add that file: " + e.message); }
   }
   function start() {
@@ -104,7 +105,7 @@
   async function open() {
     if (!el) build();
     el.classList.add("on"); el.querySelector(".go").focus();
-    try { const s = await FS.getDoc(ref("index")); list = (s.exists() && s.data().list) || []; start(); }
+    try { list = await saved(); start(); }
     catch (e) { console.warn("versions", e); el.querySelector(".story").innerHTML = `<p class="hint">Couldn't load the versions: ${esc(e.message)}</p>`; }
   }
   root.LMVersions = { open };

@@ -438,7 +438,7 @@
     return organize(sheets, bk, finder(job.book), job);
   }
 
-  const core = { openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, csDayHours, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
+  const core = { PUNCH_COLS, openBook, organize, runJob, isSales, csSheets, csPunchDocs, csExport, csJoin, csDailyDocs, csTrafficDocs, csDayHours, varianceDocs, makeHourlyAggregator, hourlyDocs, dailyDocs, batchesOf, channelGroup, isoDate, splitCSVLine };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
   root.SalesCore = core;
 
