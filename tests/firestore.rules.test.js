@@ -432,6 +432,12 @@ test("a Director or District Manager reads the people of their own C-stores, by 
   await assertFails(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "STS_traffic")));
   await env.withSecurityRulesDisabled(async c => { for (const s of ["PQS05", "STS"]) await setDoc(doc(c.firestore(), "sales_daily", s + "_2026_punches"), { store: s, cs: true, punches: {} }); });
   await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_2026_punches")));
+  // a C-store's GM: sales and the clock times to fix, not the punches or what's worked out from them, and no other store
+  await env.withSecurityRulesDisabled(async c => { for (const id of ["PQS05_fix", "PQS05_turnover", "STS_fix"]) await setDoc(doc(c.firestore(), "sales_daily", id), { cs: true }); });
+  const cgm = as("manager", ["PQS05"]);
+  for (const id of ["PQS05_2026", "PQS05_traffic", "PQS05_fix"]) await assertSucceeds(getDoc(doc(cgm, "sales_daily", id)));
+  for (const id of ["PQS05_2026_punches", "PQS05_turnover", "STS_fix", "STS_2026"]) await assertFails(getDoc(doc(cgm, "sales_daily", id)));
+  await assertSucceeds(getDoc(doc(as("coach", ["PQS05", ""]), "sales_daily", "PQS05_turnover")));
   for (const db of [as("coach", ["PQS05", ""]), gm(), dm(), bk()]) await assertFails(getDoc(doc(db, "sales_daily", "STS_2026_punches")));
   // time off by its Paycom code: only people who see every store
   await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), "sales_daily", "timeoff_PQS05_2026"), { store: "PQS05", cs: true, off: {} }); });

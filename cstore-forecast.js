@@ -118,15 +118,16 @@
       + sub(`Counts through ${lab(R.asOf, { month: "short", day: "numeric" })}${old > 7 ? ` (<b>${old} days old</b>, load newer ones for a better forecast)` : ""}. ${note || ""}`));
   }
   // first: called with the forecast from the counts alone, to show while the weather is on its way
-  async function html(code, first) {
+  // gm: for a GM's page (gmview.js), plain words when there's no forecast, since a GM can't load files
+  async function html(code, first, gm) {
     const X = root.LMCSales, today = todayIso(), y = +today.slice(0, 4), r = root.LMCStore && LMCStore.find(code), days = (await X.load([code], [y - 2, y - 1, y, y + 1].map(String)))[code] || {};
-    let R = forecast(days, {}, today); if (R.why) return view(R);
+    let R = forecast(days, {}, today); if (R.why) return gm ? `<div class="sub">No forecast right now. The newest counts are too old or too few.</div>` : view(R);
     if (r && r.ll) { first(view(R, "Adding the weather…")); R = forecast(days, near(await weather(R.asOf, today), r.ll), today); }
     return view(R, R.days.some(d => d.w) ? "Weather changes only the first 3 days. Forecast from NOAA." : "The weather didn't load, so it isn't counted.");
   }
-  const slot = code => `<div data-csforecast="${esc(code)}"></div>`;
+  const slot = (code, gm) => `<div data-csforecast="${esc(code)}"${gm ? " data-gm" : ""}></div>`;
   function fill(el) {
-    el.querySelectorAll("[data-csforecast]").forEach(s => { css(); html(s.dataset.csforecast, h => { s.innerHTML = h; }).then(h => { s.innerHTML = h; }).catch(e => { console.warn("C-store forecast", e); s.innerHTML = `<div class="sub">Couldn't load the forecast. Reload to try again.</div>`; }); });
+    el.querySelectorAll("[data-csforecast]").forEach(s => { css(); html(s.dataset.csforecast, h => { s.innerHTML = h; }, "gm" in s.dataset).then(h => { s.innerHTML = h; }).catch(e => { console.warn("C-store forecast", e); s.innerHTML = `<div class="sub">Couldn't load the forecast. Reload to try again.</div>`; }); });
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => fill(document));
   root.LMCForecast = { effect, forecast, lift, near, view, slot, fill };
