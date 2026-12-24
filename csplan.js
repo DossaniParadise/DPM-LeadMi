@@ -9,9 +9,9 @@
    saves the grid; a file's one day becomes all seven, and #12's "After 90 days" sheet is used over its "First 90 days". Stores with no file show
    "No plan yet". Everyone with the store sees it.
 
-   Who changes what: the store's Director and District Manager (and admins for C-stores) set how many hourly hours a week the store can have. The GM
-   arranges people on the grids within that, on the store page; a plan over the limit can still be saved, and shows how far over it is. Admins load
-   labor modules in Settings, and the store's Director or District Manager can drop one on its plan box. firestore.rules holds each person to their own stores, and a GM can't change the limit.
+   Who changes what: admins for C-stores, and anyone an admin ticks in Settings → People & access (config/cs_limits), set how many hourly hours a
+   week the store can have and load labor modules. The store's Director, District Manager and GM arrange people on the grids within that, on the
+   store page; a plan over the limit can still be saved, and shows how far over it is. firestore.rules holds the same, and nobody else can change the limit.
 
    Hours and dollars: positions marked salaried (a GM who isn't hourly) are on the grid but not in "hourly hours", as in the labor modules. Labor dollars use
    the file's average pay rate and the manager's salary and benefits; those live apart in cs_plan_pay/{code}, which only admins with pay access can
@@ -74,12 +74,40 @@
   const toPlan = d => d && d.pos ? { code: d.code, pos: d.pos, days: Object.fromEntries(WEEK.map(k => [k, (d.days && d.days[k] || []).map(dec)])), file: d.file || "", at: d.at || 0, byName: d.byName || "", cap: d.cap || null } : null;
   const toDoc = (P, extra) => Object.assign({ code: P.code, pos: P.pos.map(p => ({ n: String(p.n || "").slice(0, 40), s: !!p.s })), days: Object.fromEntries(WEEK.map(k => [String(k), (P.days[k] || []).map(enc)])), file: P.file || "", cap: P.cap || null }, extra);
   const weekOf = P => WEEK.reduce((t, k) => { const x = dayOf(P, k); t.hours += x.hours; t.hourly += x.hourly; return t; }, { hours: 0, hourly: 0 });
-  // the plan against its limit: { cap, plan, over } or null when no limit is set
-  const vsCap = P => P && P.cap && P.cap.h > 0 ? (w => ({ cap: P.cap.h, plan: w, over: w - P.cap.h }))(weekOf(P).hourly) : null;
+  /* the plan against its limit, salaried managers counted on both sides: the limit someone types (h, hourly hours) plus the plan's salaried hours
+     (sal, which follow the manager hours in Settings, so 55 for Mon–Fri 10 and Sat 5), against every hour in the plan -> { h, sal, cap, plan, over },
+     or null when no limit is set. A store whose plan has no salaried seat gets nothing added. */
+  const vsCap = P => P && P.cap && P.cap.h > 0 ? (w => ({ h: P.cap.h, sal: w.hours - w.hourly, cap: P.cap.h + w.hours - w.hourly, plan: w.hours, over: w.hours - P.cap.h - (w.hours - w.hourly) }))(weekOf(P)) : null;
+  const capOf = V => V.sal ? `${V.cap} (${V.h} hourly + the manager's ${V.sal})` : String(V.cap);
   // one day: people on in each hour (all positions), hours, and hourly hours (salaried left out)
   function dayOf(P, d) {
     const G = P.days[d] || [], per = Array.from({ length: 24 }, (_, h) => G.reduce((t, g) => t + (g[h] || 0), 0));
     return { per, hours: per.reduce((a, b) => a + b, 0), hourly: G.reduce((t, g, i) => t + (P.pos[i] && P.pos[i].s ? 0 : g.reduce((a, b) => a + b, 0)), 0) };
+  }
+
+  /* Salaried seats follow the manager hours in Settings → Stores (cstore.js, mgrHours): a labor module has one day, and that day's GM shift
+     would otherwise land on all seven, Sunday too, though C-store managers are off on Sundays and work 5 hours on Saturday. On a day with fewer
+     manager hours than the plan has, each salaried seat keeps the first that many hours of its shift (MGR_KEEP "start"); 0 empties it. Stores
+     set to "around the clock" keep their plan as it is. Plans are fitted as they load and again as they save, so a file loaded later can't bring
+     the hours back. */
+  const MGR_KEEP = "start";
+  const mgrOf = code => { const C = root.LMCStore; return C && C.mgrHours ? C.mgrHours(code) : null; };
+  function fit(P, code) {
+    const H = P && mgrOf(code || P.code); if (!H) return P;
+    const out = Object.assign({}, P, { days: {} });
+    WEEK.forEach(k => { out.days[k] = (P.days[k] || []).map((g, i) => {
+      if (!(P.pos[i] && P.pos[i].s)) return g;
+      const on = g.map((v, h) => v ? h : -1).filter(h => h >= 0), n = Math.max(0, Math.floor(+H[k] || 0)); if (on.length <= n) return g;
+      const keep = new Set(MGR_KEEP === "end" ? on.slice(on.length - n) : on.slice(0, n));
+      return g.map((v, h) => keep.has(h) ? v : 0);
+    }); });
+    return out;
+  }
+  function mgrWords(code) {   // "Salaried hours follow the manager hours in Settings: Mon–Fri 10, Sat 5, Sun off."
+    const H = mgrOf(code); if (!H) return "";
+    const w = H[1], same = [1, 2, 3, 4, 5].every(k => H[k] === w), hr = v => v > 0 ? String(v) : "off";
+    const parts = same ? [`Mon–Fri ${hr(w)}`, `Sat ${hr(H[6])}`, `Sun ${hr(H[0])}`] : [1, 2, 3, 4, 5, 6, 0].map(k => `${DOW[k]} ${hr(H[k])}`);
+    return `Salaried hours follow the manager hours in Settings → Stores: ${parts.join(", ")}.`;
   }
 
   /* ---------- loading ---------- */
@@ -87,8 +115,8 @@
   const S = () => typeof SESSION !== "undefined" ? SESSION || {} : {};
   const payOK = () => typeof root.canSeePay === "function" && root.canSeePay();
   function load(code) {
-    if (code in PLAN) return Promise.resolve(PLAN[code]);
-    return ASK[code] || (ASK[code] = FS.getDoc(FS.doc(FS.db, "cs_plans", code)).then(s => PLAN[code] = s.exists() ? toPlan(s.data()) : null).finally(() => { delete ASK[code]; }));
+    if (code in PLAN) return Promise.resolve(fit(PLAN[code], code));
+    return (ASK[code] || (ASK[code] = FS.getDoc(FS.doc(FS.db, "cs_plans", code)).then(s => PLAN[code] = s.exists() ? toPlan(s.data()) : null).finally(() => { delete ASK[code]; }))).then(P => fit(P, code));
   }
   function loadPay(code) {
     if (!payOK()) return Promise.resolve(null);
@@ -135,18 +163,23 @@
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
       ${mix ? `<p class="csp-note c-warn">Monday to Thursday aren't the same in this saved plan. This shows Monday; the week counts each day as saved. Open Edit to choose which day Mon–Thu uses.</p>` : ""}
       <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours${D.hours !== D.hourly ? ` (${D.hours} with salaried)` : ""}</span><span>Week: <b>${week.hourly}</b> hourly hours${week.hours !== week.hourly ? ` (${week.hours} with salaried)` : ""}${hadWeek != null ? ` · punches had <b>${Math.round(hadWeek)}</b>` : ""}</span>${capWords(V)}</div>${money}
+      ${P.pos.some(p => p.s) && mgrWords(code) ? `<div class="csp-src">${esc(mgrWords(code))}</div>` : ""}
       ${P.file || P.byName ? `<div class="csp-src">${P.file ? "From " + esc(P.file) : ""}${P.byName ? `${P.file ? ", " : ""}last saved by ${esc(P.byName)}` : ""}${P.at ? " on " + esc(new Date(P.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : ""}.</div>` : ""}`;
   }
-  const capWords = V => !V ? '<span class="csp-note">No hours limit set yet</span>' : V.over > 0 ? `<span class="c-bad"><b>${V.over} hours over</b> the limit of ${V.cap} a week</span>` : `<span>Limit <b>${V.cap}</b> a week${V.over < 0 ? ` · ${-V.over} to spare` : " · right at it"}</span>`;
+  const capWords = V => !V ? '<span class="csp-note">No hours limit set yet</span>' : V.over > 0 ? `<span class="c-bad"><b>${V.over} hours over</b> the limit of ${capOf(V)} a week</span>` : `<span>Limit <b>${capOf(V)}</b> a week${V.over < 0 ? ` · ${-V.over} to spare` : " · right at it"}</span>`;
   const role = () => S().role || "", csAdmin = () => typeof root.isAdmin === "function" && root.isAdmin() && (typeof root.adminScope !== "function" || root.adminScope() !== "bk");
   const mine = code => !S()._sim && !!code;   // the page only shows people their own stores, and firestore.rules checks the store again on save; "View as" can't save
-  const canLimit = code => csAdmin() || (/^(director|coach)$/.test(role()) && mine(code));   // sets the hours limit
-  const canEdit = code => canLimit(code) || (role() === "manager" && mine(code));            // arranges people on the grids
-  const flag = P => { const V = vsCap(P); return V && V.over > 0 ? `<span class="pill bad tmtip" tabindex="0" data-tip="${esc(`The plan has ${V.plan} hourly hours a week; the limit is ${V.cap}.\nThe GM can save it over the limit, so it shows here for the Director and District Manager.`)}">${V.over} hrs over limit</span>` : ""; };
+  // Who sets the weekly limit: admins for C-stores, and anyone an admin ticks in Settings → People & access (config/cs_limits). firestore.rules checks the same.
+  let LIM = null, limAsk = null;
+  const loadLim = () => LIM ? Promise.resolve(LIM) : limAsk || (limAsk = FS.getDoc(FS.doc(FS.db, "config", "cs_limits")).then(d => LIM = (d.exists() && d.data().setters) || {}).catch(() => LIM = {}).finally(() => { limAsk = null; }));
+  const limitsChanged = () => { LIM = null; loadLim().then(() => fill(document)); };
+  const canLimit = code => csAdmin() || (!S()._sim && !!code && !!(LIM || {})[String(S().email || "").toLowerCase()]);   // sets the hours limit
+  const canEdit = code => canLimit(code) || (/^(director|coach|manager)$/.test(role()) && mine(code));   // arranges people on the grids
+  const flag = P => { const V = vsCap(P); return V && V.over > 0 ? `<span class="pill bad tmtip" tabindex="0" data-tip="${esc(`The plan has ${V.plan} hours a week; the limit is ${capOf(V)}.\nThe GM can save it over the limit, so it shows here for the Director and District Manager.`)}">${V.over} hrs over limit</span>` : ""; };
   const box = (code, inner, P) => `<details class="stf-covtile csp-tile" open${canLimit(code) ? ` data-cspdrop="${esc(code)}"` : ""}><summary><span class="car">▸</span><b>Coverage plan</b>${P ? flag(P) : ""}<span class="grow"></span>${canEdit(code) ? `<button type="button" class="btn sm" data-csplanedit="${esc(code)}">Edit</button>` : ""}</summary><div class="stf-covbody">${inner}</div></details>`;
   async function html(code) {
     css();
-    const P = await load(code); if (!P) return box(code, canLimit(code) ? dropZone(code) : `<p class="csp-note">No plan yet for this store.${canEdit(code) ? " Start one under Edit." : ""}</p>`);
+    await loadLim(); const P = await load(code); if (!P) return box(code, canLimit(code) ? dropZone(code) : `<p class="csp-note">No plan yet for this store.${canEdit(code) ? " Start one under Edit." : ""}</p>`);
     return box(code, view(code, P, actual(code), await loadPay(code)), P);
   }
   // the empty box, for those who may set the limit: drop its labor module on it, or pick it, instead of building a plan box by box
@@ -162,16 +195,16 @@
   const side = (have, cap) => { const d = Math.round(have - cap); return Math.abs(have - cap) <= cap * HRS.AT ? { k: "at", d: 0 } : d > 0 ? { k: "over", d } : { k: "under", d: -d }; };
   function hrsFill(s, P) {
     const V = vsCap(P), T = root.LMTurnover, W = T && T.hrs ? T.hrs(s.dataset.csphrs) : null; s.innerHTML = ""; if (!V || !W) return;
-    const x = side(W.wk, V.cap), text = x.k === "at" ? "Hours at limit" : `${x.d} hrs ${x.k} limit`;
-    const tip = `Hourly people worked ${Math.round(W.wk)} hours in an average week (${W.n} full weeks of punches, ${day(W.from)} – ${day(W.to)}).\nThe store's weekly limit is ${V.cap} hourly hours. Salaried people aren't counted in either.\nWithin ${Math.round(HRS.AT * 100)}% of the limit counts as at it.`;
+    const sal = +W.sal || 0, all = W.wk + sal, x = side(all, V.cap), text = x.k === "at" ? "Hours at limit" : `${x.d} hrs ${x.k} limit`;
+    const tip = `People worked ${Math.round(all)} hours in an average week (${W.n} full weeks of punches, ${day(W.from)} – ${day(W.to)})${sal ? `: ${Math.round(W.wk)} hourly and ${Math.round(sal)} salaried` : ""}.\nThe store's weekly limit is ${capOf(V)}.${V.sal && !sal ? "\nNo salaried punches in those weeks, so the manager's hours show as not worked." : ""}\nWithin ${Math.round(HRS.AT * 100)}% of the limit counts as at it.`;
     s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
   }
   function badgeFill(s, P) {
-    const V = vsCap(P), w = P ? weekOf(P).hourly : 0;
+    const V = vsCap(P), w = P ? weekOf(P).hours : 0;
     if (!P) return;
     s.className = "org-act tmtip " + (!V ? "info" : V.over > 0 ? "bad" : "ok"); s.style.background = V ? "" : "var(--surface)"; s.tabIndex = 0;
     s.textContent = !V ? `Hours: plan ${w} a week · no limit set` : V.over > 0 ? `Hours: plan ${w} a week, ${V.over} over the limit of ${V.cap}` : `Hours: plan ${w} of ${V.cap} a week`;
-    s.dataset.tip = `Hourly hours a week in the store's coverage plan${V ? `, against the limit its Director or District Manager set (${V.cap})` : ""}. Salaried hours don't count. Hiring goals aren't set up for C-stores yet.`;
+    s.dataset.tip = `Every hour a week in the store's coverage plan, salaried manager included${V ? `, against its limit: ${capOf(V)}` : ""}. Hiring goals aren't set up for C-stores yet.`;
   }
   function fill(el) {
     (el || document).querySelectorAll("[data-csphrs]").forEach(s => load(s.dataset.csphrs).then(P => P && hrsFill(s, P)).catch(() => {}));
@@ -218,7 +251,7 @@
   const copy = P => JSON.parse(JSON.stringify(P));
   // code: one store, from its page. None: Settings, for admins, with every C-store and the labor modules.
   async function open(code) {
-    if (code ? !canEdit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's GM, District Manager, Director or a C-store admin can change its plan." : "Only admins for C-stores can load plans."); return; }
+    if (code ? !canEdit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's GM, District Manager, Director, an admin or someone who sets C-store hours limits can change its plan." : "Only admins for C-stores can load plans."); return; }
     css(); ED.files = null; ED.dirty = false; ED.one = !!code; ED.d = SEL[code] != null ? SEL[code] : 1;
     await pick(code || ED.code || (stores()[0] || {}).code || "");
   }
@@ -235,7 +268,7 @@
     const opts = stores().map(r => `<option value="${esc(r.code)}"${r.code === ED.code ? " selected" : ""}>${esc(r.name)}${r.code in PLAN && !PLAN[r.code] ? " · no plan" : ""}</option>`).join("");
     m.innerHTML = `<div class="cspm-box" role="dialog" aria-label="C-store coverage plans" data-cspdrop="${ED.one ? esc(ED.code) : ""}">
       <div style="display:flex;align-items:center;gap:10px"><h3>C-store coverage plans</h3><span style="flex:1"></span><button class="btn" data-cspclose>Close</button></div>
-      <p class="csp-note">Who is on in each hour, for every day of the week. The store's Director or District Manager sets how many hourly hours a week it can have; the GM arranges people within that.${ED.one ? "" : " Load each store's labor module (one Excel workbook per store, like PQS5.xlsx) to start."}</p>
+      <p class="csp-note">Who is on in each hour, for every day of the week. Admins, and the people they pick in Settings, set how many hourly hours a week each store can have; the GM arranges people within that.${ED.one ? "" : " Load each store's labor module (one Excel workbook per store, like PQS5.xlsx) to start."}</p>
       <div class="cspm-row">${ED.one ? `<b>${esc(nameOf(ED.code))}</b>` : `<label class="btn"><input type="file" accept=".xlsx,.xls" multiple data-cspfiles hidden> Load Labor Module</label><span class="csp-note">or drag all of them in here at once</span>${ED.files ? "" : `<select data-cspstore style="min-width:220px">${opts}</select>`}`}</div>
       ${ED.files ? files() : editor()}</div>`;
   }
@@ -265,15 +298,17 @@
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
       <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
-      ${canLimit(ED.code) ? `<div class="cspm-row"><b>Hours limit</b> <label><input type="number" min="0" step="1" data-cspcap value="${P.cap && P.cap.h ? P.cap.h : ""}" style="width:6em"> hourly hours a week</label><span class="csp-note">The GM arranges people within this. Salaried hours don't count.</span></div>` : P.cap ? `<p class="csp-note">The limit is set by the store's Director or District Manager${P.cap.byName ? ` (last by ${esc(P.cap.byName)})` : ""}.</p>` : ""}${pay}
+      ${P.pos.some(p => p.s) && mgrWords(ED.code) ? `<div class="csp-src">${esc(mgrWords(ED.code))}</div>` : ""}
+      ${canLimit(ED.code) ? `<div class="cspm-row"><b>Hours limit</b> <label><input type="number" min="0" step="1" data-cspcap value="${P.cap && P.cap.h ? P.cap.h : ""}" style="width:6em"> hourly hours a week</label><span class="csp-note">Type hourly hours only. ${(w => w ? `The manager's ${w} salaried hours are added on top.` : "This plan has no salaried manager, so nothing is added.")(weekOf(P).hours - weekOf(P).hourly)} The GM arranges people within this.</span></div>` : P.cap ? `<p class="csp-note">Only admins and the people they pick can change the limit${P.cap.byName ? ` (last set by ${esc(P.cap.byName)})` : ""}.</p>` : ""}${pay}
       <div class="cspm-row" style="justify-content:flex-end"><button class="btn" data-cspclose>Cancel</button><button class="btn primary" data-cspsave ${ED.dirty && !mixed(P) ? "" : "disabled"}${mixed(P) ? ' title="Pick the day Mon–Thu uses first"' : ""}>Save ${esc(nameOf(ED.code))}</button></div>`;
   }
-  const touch = () => { ED.dirty = true; draw(); };
+  const touch = () => { ED.dirty = true; if (ED.P) ED.P = fit(ED.P, ED.code); draw(); };
   const stamp = () => ({ at: Date.now(), by: String(S().email || ""), byName: String(S().name || "") });
   const payDoc = (code, p) => ({ code, rate: +p.rate || 0, salary: +p.salary || 0, benefits: +p.benefits || 0, ...stamp() });
   async function save(code, P, pay) {
     if (P.capNew !== undefined) { P.cap = P.capNew > 0 ? Object.assign({ h: P.capNew }, stamp()) : null; delete P.capNew; }
-    await FS.setDoc(FS.doc(FS.db, "cs_plans", code), toDoc(Object.assign({}, P, { code }), stamp()));
+    P = fit(Object.assign({}, P, { code }), code);
+    await FS.setDoc(FS.doc(FS.db, "cs_plans", code), toDoc(P, stamp()));
     if (pay && payOK() && csAdmin()) { await FS.setDoc(FS.doc(FS.db, "cs_plan_pay", code), payDoc(code, pay)); PAY[code] = payDoc(code, pay); }
     PLAN[code] = toPlan(toDoc(Object.assign({}, P, { code }), stamp()));
   }
@@ -328,7 +363,7 @@
   }
   // files dropped or picked on a store's box (code) or in Settings ("")
   async function openFiles(list, code) {
-    if (code ? !canLimit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's District Manager, Director or a C-store admin can load its plan." : "Only admins for C-stores can load plans."); return; }
+    if (code ? !canLimit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only admins and people who set C-store hours limits can load a store's labor module." : "Only admins for C-stores can load plans."); return; }
     const inModal = !!document.getElementById("cspModal");
     if (inModal && ED.dirty && !confirmLeave()) return;
     css(); ED.dirty = false; ED.one = !!code; if (code) ED.code = code; if (!inModal) ED.P = null;
@@ -354,6 +389,6 @@
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { badge, hrsPill, HRS, side, GROUPS, mixed, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { limitersChanged: limitsChanged, badge, hrsPill, HRS, side, GROUPS, mixed, fit, mgrWords, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);
