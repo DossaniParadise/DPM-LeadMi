@@ -330,6 +330,18 @@
   .stf .stf-tile.hp-copy{background:#fef9c3;border-color:#facc15;border-left-color:#eab308}
   .stf .stf-tile.hp-copy:hover,.stf .stf-tile.hp-copy:focus-visible{border-color:#ca8a04}
   .stf .stf-bk.hipo>header{background:#fef9c3}
+  /* An opened C-store: High Potential is a small tag in the top right corner, so it doesn't read like a job to fill. While someone is dragged it stays in view. */
+  .stf .cs-board{display:flex;flex-direction:column;align-items:stretch}
+  .stf .cs-board .stf-bk.hipo{align-self:flex-end;display:flex;align-items:center;max-width:100%;background:#fef9c3;border-color:#fde047;font-size:.78rem}
+  .stf .cs-board .stf-bk.hipo>header{padding:5px 4px 5px 10px;border:0;background:none;white-space:nowrap}
+  .stf .cs-board .stf-bk.hipo>header .c{display:none}
+  .stf .cs-board .stf-bk.hipo .stf-tiles{min-height:0;padding:5px 8px 5px 4px;gap:6px;background:none}
+  .stf .cs-board .stf-bk.hipo .stf-tile{width:auto;padding:2px 8px}
+  .stf .cs-board .stf-bk.hipo .stf-tile .sub,.stf .cs-board .stf-bk.hipo .stf-tile .mt{display:none}
+  .stf .cs-board .stf-bk.hipo .stf-seat{width:auto;min-height:0;padding:2px 4px;border:0;font-size:inherit;font-weight:600}
+  .stf .cs-board .stf-bk.hipo .stf-ph{min-height:20px}
+  .stf .stf-panel:has(.cs-board){overflow:clip}
+  body.stf-drag-on .stf .cs-board .stf-bk.hipo{position:sticky;top:calc(var(--lm-hdr,68px) + 8px);z-index:31}
   .stf .pill.stf-hp{background:#fef08a;color:#854d0e}
   .stf .stf-hp-chk{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;background:#fef9c3;font-size:.78rem;font-weight:700;color:#854d0e}
   .stf .stf-hp-chk input{width:auto}
@@ -1310,8 +1322,8 @@
     };
     const T = s.T, H = T.hist, canT = canSetTargets();
     if (s.cs) return `<div class="stf-board cs-board">
-        ${bucket("gm", "General Manager", s.gm, s.gm.length)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length)}${bucket("shift", "Shift Managers", s.shift, s.shift.length)}
-        ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length)}${bucket("tm", "Team Members", s.tm, s.tm.length)}${s.other.length ? bucket("other", esc([...new Set(s.other.map(p => p.role))].join(", ")), s.other, s.other.length) : ""}
+        ${edit || s.hipo.length ? bucket("hipo", "★ High Potential", s.hipo, s.hipo.length) : ""}${bucket("gm", "General Manager", s.gm, s.gm.length)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length)}${bucket("shift", "Shift Managers", s.shift, s.shift.length)}
+        ${bucket("tm", "Team Members", s.tm, s.tm.length)}${s.other.length ? bucket("other", esc([...new Set(s.other.map(p => p.role))].join(", ")), s.other, s.other.length) : ""}
       </div>${pick ? drawer(pick) : ""}<datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
