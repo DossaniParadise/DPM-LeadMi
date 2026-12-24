@@ -153,6 +153,7 @@
   // the saved goal for one store, for other pages: { hours, min, per } or null until traffic is loaded
   async function goal(code) { const [c, L] = await Promise.all([cfgLoad(), stores()]), s = L.find(x => x.code === code); return s ? { hours: need(s.h, setting(c)), ...setting(c) } : null; }
 
-  root.LMCLabor = { need, fit, worked, flags, setting, openHours, open, goal };
+  const config = () => cfgLoad().then(setting);   // the saved rule: { min, per }
+  root.LMCLabor = { config, need, fit, worked, flags, setting, openHours, open, goal };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCLabor;
 })(typeof window !== "undefined" ? window : globalThis);

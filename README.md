@@ -52,6 +52,11 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
+**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab: transactions, and hours from the C-store labor rule. The formula and how it was tested are at the top of the file.
+- Needs daily transaction counts from the last 28 days (Sales → Import).
+- Weather comes from `api/weather.js` on the Vercel project `dpm-leadmi`, which reads NOAA's public forecast. It is asked for a date only, never a store. Without it, the forecast uses counts alone and says so.
+- Ice and snow only show a warning; they don't change the numbers.
+
 **How much data an alert needs**: people, hours and labor alerts go by the latest 6 full weeks (Monday to Sunday) and need at least 4 of them, so one odd day or week doesn't alert. With less, LeadMi says there's too little to judge. A new problem therefore takes a few weeks to show. For clock-ins and shifts with no manager, one clean week still clears the badge. Short on purpose: this week's overtime watch, upcoming busy days, and the list of C-store punches with a missing time (30 days).
 
 **Turnover** (`turnover.js`): a badge on each store in Bench Plan, from punches alone. Someone with no punches at any store for 6 weeks left on their last punch, so the period ends 6 weeks before the newest punches and goes back a year, or to where the punches start (the badge says how long). The number is people who left ÷ the store's usual headcount. Salaried managers, moves between our stores, people who came back and people marked "still employed" aren't counted. Red or green means clearly off the average of its own kind, Burger Kings or C-stores. Stores with fewer than 4 people, under 4 weeks of punches, or no recent punches get no badge.
@@ -83,6 +88,8 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Burger King shifts (`BK` in the file): breakfast 5 to 11 AM, lunch to 2 PM, snack to 5 PM, dinner to 9 PM, late night to 5 AM. C-stores: day, afternoon and night, from when each store's people clock in and out.
 - It says "can't tell" when a manager's hours have no clock times, a clock-in or clock-out is missing, the times look auto-filled, or a manager in FindMi has no punches. A week with one of those isn't clean.
 - C-stores: minutes by hour for the latest 49 days are worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`lead`, no names). Burger Kings: from the punches already loaded.
+- **Set manager hours** (Settings → Stores → Manager hours at C-stores, saved as `cstoreMgrHours` in `config/app`): per Director over C-stores, or per District Manager with no Director, either "Around the clock" (the rule above) or set hours for Monday to Friday, Saturday and Sunday. Any one store can have its own under "Stores that differ". With set hours, the flag, the District Manager's and Director's cards and Coverage only look at those hours: a day is short when managers were on for under 80% of its hours, and a day set to 0 never counts. The same quarter of the days, 6 weeks and clean week apply. Until someone saves the list, `SET` in `cstore.js` holds one Director's stores at 10 hours Monday to Friday and 5 on Saturday.
+- When a GM usually starts comes from their own punches (the middle first clock-in, weekdays and Saturday). It's shown in Coverage and Settings and doesn't change the alert.
 - Tests: `node --test tests/shiftlead.test.js`.
 
 **Days and nights** (`shifts.js`): Bench Plan splits each Burger King hire count by shift ("Hire 5 team members: 4 for nights, 1 for days"), warns when the total is full but one shift is short by about 2 or more, and warns when our longest-serving people mostly work one shift. Person tiles say "Usually days", "Usually nights" or "Days and nights" (8 or more shifts; three quarters of their hours on one side of 4 PM). It comes from the latest 6 weeks of punches, so it's when people have worked, not when they're available.
@@ -112,6 +119,16 @@ Unlock editing, then go to Labor → **Import labor CSVs** and drop the new `Tim
 Nothing is written until **Apply to database**. The first import is the baseline roster.
 
 Either import screen takes any file LeadMi loads. A file dropped on the wrong one opens in the right one, right away if it came alone, or after **Apply** if the screen has files of its own.
+
+## Sales, week by week
+
+The Sales tab opens on this week (C-stores: the last full week). `saleswhen.js` holds the back and forward buttons: a week or a year at a time, back to the oldest sales loaded and up to a year ahead. The week stays picked as you move between Directors, District Managers and stores, and covers Burger Kings (`drawWeek` in `home.js`) and C-stores (`weekHtml` in `cstore-sales.js`).
+- Another week shows its sales beside the same week last year and two years ago (364 and 728 days back, Monday to Monday), day by day. A week still to come has blank sales with the past years filled in. At one Burger King, weeks up to about 6 weeks ahead also get LeadMi's forecast and suggested labor in columns of their own, and past weeks get hours worked and BK Ideal hours where the Labor Variance report covers them.
+- A Burger King's plan has a Daily / Weekly switch: the day by hour, or the week by day beside last year. The browser remembers the pick.
+- Burger King's change counts only stores and days with sales in both years, and leaves out holidays. A total from fewer stores says so ("3 of 4 stores").
+- C-stores compare only stores with every day in both weeks. A week still going is compared over the days loaded so far.
+- Days that aren't loaded, closed days and sales that couldn't be read each say so.
+- Tests: `node --test tests/saleswhen.test.js`.
 
 ## Sales history
 

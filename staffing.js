@@ -1142,7 +1142,7 @@
   // Hours with no manager, and hours that can't tell. r: a store, or several added up (covAgg)
   function gapPill(r, unit, what, none) {
     if (!r.hasPunches) return `<span class="pill na">No punches in these dates</span>`;
-    const u = n => (n === 1 ? unit : unit + "s") + (r.gapWk ? " a week" : ""), m = r.maybeHours, why = [r.gapWk ? "An average week of the latest 6 full weeks." : "", r.gapRed ? "" : r.gapFew ? "Fewer than 4 weeks of punches, too few to judge." : "Red starts at 5% of the hours people are on the clock."].filter(Boolean).join("\n");
+    const u = n => (n === 1 ? unit : unit + "s") + (r.gapWk ? " a week" : ""), m = r.maybeHours, why = [r.gapWk ? "An average week of the latest 6 full weeks." : "", r.gapRed ? "" : r.gapFew ? "Fewer than 4 weeks of punches, too few to judge." : r.plan ? "Red starts at a quarter of the days short." : "Red starts at 5% of the hours people are on the clock."].filter(Boolean).join("\n");
     return (r.gapHours ? `<span class="pill ${r.gapRed ? "bad" : "na"} stf-tp" tabindex="0" data-tip="${esc(why)}">${r.gapHours.toLocaleString()} ${u(r.gapHours)} ${what}</span>` : m ? "" : `<span class="pill ok">${none}</span>`)
       + (m ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(MAYBE)}">${m.toLocaleString()} ${u(m)} can't tell</span>` : "");
   }
@@ -1154,10 +1154,10 @@
   // The same box on an opened C-store (cstore.js), from the hours saved with its turnover numbers
   function csCover(code) {
     const x = global.LMShiftLead ? LMShiftLead.cover(code) : null; if (!x) return "";
-    return covBox({ num: code, hasPunches: true, gapHours: x.gap, maybeHours: x.maybe, gapRed: x.red, gapFew: x.few, gapWk: true, gapByDowHour: x.byDowHour, heat: x.heat }, { hFrom: x.from, hTo: x.to, hWeeks: x.weeks });
+    return covBox({ num: code, hasPunches: true, gapHours: x.gap, maybeHours: x.maybe, gapRed: x.red, gapFew: x.few, gapWk: true, plan: x.plan, gapByDowHour: x.byDowHour, heat: x.heat }, { hFrom: x.from, hTo: x.to, hWeeks: x.weeks });
   }
   function covBox(r, res) {
-    const when = res.hFrom ? `${fmtDay(res.hFrom)} – ${fmtDay(res.hTo)}${res.hWeeks ? ` (${res.hWeeks} week${res.hWeeks === 1 ? "" : "s"})` : ""}` : "", pill = gapPill(r, "hour", "with crew and no manager", "A manager on every hour");
+    const when = res.hFrom ? `${fmtDay(res.hFrom)} – ${fmtDay(res.hTo)}${res.hWeeks ? ` (${res.hWeeks} week${res.hWeeks === 1 ? "" : "s"})` : ""}` : "", pill = gapPill(r, "hour", r.plan ? "short on manager hours" : "with crew and no manager", r.plan ? "✓ Manager hours met" : "A manager on every hour");
     return `<details class="stf-covtile" data-covtile ${state.covOpen || state.view === "coverage" ? "open" : ""}><summary><span class="car">▸</span><b>Hour-by-hour coverage</b>${pill}<span class="stf-note">${esc(when)}</span><span class="grow"></span></summary>
       <div class="stf-covbody">${heatInner(r, res)}</div></details>`;
   }
@@ -1701,7 +1701,7 @@
 
   // Hour-by-hour coverage for one store (managers, crew, hours with no manager), shared by the old coverage view and the Bench Plan sheet.
   function heatInner(r, res) {
-    const H = r.heat, mode = state.heatMode; if (!H) return '<div class="stf-empty">No full week of punches yet.</div>';
+    const H = r.heat, mode = r.plan && state.heatMode === "gap" ? "mgr" : state.heatMode; if (!H) return '<div class="stf-empty">No full week of punches yet.</div>';
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
     let max = 0; grid.forEach(row => row.forEach(v => { if (v > max) max = v; }));
     if (mode === "gap") max = Math.max(max, ...H.n);   // full red is every week, so one day in 6 weeks stays pale
@@ -1721,13 +1721,13 @@
     const byHour = {}; Object.entries(r.gapByDowHour).forEach(([k, n]) => { const h = k.split("|")[1]; byHour[h] = (byHour[h] || 0) + n; });
     const worst = Object.entries(byHour).filter(x => x[1] > 1).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(([h, n]) => `${hourLabel(+h)}m (${n} day${n === 1 ? "" : "s"})`);
     return `${global.LMShiftLead ? LMShiftLead.table(fmNumOf(r.num)) : ""}<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average${res.hFrom ? ", " + fmtDay(res.hFrom) + " – " + fmtDay(res.hTo) : " per day"}</span></h4>
-          <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
+          <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button>${r.plan ? "" : `<button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button>`}</div></div></div>
         <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
         <div class="stf-sec stf-legend">
           ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
-            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>Often no manager: 2 or more of that weekday, and at least a quarter of them</span>`}
+            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span>${r.plan ? "" : `<span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>Often no manager: 2 or more of that weekday, and at least a quarter of them</span>`}`}
         </div>
-        <div class="stf-sec"><h4><span>Hours with no manager${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more${r.gapWk ? " a week" : ""} can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs${r.gapWk ? " a week" : ""}</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.gapHours ? "No hour of the day was without a manager more than once." : r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}
+        ${r.plan ? "" : `<div class="stf-sec"><h4><span>Hours with no manager${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more${r.gapWk ? " a week" : ""} can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs${r.gapWk ? " a week" : ""}</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.gapHours ? "No hour of the day was without a manager more than once." : r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}`}
 </div>
 `;
   }

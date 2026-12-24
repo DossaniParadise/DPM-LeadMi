@@ -108,7 +108,7 @@ test("money orders compare how many were sold, over stores with both weeks compl
 test("last year's week total stands in when its days aren't loaded", () => {
   const h = n => Array(24).fill(n), doc = { traffic: { a: { from: "2025-12-15", to: "2025-12-21", h: h(10) }, b: { from: "2025-12-16", to: "2025-12-22", h: h(9) }, c: { from: "2025-06-23", to: "2025-12-21", h: h(99) } } };
   assert.deepEqual(V.weekTotals(doc), { "2025-12-15": 240 }); assert.deepEqual(V.weekTotals(null), {});
-  const now = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-14", k), { t: 40, i: 5, s: "" }])), D = { A: now, B: now }, t = V.together(D, ["A", "B"], "2026-12-14", { A: V.weekTotals(doc) });
+  const now = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-14", k), { t: 40, i: 5, s: "" }])), D = { A: now, B: now }, t = V.together(D, ["A", "B"], "2026-12-14", 7, { A: V.weekTotals(doc) });
   assert.deepEqual([t.tnow, t.twas, t.tcompared, t.t], [280, 240, 1, 560], "only the store with a last year is compared");
   assert.equal(V.together(D, ["A", "B"], "2026-12-14").tvs, null);
 });

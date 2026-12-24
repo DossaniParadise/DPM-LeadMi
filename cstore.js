@@ -62,6 +62,18 @@
   function rows(S) { const s = S || now(), me = real() || now() || s; return ROWS.filter(r => canSee(r, s) && canSee(r, me)); }
   const key = () => { const S = now(), R = real(); return [stamp, S ? S.email + "/" + S.role + "/" + (S.refId || "") : "", R ? R.email : ""].join("~"); };
 
+  /* Manager hours, from Settings → Stores: stores where a manager works set hours instead of being on around the clock. Per Director, or per District
+     Manager where there's no Director, and any one store can have its own: { FindMi id or store code: hours per weekday, Sunday first; [] is around the clock }. SET is what's there until someone saves that list. */
+  const SET = { "-OtoOWO2EWnAg4xK2AYx": [0, 10, 10, 10, 10, 10, 5] };
+  const mgrBook = () => { try { return (typeof config !== "undefined" && config && config.cstoreMgrHours) || SET; } catch (e) { return SET; } };
+  const leadId = r => r.doIds[0] || r.dmIds[0] || "", hoursFor = id => { const h = id ? mgrBook()[id] : null; return Array.isArray(h) && h.length === 7 ? h.map(x => +x || 0) : null; };
+  const mgrHours = code => { const r = ROWS.find(x => x.code === code); return r ? hoursFor(code in mgrBook() ? code : leadId(r)) : null; };
+  function mgrLeads() {   // the rows in Settings
+    const by = {}; ROWS.forEach(r => { const id = leadId(r); if (id) (by[id] = by[id] || { id, name: r.do || r.dm, stores: [], hours: hoursFor(id) }).stores.push({ code: r.code, name: r.name, own: r.code in mgrBook(), hours: mgrHours(r.code) }); });
+    Object.values(by).forEach(x => x.stores.sort((a, b) => a.name.localeCompare(b.name)));
+    return Object.values(by).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /* ---------- their people ---------- */
   const JOBS = ["General Manager", "Assistant General Manager", "Shift Manager", "Team Member"];
   // HR report rows by C-store code. Someone listed above store level (a District Manager on a store's payroll) isn't on its team.
@@ -131,7 +143,8 @@
     return mo < 1 ? "new" : mo >= 12 ? (mo / 12).toFixed(1) + " years" : plural(+mo.toFixed(0), "month");
   }
   function panel(n) {
-    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${sales().slot("panel", [n.num])}`; }
+    const stepped = root.LMSalesWhen && root.LMSalesWhen.week();   // the next 7 days don't belong above another week
+    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div><div data-whenrow></div>${root.LMCForecast && !stepped ? root.LMCForecast.slot(n.num) : ""}${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), L = people(n.num), byJob = jobsIn(L);
     if (root.LeadMiStaffing && root.LeadMiStaffing.css) root.LeadMiStaffing.css();
     const tile = (name, sub, pill, pay) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}${pay || ""}${pill || ""}</div></div>`;
@@ -145,6 +158,6 @@
         <div class="org-acts"><span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       <div class="stf-board cs-board">${BOXES.map(([k, title, job]) => box(k, title, job || title)).join("")}${byJob.filter(x => !JOBS.includes(x.job)).map(x => box("other", x.job, x.job)).join("")}</div>${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
-  root.LMCStore = { book, finder, oldNames: olds, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
+  root.LMCStore = { book, finder, oldNames: olds, mgrBook, mgrHours, mgrLeads, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, card, note, panel, codeOf, codeByName, isCStore, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);
