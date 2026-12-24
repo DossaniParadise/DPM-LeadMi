@@ -541,8 +541,8 @@
     const t = ` tabindex="0" data-tip="${esc(varianceTip(s))}"`;
     if (s.T && s.T.counting) return `<span class="stf-gap"${t}>Counting…</span>`;
     const up = upCount(s);
-    return (short ? `<span class="stf-gap need"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over"${t}>${extra} extra</span>` : `<span class="stf-gap ok"${t}>✓ Full</span>`)
-      + (up ? ` <span class="stf-gap up"${t}>⬆ ${up} to consider promoting</span>` : "");
+    return (short ? `<span class="stf-gap need" data-rank="hire" data-rankv="${short}"${t}>⚠ Hire ${short}</span>` : extra ? `<span class="stf-gap over" data-rank="hire" data-rankv="${-extra}"${t}>${extra} extra</span>` : `<span class="stf-gap ok" data-rank="hire" data-rankv="0"${t}>✓ Full</span>`)
+      + (up ? ` <span class="stf-gap up" data-rank="promo" data-rankv="${up}" data-rank0${t}>⬆ ${up} to consider promoting</span>` : "");
   }
   function gapCell(n, tipText) {
     const t = tipText ? ` tabindex="0" data-tip="${esc(tipText)}"` : "";
@@ -660,7 +660,7 @@
   function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
     const p = Math.round(w.pct * 100), t = idealTip(w, who, more);
-    const a = ` class="stf-tp" tabindex="0" data-tip="${esc(t)}"`;
+    const a = ` class="stf-tp" data-rank="ideal" data-rankv="${w.pct}" tabindex="0" data-tip="${esc(t)}"`;
     return `<b style="color:var(${LMTone.ideal(w.pct) === "bad" ? "--bad,#b91c1c" : "--ok,#15803d"})"${a}>${p > 3 ? `▲ ${p}% over` : p < -3 ? `▼ ${-p}% under` : "✓ on Ideal"}</b>`;
   }
   function idealSum(list) {
@@ -1024,8 +1024,8 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
         return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
-          <div class="foot"><span>Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target} · team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span><span>${storeGap(st)}</span></div>
-          ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `${st.counts.R + st.counts.R1} ready` : ""}${st.counts.AR ? ` · <span class="c-bad">${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
+          <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span><span>${storeGap(st)}</span></div>
+          ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `<span data-rank="ready" data-rank0>${st.counts.R + st.counts.R1} ready</span>` : ""}${st.counts.AR ? ` · <span class="c-bad" data-rank="risk" data-rank0>${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
       focus: f => { const a = benchFor(f, listOf(f)), T = benchTips(f, byNum, a); if (f.kind === "dm") return dmRows(f, byNum, a, T, true); return leaderRows(f, byNum, true) + foot(a, T); },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
@@ -1143,7 +1143,7 @@
   function gapPill(r, unit, what, none) {
     if (!r.hasPunches) return `<span class="pill na">No punches in these dates</span>`;
     const u = n => (n === 1 ? unit : unit + "s") + (r.gapWk ? " a week" : ""), m = r.maybeHours, why = [r.gapWk ? "An average week of the latest 6 full weeks." : "", r.gapRed ? "" : r.gapFew ? "Fewer than 4 weeks of punches, too few to judge." : r.plan ? "Red starts at a quarter of the days short." : "Red starts at 5% of the hours people are on the clock."].filter(Boolean).join("\n");
-    return (r.gapHours ? `<span class="pill ${r.gapRed ? "bad" : "na"} stf-tp" tabindex="0" data-tip="${esc(why)}">${r.gapHours.toLocaleString()} ${u(r.gapHours)} ${what}</span>` : m ? "" : `<span class="pill ok">${none}</span>`)
+    return (r.gapHours ? `<span class="pill ${r.gapRed ? "bad" : "na"} stf-tp" data-rank="gap" data-rankv="${r.gapHours}" tabindex="0" data-tip="${esc(why)}">${r.gapHours.toLocaleString()} ${u(r.gapHours)} ${what}</span>` : m ? "" : `<span class="pill ok" data-rank="gap" data-rankv="0">${none}</span>`)
       + (m ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(MAYBE)}">${m.toLocaleString()} ${u(m)} can't tell</span>` : "");
   }
   const MAYBE = "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.";
@@ -1828,7 +1828,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         return `<div class="sub">GM ${who(r.gm, "GM")}<br>AGM ${who(r.agm, "AGM")}</div>
           <div class="stf-pills">${gapPill(r, "hour", "no manager", "✓ Always a manager")}${statusChip(r)}</div>
-          <div class="foot"><span>Shift managers ${r.shift.length}/${r.targets.shift} · crew ${r.crew.length}</span><span>${r.ready.length ? `${r.ready.length} ready` : ""}</span></div>`;
+          <div class="foot"><span><span data-rank="shift">Shift managers ${r.shift.length}/${r.targets.shift}</span> · <span data-rank="crew">crew ${r.crew.length}</span></span><span>${r.ready.length ? `<span data-rank="ready" data-rank0>${r.ready.length} ready</span>` : ""}</span></div>`;
       },
       focus: f => { const a = covAgg(listOf(f)); return `<div class="fm"><div class="stf-pills">${covPills(a)}</div><span class="sub">Shift managers ${a.shift}/${a.target}</span></div>`; },
       chip: n => { const r = byNum[n.num]; return !r || !r.hasPunches ? "" : r.gapHours ? `<span${r.gapRed ? ' class="c-bad"' : ""}>${r.gapHours} h</span>` : r.maybeHours ? "?" : '<span class="c-ok">✓</span>'; },

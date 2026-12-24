@@ -230,7 +230,7 @@
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store sales
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading sales…</span></div></div>`;
   function fill(el) {
-    el.querySelectorAll("[data-cssales]").forEach(s => html(s.dataset.cssales, s.dataset.codes.split(",").filter(Boolean)).then(h => { s.innerHTML = h; })
+    el.querySelectorAll("[data-cssales]").forEach(s => html(s.dataset.cssales, s.dataset.codes.split(",").filter(Boolean)).then(h => { s.innerHTML = h; if (root.LMSort) root.LMSort.dress(s.closest("[data-sortable]")); })
       .catch(e => { console.warn("C-store sales", e); s.innerHTML = `<div class="foot"><span>Couldn't load sales. Reload to try again.</span></div>`; }));
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });

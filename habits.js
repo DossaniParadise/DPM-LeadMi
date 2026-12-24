@@ -82,7 +82,7 @@
   const get = num => !canSee() ? null : isCs(num) ? (root.LMTurnover ? root.LMTurnover.clock(num) : null) : bk(num);
   const gradeOf = num => grade(get(num));
   const TONE = { poor: "bad", fair: "warn", good: "ok" };
-  const badge = (text, tone, tip) => `<span class="pill ${tone} tmtip lm-habit" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
+  const badge = (text, tone, tip, v) => `<span class="pill ${tone} tmtip lm-habit"${v == null ? "" : ` data-rank="habit" data-rankv="${v}"`} style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
   const WORDS = { missed: n => `${n} missed a clock-in or clock-out`, edited: n => `${n} typed in by a manager`, typed: n => `${n} with hours but no clock times`, auto: n => `${n} look${n === 1 ? "s" : ""} auto-filled` };
   const reasons = o => KINDS.filter(k => o[k]).map(k => WORDS[k](o[k]));
   const RULE = `Poor is ${pct(POOR)} of shifts or more. Good is under ${pct(FAIR)}.`;
@@ -93,7 +93,7 @@
   // one store
   function pill(num, opened) {
     const s = get(num), g = grade(s); if (!g) return "";
-    return badge(`Clock-ins: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"));
+    return badge(`Clock-ins: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"), s.of ? s.bad / s.of : null);
   }
   // a District Manager's stores together (a node from org.js), for their card (dmcard.js): how many are poor, or fair when none are
   function group(n) {

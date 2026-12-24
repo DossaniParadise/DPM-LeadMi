@@ -77,7 +77,7 @@
     csStart(); const L = CS && (CS.open || {})[code]; if (!L || !L.length || !(root.LMClock && root.LMClock.canSee())) return "";
     const nice = s => { const [l, f] = s.split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
     const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${nice(x.name)}, ${day(x.date)}: ${x.a == null ? `out at ${clock(x.b)}, no clock-in` : `in at ${clock(x.a)}, no clock-out`}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
-    return `<span class="pill warn tmtip lm-open" style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
+    return `<span class="pill warn tmtip lm-open" data-rank="open" data-rank0 style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
   // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
   function tone(s, pace) {
@@ -92,7 +92,7 @@
       pace ? `Average for our ${kind} over the same time: ${pct(pace * s.days)}.` : "",
       `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
       auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
-    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
   }
 
   /* ---------- the app's data ---------- */
