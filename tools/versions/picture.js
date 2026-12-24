@@ -50,7 +50,7 @@ async function picture(before, after, pr) {
   const v = +(fs.readFileSync(path.join(after, "index.html"), "utf8").match(/LEADMI_VERSION = "(\d+)"/) || [])[1];
   const doc = global.document; global.document = { readyState: "loading", addEventListener() {} };   // sales.js expects a page
   const co = require("./company.js")(require(path.resolve(after, "sales.js"))); global.document = doc;
-  const br = await chromium.launch();
+  const br = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   try {
     const [A, B] = await Promise.all([shoot(br, before, co), shoot(br, after, co)]), p = await br.newPage(), cmp = (a, b) => p.evaluate(compare, [a && a.toString("base64"), b.toString("base64"), W * DPR, H * DPR]);
     const crop = async b => { const q = await br.newPage(); await q.setViewportSize({ width: W * DPR, height: H * DPR }); await q.setContent(`<body style="margin:0"><img style="display:block" src="data:image/png;base64,${b.toString("base64")}">`); const o = await q.screenshot(); await q.close(); return o; };

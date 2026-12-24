@@ -1,6 +1,6 @@
 # After each merge to main: pictures the new version with a made-up company and saves it for the slideshow behind the version badge,
 # which only itsupport@ can open (versions.js, tools/versions/picture.js, api/versions.js).
-# The pictures are made in one job and saved in another, so the job that installs a browser can't get the token that saves.
+# The pictures are made in one job and saved in another, so the job that installs Playwright can't get the token that saves.
 name: Version slideshow
 on:
   push: { branches: [main] }
@@ -22,6 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
+          CHROME: /usr/bin/google-chrome   # already on GitHub's machines, so no minutes go on installing one
         run: |
           ver() { grep -oE 'LEADMI_VERSION = "[0-9]+"' | grep -oE '[0-9]+'; }
           new=$(ver < index.html); old=$(git show "$BEFORE:index.html" | ver)
@@ -30,7 +31,6 @@ jobs:
           git archive "$BEFORE" | tar -x -C "$RUNNER_TEMP/before"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$new" > "$RUNNER_TEMP/pr.json"
           npm install --silent --no-save --prefix "$RUNNER_TEMP/npm" playwright@1.63.0
-          "$RUNNER_TEMP/npm/node_modules/.bin/playwright" install --with-deps chromium > /dev/null
           NODE_PATH="$RUNNER_TEMP/npm/node_modules" node tools/versions/picture.js "$RUNNER_TEMP/before" . "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/version.json"
           echo "made=yes" >> "$GITHUB_OUTPUT"
       - if: steps.pic.outputs.made
