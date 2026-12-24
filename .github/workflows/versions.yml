@@ -5,7 +5,8 @@ name: Version slideshow
 on:
   push: { branches: [main] }
 permissions: {}
-concurrency: { group: versions-${{ github.sha }} }
+concurrency:
+  group: "versions-${{ github.sha }}"
 jobs:
   picture:
     runs-on: ubuntu-latest
@@ -34,7 +35,10 @@ jobs:
           echo "made=yes" >> "$GITHUB_OUTPUT"
       - if: steps.pic.outputs.made
         uses: actions/upload-artifact@v4
-        with: { name: version, path: "${{ runner.temp }}/version.json", retention-days: 1 }
+        with:
+          name: version
+          path: "${{ runner.temp }}/version.json"
+          retention-days: 1
   save:
     needs: picture
     if: needs.picture.outputs.made
