@@ -213,7 +213,7 @@
     rows.slice(hi + 1).forEach(r => {
       const name = String((r || [])[store] == null ? "" : r[store]).trim(); if (!name || /^totals?$/i.test(name)) return;
       const iso = isoDate(r[date]); if (!iso) { bad++; return; }
-      const code = codeOf(name); if (!code) { strangers.add(name); return; }
+      const code = codeOf(name); if (!code) { if (code !== null) strangers.add(name); return; }
       const x = { code, iso }; cols.forEach(([k, j]) => x[k] = num(r[j]));
       if (part === "sales") x.entered = !/not entered/i.test(String(notes < 0 || r[notes] == null ? "" : r[notes]));
       out.push(x);
@@ -264,7 +264,7 @@
       const r = rows[k] || [], name = String(r[c.store] == null ? "" : r[c.store]).trim(), iso = isoDate(r[c.date]);
       if (!name && !iso) continue;
       if (!name || !iso) { bad++; continue; }
-      const code = codeOf(name); if (!code) { strangers.add(name); continue; }
+      const code = codeOf(name); if (!code) { if (code !== null) strangers.add(name); continue; }
       const st = c.st < 0 ? "" : norm(r[c.st]);
       if (st === "before first sale") { before++; continue; }
       const x = {}; ["i", "lo", "li", "mc", "ma", "mf"].forEach(j => x[j] = num(r[c[j]]));
@@ -290,7 +290,7 @@
       const r = rows[k] || [], cell = j => String(r[c[j]] == null ? "" : r[c[j]]).trim(); if (r.every(v => !String(v == null ? "" : v).trim())) continue;
       const name = cell("store"), a = isoDate(r[c.from]), b = isoDate(r[c.to]), hour = cell("hour"), n = cell("n").replace(/,/g, "");
       if (!name || !a || !b || a > b || !/^([01]?\d|2[0-3])$/.test(hour) || !/^\d+(\.0+)?$/.test(n)) { bad++; continue; }
-      const code = codeOf(name); if (!code) { strangers.add(name); continue; }
+      const code = codeOf(name); if (!code) { if (code !== null) strangers.add(name); continue; }
       const p = a + "_" + b, key = code + "|" + p + "|" + +hour; if (seen.has(key)) { dupes++; continue; } seen.add(key);
       const d = docs[code + "_traffic"] || (docs[code + "_traffic"] = { store: code, cs: true, traffic: {} });
       (d.traffic[p] || (d.traffic[p] = { from: a, to: b, h: Array(24).fill(0) })).h[+hour] = +n; total += +n;
@@ -328,7 +328,7 @@
       const r = rows[k] || [], cell = j => String(r[c[j]] == null ? "" : r[c[j]]).trim(); if (r.every(v => !String(v == null ? "" : v).trim())) continue;
       const name = cell("store"), iso = isoDate(r[c.date]), hour = hourOf(cell("hour")), n = cell("n").replace(/,/g, "");
       if (!name || !iso || hour < 0 || !/^(\d+(\.0+)?)?$/.test(n)) { bad++; continue; }
-      const code = codeOf(name); if (!code) { strangers.add(name); continue; }
+      const code = codeOf(name); if (!code) { if (code !== null) strangers.add(name); continue; }
       const id = code + "|" + iso, H = by.get(id) || by.set(id, Array(24).fill(null)).get(id); if (H[hour] != null) dupes++; H[hour] = +n || 0;
     }
     const full = {}; by.forEach((H, id) => { if (!H.includes(null) && H.some(v => v)) (full[id.split("|")[0]] = full[id.split("|")[0]] || []).push(H); });
@@ -370,7 +370,7 @@
     const by = {}, seen = new Set(), strangers = {}, people = new Set(), left = { off: 0, open: 0, today: 0, future: 0, bad: 0, dupes: 0 }; let from = "", to = "", n = 0, hours = 0, typed = 0;
     for (let k = hi + 1; k < rows.length; k++) {
       const R = rows[k] || [], cell = j => String(R[c[j]] == null ? "" : R[c[j]]).trim(), place = cell("store"); if (!place && !cell("last")) continue;
-      const code = codeOf(place); if (!code) { strangers[place || "no store"] = (strangers[place || "no store"] || 0) + 1; continue; }
+      const code = codeOf(place); if (!code) { if (code !== null) strangers[place || "no store"] = (strangers[place || "no store"] || 0) + 1; continue; }
       const a = clock(cell("a")), b = clock(cell("b")), kind = cell("code").toUpperCase(), hrs = Math.round((parseFloat(cell("hrs")) || 0) * 100) / 100;
       if (a && a.d > today) { left.future++; continue; }
       if (a) { if (!from || a.d < from) from = a.d; if (!to || a.d > to) to = a.d; }

@@ -121,7 +121,8 @@ function coachIds(r) {
 }
 const divisionOf = r => String(r.division || "").trim() || (/burger\s*king|\bbk\b/i.test(r.storeName || "") ? "bk" : "");
 /** C-stores, car washes included, go by a code (PQS05, STS, PCW01), the same one cstore.js makes, because both are numbered from 1. */
-const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim());
+const GONE = ["nvs", "nashville", "nashvillestore"], gone = s => GONE.includes(lc(s).replace(/[^a-z0-9]/g, ""));   // in FindMi but never in LeadMi, same as cstore.js
+const isCStore = r => /^(cstore|carwash)$/.test(String(r.division || "").trim()) && !gone(r.storeNumber) && !gone(r.storeName);
 function cstoreCode(r) {
   const raw = String(r.storeNumber || "").replace(/[^a-z0-9]/gi, "").toUpperCase(), d = digits(raw);
   if (/quick\s*stop/i.test(r.storeName || "") && d) return "PQS" + d.padStart(2, "0");

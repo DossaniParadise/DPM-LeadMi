@@ -9,16 +9,20 @@ const M = {
   restaurants: [
     { division: "cstore", storeName: "Paradise Quick Stop #05", storeNumber: "#05", assignedAreaCoachIds: ["a"], assignedDirectorId: "d1" },
     { division: "cstore", storeName: "Scarborough Travel Stop", storeNumber: "#STS", assignedAreaCoachIds: ["b"] },
-    { division: "cstore", storeName: "Nashville Store", storeNumber: "NVS", assignedDirectorId: "d1" },
+    { division: "cstore", storeName: "Lakeview Store", storeNumber: "LVS", assignedDirectorId: "d1" },
+    { division: "cstore", storeName: "Nashville Store", storeNumber: "NVS", assignedDirectorId: "d1" },   // never in LeadMi
     { division: "carwash", storeName: "Paradise Car Wash #1", storeNumber: "#01", assignedAreaCoachIds: ["b"] }, { division: "bk", storeName: "Burger King", storeNumber: "#101" }],
 };
 C.build(M);
 const office = { role: "support", scope: "all" };
 test("only C-stores and car washes, by code, under FindMi's Director and District Manager", () => {
-  assert.deepEqual(C.rows(office).map(r => [r.code, r.do, r.dm]), [["PQS05", "Dee", "Ann"], ["STS", "", "Bob"], ["NVS", "Dee", ""], ["PCW01", "", "Bob"]]);
+  assert.deepEqual(C.rows(office).map(r => [r.code, r.do, r.dm]), [["PQS05", "Dee", "Ann"], ["STS", "", "Bob"], ["LVS", "Dee", ""], ["PCW01", "", "Bob"]]);
+});
+test("the Nashville store is never in LeadMi, and files that still have it skip it without a word", () => {
+  assert.equal(C.find("NVS"), null); assert.deepEqual(["Nashville Store", "NVS", "Somewhere Else"].map(C.codeByName), [null, null, ""]);
 });
 test("each person sees only their own", () => {
-  assert.deepEqual(codes({ role: "director", scope: "stores", refId: "fm_d1" }), ["PQS05", "NVS"]);
+  assert.deepEqual(codes({ role: "director", scope: "stores", refId: "fm_d1" }), ["PQS05", "LVS"]);
   assert.deepEqual(codes({ role: "director", scope: "stores", refId: "fm_d2" }), []);
   assert.deepEqual(codes({ role: "coach", scope: "stores", refId: "fm_b" }), ["STS", "PCW01"]);
   assert.deepEqual(codes({ role: "manager", scope: "stores", refId: "store_101" }), []);
@@ -51,7 +55,7 @@ test("the toggle shows one kind of store at a time, and only to someone with bot
   globalThis.PLACE = {}; const nums = () => LMOrg.stores().map(s => s.num).sort();
   assert.match(LMOrg.chart({}), /data-orgshow="ff"/); assert.equal(nums().length, 5);
   LMOrg.setShow("ff"); assert.deepEqual(nums(), ["101"]); assert.equal(LMOrg.atCs(), false); assert.doesNotMatch(LMOrg.chart({}), /C-stores?, not in/);
-  LMOrg.setShow("cs"); assert.deepEqual(nums(), ["NVS", "PCW01", "PQS05", "STS"]); assert.equal(LMOrg.atCs(), true);
+  LMOrg.setShow("cs"); assert.deepEqual(nums(), ["LVS", "PCW01", "PQS05", "STS"]); assert.equal(LMOrg.atCs(), true);
   LMOrg.go({ store: "101" }); assert.equal(nums().length, 5, "opening a hidden store goes back to All");
   LMOrg.setShow("cs"); globalThis.SESSION = { role: "admin", scope: "stores", adminScope: "bk", stores: new Set(["101"]) };
   assert.deepEqual(nums(), ["101"]); assert.doesNotMatch(LMOrg.chart({}), /data-orgshow/);
@@ -96,7 +100,7 @@ test("Consider Promoting? compares C-store people with C-store people in the sam
 });
 test("stores with no District Manager stay under their own Director", () => {
   globalThis.LM = { stores: { 102: { num: "102", name: "Lakeside", dmName: "No District Manager", doName: "Abe" } }, people: {} };
-  for (const [d, num] of [["Dee", "NVS"], ["Abe", "102"]]) {
+  for (const [d, num] of [["Dee", "LVS"], ["Abe", "102"]]) {
     globalThis.PLACE = { do: d, dm: "No District Manager" }; const A = LMOrg.at();
     assert.deepEqual([A.place.do, A.kids.map(k => k.num)], [d, [num]]);
   }
