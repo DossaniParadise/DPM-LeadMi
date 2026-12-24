@@ -52,6 +52,11 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
+**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab: transactions, and hours from the C-store labor rule. The formula and how it was tested are at the top of the file.
+- Needs daily transaction counts from the last 28 days (Sales → Import).
+- Weather comes from `api/weather.js` on the Vercel project `dpm-leadmi`, which reads NOAA's public forecast. It is asked for a date only, never a store. Without it, the forecast uses counts alone and says so.
+- Ice and snow only show a warning; they don't change the numbers.
+
 **How much data an alert needs**: people, hours and labor alerts go by the latest 6 full weeks (Monday to Sunday) and need at least 4 of them, so one odd day or week doesn't alert. With less, LeadMi says there's too little to judge. A new problem therefore takes a few weeks to show. For clock-ins and shifts with no manager, one clean week still clears the badge. Short on purpose: this week's overtime watch, upcoming busy days, and the list of C-store punches with a missing time (30 days).
 
 **Turnover** (`turnover.js`): a badge on each store in Bench Plan, from punches alone. Someone with no punches at any store for 6 weeks left on their last punch, so the period ends 6 weeks before the newest punches and goes back a year, or to where the punches start (the badge says how long). The number is people who left ÷ the store's usual headcount. Salaried managers, moves between our stores, people who came back and people marked "still employed" aren't counted. Red or green means clearly off the average of its own kind, Burger Kings or C-stores. Stores with fewer than 4 people, under 4 weeks of punches, or no recent punches get no badge.
