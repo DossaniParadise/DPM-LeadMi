@@ -154,6 +154,18 @@
   const slot = code => `<div data-csplan="${esc(code)}"></div>`;
   // the store's hours against its limit, for the store page's header; "not set up yet" until a plan is loaded
   const badge = code => `<span class="org-act info" data-cspbadge="${esc(code)}" style="background:var(--surface)">Goals and hours: not set up yet</span>`;
+  /* The store card's hours badge: hourly people's punched hours in an average week of the latest 6 full weeks against the store's weekly
+     limit, both without salaried people (turnover.js works the hours out). Stores with no plan or no limit get none. AT: within this share of
+     the limit counts as at it. */
+  const HRS = { AT: 0.02 };
+  const hrsPill = code => `<span data-csphrs="${esc(code)}" style="display:contents"></span>`;
+  const side = (have, cap) => { const d = Math.round(have - cap); return Math.abs(have - cap) <= cap * HRS.AT ? { k: "at", d: 0 } : d > 0 ? { k: "over", d } : { k: "under", d: -d }; };
+  function hrsFill(s, P) {
+    const V = vsCap(P), T = root.LMTurnover, W = T && T.hrs ? T.hrs(s.dataset.csphrs) : null; s.innerHTML = ""; if (!V || !W) return;
+    const x = side(W.wk, V.cap), text = x.k === "at" ? "Hours at limit" : `${x.d} hrs ${x.k} limit`;
+    const tip = `Hourly people worked ${Math.round(W.wk)} hours in an average week (${W.n} full weeks of punches, ${day(W.from)} – ${day(W.to)}).\nThe store's weekly limit is ${V.cap} hourly hours. Salaried people aren't counted in either.\nWithin ${Math.round(HRS.AT * 100)}% of the limit counts as at it.`;
+    s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
+  }
   function badgeFill(s, P) {
     const V = vsCap(P), w = P ? weekOf(P).hourly : 0;
     if (!P) return;
@@ -162,6 +174,7 @@
     s.dataset.tip = `Hourly hours a week in the store's coverage plan${V ? `, against the limit its Director or District Manager set (${V.cap})` : ""}. Salaried hours don't count. Hiring goals aren't set up for C-stores yet.`;
   }
   function fill(el) {
+    (el || document).querySelectorAll("[data-csphrs]").forEach(s => load(s.dataset.csphrs).then(P => P && hrsFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-cspbadge]").forEach(s => load(s.dataset.cspbadge).then(P => badgeFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; })
       .catch(e => { console.warn("C-store plan", e); s.innerHTML = box(s.dataset.csplan, '<p class="csp-note">Couldn\'t load the plan. Reload to try again.</p>'); }));
@@ -341,6 +354,6 @@
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { badge, GROUPS, mixed, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { badge, hrsPill, HRS, side, GROUPS, mixed, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);
