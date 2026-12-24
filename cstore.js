@@ -129,7 +129,7 @@
   const none = `<span class="pill na" tabindex="0" data-tip="Goals and hours for C-stores aren't in LeadMi yet.">No data yet</span>`;
   const mgrs = r => r.managers.slice().sort((a, b) => /^gm$/i.test(b.title) - /^gm$/i.test(a.title)).map(m => esc(`${m.title ? m.title + " " : ""}${nice(m.name)}`)).join("<br>");
   const rowOf = n => ROWS.find(r => r.code === n.stores[0].num) || { managers: [] };
-  // the Sales tab says sales, every other tab says people
+  // the Traffic tab says traffic, every other tab says people
   const sales = () => { try { return typeof currentTab !== "undefined" && currentTab === "home" && root.LMCSales ? root.LMCSales : null; } catch (e) { return null; } };
   const codes = n => n.stores.filter(s => s.cs).map(s => s.num);
   function card(n, open) {

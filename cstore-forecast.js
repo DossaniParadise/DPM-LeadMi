@@ -1,4 +1,4 @@
-/* LeadMi: the next 7 days at a C-store: transactions, and the weather's part in them. On an opened C-store's Sales tab.
+/* LeadMi: the next 7 days at a C-store: transactions, and the weather's part in them. On an opened C-store's Traffic tab.
 
    A day's transactions = the store's usual count for that weekday (its last 4, newest counting most: Forecast.recentAt in home.js) × the weather
      Weather   1 − 10% × the chance of rain − 0.5% for each °F the high is below normal (15° at most). Only today and the next 2 days: past
@@ -97,10 +97,10 @@
   function tip(d) {
     if (d.t == null) return "Too few counts on this weekday to say.";
     const L = [`Usual ${lab(d.iso, { weekday: "long" })}: about ${nf.format(d.base)}, from the last 4.`];
-    if (d.lift) L.push(`${d.holiday || "Beside a holiday"}: ${signed(Math.round((d.lift.v - 1) * 100))}, ${d.holiday ? "as sales moved last year" : "half of last year's move"}.`);
+    if (d.lift) L.push(`${d.holiday || "Beside a holiday"}: ${signed(Math.round((d.lift.v - 1) * 100))}, ${d.holiday ? "as this store moved last year" : "half of last year's move"}.`);
     else if (d.holiday) L.push(`${d.holiday}: last year isn't known here, so this is a usual day.`);
     if (d.w) { const p = Math.round((d.wf - 1) * 100); L.push(`Weather: ${d.w[0]}% chance of rain, high ${d.w[1] ? `${Math.abs(d.w[1])}° ${d.w[1] < 0 ? "below" : "above"} normal` : "normal"}: ${p ? signed(p) : "no change"}.`); }
-    if (d.w && d.w[2]) L.push("Ice or snow likely. Sales can fall far below this, and stores may close.");
+    if (d.w && d.w[2]) L.push("Ice or snow likely. Traffic can fall far below this, and stores may close.");
     return L.join("\n");
   }
   function css() {
@@ -111,7 +111,7 @@
   }
   function view(R, note) {
     const wrap = x => `<div class="csf"><div class="csf-t">Next 7 days</div>${x}</div>`, sub = x => `<div class="sub">${x}</div>`;
-    if (R.why) return R.why === "none" ? "" : wrap(sub(R.why === "old" ? `The newest transaction counts are from ${lab(R.asOf, { month: "short", day: "numeric" })}. Load newer ones in Sales → Import to see a forecast.` : "Not enough daily counts for a forecast yet."));
+    if (R.why) return R.why === "none" ? "" : wrap(sub(R.why === "old" ? `The newest transaction counts are from ${lab(R.asOf, { month: "short", day: "numeric" })}. Load newer ones in Settings → Sales history to see a forecast.` : "Not enough daily counts for a forecast yet."));
     const L = R.days, sum = L.reduce((a, d) => a + (d.t || 0), 0), whole = L.every(d => d.t != null), old = gap(R.asOf, L[0].iso) - 1;
     const tile = (d, k) => { const w = words(d.w); return `<div class="csf-c${d.w && d.w[2] ? " ice" : ""}" tabindex="0" data-tip="${esc(tip(d))}"><b>${k ? lab(d.iso, { weekday: "short" }) + " " + +d.iso.slice(8) : "Today"}</b><div class="csf-n">${d.t == null ? "–" : nf.format(d.t)}</div>${d.holiday ? `<div class="w">${esc(d.holiday)}</div>` : ""}${w ? `<div class="w">${w}</div>` : ""}</div>`; };
     return wrap(sub(`${whole ? `About ${nf.format(sum)} transactions. ` : ""}A guide, not a promise.`) + `<div class="csf-d">${L.map(tile).join("")}</div>`

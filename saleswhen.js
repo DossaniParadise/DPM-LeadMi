@@ -63,12 +63,12 @@
       @media (max-width: 620px) { .when .ws { display: inline; } .when { width: 100%; } .when .wd { display: none; } .when .wl { flex: 1 1 0; width: auto; min-width: 0; } .when .wl b { font-size: .76rem; } .when button { min-width: 34px; padding: 0 6px; } .when .now { margin-left: 0; } }`;
     document.head.appendChild(s);
   }
-  // mon: the week on screen; first: the oldest day of sales these stores have; latest: what "no pick" shows here
-  function bar(mon, first, latest) {
+  // mon: the week on screen; first: the oldest day of sales these stores have; latest: what "no pick" shows here; what: "traffic" for C-stores
+  function bar(mon, first, latest, what) {
     css();
     const now = thisWeek(), S = steps(mon, first, now);
     const b = (k, to, html, label, none) => `<button type="button" data-step="${k}" data-when="${to}"${to ? "" : " disabled"} aria-label="${label}" title="${to ? `${label}: ${esc(span(to))}` : none}">${html}</button>`;
-    const old = "No older sales loaded", far = "Goes up to one year ahead";
+    const old = `No older ${what || "sales"} loaded`, far = "Goes up to one year ahead";
     return `<div class="when" role="group" aria-label="Week shown">${b("backYear", S.backYear, `«<span class="wd"> Year</span>`, "Back one year", old)}${b("back", S.back, `‹<span class="wd"> Week</span>`, "Back one week", old)}
       <div class="wl" aria-live="polite"><b>${esc(span(mon))}</b><span>${away(weeksFrom(now, mon))}</span></div>
       ${b("next", S.next, `<span class="wd">Week </span>›`, "Forward one week", far)}${b("nextYear", S.nextYear, `<span class="wd">Year </span>»`, "Forward one year", far)}${mon === latest ? "" : `<button type="button" class="now" data-step="now" data-when="">${latest === now ? `<span class="wd">Back to this week</span><span class="ws">Now</span>` : `<span class="wd">Back to latest</span><span class="ws">Latest</span>`}</button>`}</div>`;

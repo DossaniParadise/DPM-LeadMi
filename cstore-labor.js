@@ -98,7 +98,7 @@
   }
   const picked = k => UI.list.filter(s => UI.pick[s.code] === k);
   function render() {
-    if (!UI.list.length) return draw('<p class="hnote">No C-store traffic loaded yet. Load it under Sales → Import, then come back.</p>');
+    if (!UI.list.length) return draw('<p class="hnote">No C-store traffic loaded yet. Load it under Settings → Sales history, then come back.</p>');
     const S = UI.s, B = UI.saved, well = picked("well"), poor = picked("poor"), changed = S.min !== B.min || S.per !== B.per;
     const row = s => {
       const now = need(s.h, B), after = need(s.h, S), w = s.wk, odd = s.flags.some(f => f.k === "none" || f.k === "short"), off = v => w && !odd ? `<span class="hmuted"> ${pct(v / w - 1)}</span>` : "";
