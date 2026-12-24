@@ -56,6 +56,21 @@
     return { from, to: p.to, days, h, day: h.reduce((a, b) => a + b, 0) };
   }
 
+  // Daily counts -> an average week: each weekday averaged on its own, store by store, then added up. Only counted days
+  // are averaged, so a day without a count is left out, never a zero. A store with no count for some weekday is left out whole.
+  function weekly(byCode, codes, from, to) {
+    const h = Array(7).fill(0), dates = [], per = [];   // h: Monday first
+    codes.forEach(c => {
+      const sum = Array(7).fill(0), n = Array(7).fill(0), mine = [];
+      Object.entries((byCode || {})[c] || {}).forEach(([iso, x]) => { if (!(x.t > 0) || iso < from || iso > to) return; const k = (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7; sum[k] += +x.t; n[k]++; mine.push(iso); });
+      if (n.some(v => !v)) return;
+      sum.forEach((v, k) => h[k] += v / n[k]); per.push(mine.length); dates.push(...mine);
+    });
+    if (!per.length) return null;
+    dates.sort(); const a = dates[0], b = dates[dates.length - 1];
+    return { n: per.length, from: a, to: b, span: Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1, least: Math.min(...per), most: Math.max(...per), h, week: h.reduce((x, y) => x + y, 0) };
+  }
+
   /* ---------- reading it ---------- */
   let idx = null, asked = null, mem = {}, dbp = null;
   const idb = () => dbp || (dbp = new Promise(res => { try { const r = indexedDB.open("leadmi-cs-sales", 1); r.onupgradeneeded = () => r.result.createObjectStore("docs"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }));
@@ -116,19 +131,35 @@
   const avgLine = (t, codes) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`An average day, ${day(t.from)} to ${day(t.to)}, not last week's count.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`)}">Transactions a day <b>${nf.format(t.day)}</b></span><span>average</span></div>`;
   const COVERS = "Counts sales with something other than gas in them. Pay-at-the-pump and gas-only customers aren't counted.";
   const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
-  // an average day, hour by hour: one bar per hour, the busiest one named above
-  function hours(t) {
-    const top = Math.max(...t.h, 0.1), peak = t.h.indexOf(Math.max(...t.h)), n = v => v < 10 ? String(Math.round(v * 10) / 10) : nf.format(v);
-    return `<div style="margin:0 0 16px"><div class="l" style="font-weight:700;margin-bottom:2px">Average transactions by hour</div>
-      <div class="sub" style="margin-bottom:10px">Busiest at ${hour(peak)}, about ${n(t.h[peak])} an hour. Average day, ${day(t.from)} to ${day(t.to)}. ${COVERS}</div>
-      <div style="display:flex;gap:2px;align-items:flex-end;height:120px;border-bottom:1px solid var(--line)">${t.h.map((v, h) => `<div tabindex="0" role="img" aria-label="${hour(h)}: ${n(v)} transactions" data-tip="${hour(h)} to ${hour((h + 1) % 24)}: about ${n(v)} transactions" style="flex:1;height:100%;display:flex;align-items:flex-end"><div style="width:100%;height:${(v / top * 100).toFixed(1)}%;background:var(--navy);opacity:${h === peak ? 1 : .55};border-radius:4px 4px 0 0"></div></div>`).join("")}</div>
-      <div class="sub" aria-hidden="true" style="display:flex;margin-top:4px">${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<span style="flex:1">${hour(h)}</span>`).join("")}</div></div>`;
+  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], VIEW = "leadmi_cs_chart";
+  const view = () => { try { return localStorage.getItem(VIEW) === "week" ? "week" : "day"; } catch (e) { return "day"; } };
+  const few = v => v < 10 ? String(Math.round(v * 10) / 10) : nf.format(v);
+  // one bar per value, the busiest one darker. name, tip: what a bar is called and what its hover says
+  const bars = (L, name, tip) => { const top = Math.max(...L, 0.1), peak = L.indexOf(Math.max(...L)); return `<div style="display:flex;gap:2px;align-items:flex-end;height:120px;border-bottom:1px solid var(--line)">${L.map((v, k) => `<div tabindex="0" role="img" aria-label="${name(k)}: ${few(v)} transactions" data-tip="${tip(k)}: about ${few(v)} transactions" style="flex:1;height:100%;display:flex;align-items:flex-end"><div style="width:100%;height:${(v / top * 100).toFixed(1)}%;background:var(--navy);opacity:${k === peak ? 1 : .55};border-radius:4px 4px 0 0"></div></div>`).join("")}</div>`; };
+  // The traffic chart: an average day by hour, or an average week by day once daily counts are loaded. t: the typical day, w: the average week or null.
+  // Both are drawn and one is hidden, so switching is instant. This browser remembers the last pick.
+  function chart(t, w, codes) {
+    const now = w ? view() : "day", peak = L => L.indexOf(Math.max(...L));
+    const part = (v, title, sub, body) => `<div data-csview="${v}"${v === now ? "" : " hidden"}><div class="l" style="font-weight:700;margin-bottom:2px">${title}</div><div class="sub" style="margin-bottom:10px">${sub}</div>${body}</div>`;
+    const daily = part("day", "Average transactions by hour", `Busiest at ${hour(peak(t.h))}, about ${few(t.h[peak(t.h)])} an hour. Average day, ${day(t.from)} to ${day(t.to)}. ${COVERS}`,
+      bars(t.h, hour, h => `${hour(h)} to ${hour((h + 1) % 24)}`) + `<div class="sub" aria-hidden="true" style="display:flex;margin-top:4px">${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<span style="flex:1">${hour(h)}</span>`).join("")}</div>`);
+    if (!w) return `<div style="margin:0 0 16px">${daily}</div>`;
+    const days = w.least === w.most ? w.most : `${w.least} to ${w.most}`, each = w.n > 1 ? " per store" : "";
+    const based = w.least < w.span ? `Based on ${days} counted days${each} between ${day(w.from)} and ${day(w.to)}; the other days aren't loaded.` : `Average week, ${day(w.from)} to ${day(w.to)}.`;
+    const weekly = part("week", "Average transactions by day", `Busiest on ${DAYS[peak(w.h)]}, about ${few(w.h[peak(w.h)])}. About ${few(w.week)} a week. ${based}${w.n < codes.length ? ` From ${w.n} of ${codes.length} stores.` : ""} ${COVERS}`,
+      bars(w.h, k => DAYS[k], k => DAYS[k]) + `<div class="sub" aria-hidden="true" style="display:flex;gap:2px;margin-top:4px;text-align:center">${w.h.map((v, k) => `<span style="flex:1">${DAYS[k].slice(0, 3)}<br><b>${few(v)}</b></span>`).join("")}</div>`);
+    return `<div style="margin:0 0 16px"><div class="seg" role="group" aria-label="Transactions chart" style="margin-bottom:8px">${[["day", "Daily"], ["week", "Weekly"]].map(([v, l]) => `<button type="button" data-cschart="${v}" class="${v === now ? "on" : ""}" aria-pressed="${v === now}">${l}</button>`).join("")}</div>${daily}${weekly}</div>`;
+  }
+  function pick(v) {
+    try { localStorage.setItem(VIEW, v); } catch (e) {}
+    document.querySelectorAll("[data-cschart]").forEach(b => { const on = b.dataset.cschart === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+      if (on) b.parentElement.parentElement.querySelectorAll("[data-csview]").forEach(p => { p.hidden = p.dataset.csview !== v; }); });
   }
   async function html(kind, codes) {
     const I = await index(), mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
       const t = addUp(await traffic(codes)); if (!t) return NONE;
-      return kind === "card" ? avgLine(t, codes) : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${hours(t)}`;
+      return kind === "card" ? avgLine(t, codes) : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${chart(t, null, codes)}`;
     }
     const mon = lastWeek(I.to);
     if (kind === "card") {
@@ -139,9 +170,12 @@
       return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + (extras(t).length || t.gaps ? `<div class="foot"><span>${extras(t).join(" · ")}</span><span>${missing(t.gaps)}</span></div>` : "");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
+    // the average week covers the same dates as the average day, which can reach back past the weeks in the table
+    const back = avg ? Array.from({ length: +avg.to.slice(0, 4) - +avg.from.slice(0, 4) + 1 }, (_, k) => String(+avg.from.slice(0, 4) + k)) : [];
+    const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
     const seen = T.some(t => t.counted), change = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
     return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", nf.format(a.t), change(a.tvs, a.tgaps)) : avg ? avgTile(avg) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", lotto(a), a.nol ? "not loaded for this week" : `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", money(a), a.nom ? "not loaded for this week" : `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
-      <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>${avg ? hours(avg) : ""}
+      <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>${avg ? chart(avg, wk, codes) : ""}
       <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Inside sales</th><th>vs last year</th><th>Lottery</th><th>Money orders</th><th>Fees</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.counted ? nf.format(t.t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td>` : ""}<td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td><td>${lotto(t)}</td><td>${money(t)}</td><td>${t.nom ? "–" : usd(t.mf)}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store sales
@@ -151,6 +185,7 @@
       .catch(e => { console.warn("C-store sales", e); s.innerHTML = `<div class="foot"><span>Couldn't load sales. Reload to try again.</span></div>`; }));
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
-  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, together, lastWeek, lastYear };
+  if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
