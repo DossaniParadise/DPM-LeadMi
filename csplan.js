@@ -103,15 +103,17 @@
   /* ---------- showing it ---------- */
   const SEL = {};   // the weekday each store's grid is showing
   const tone = (plan, had) => had == null ? "" : had < plan - OFF ? "lo" : had > plan + OFF ? "hi" : plan || had >= OFF ? "ok" : "";
-  const shade = n => /kitchen|deli|cook/i.test(n) ? "kit" : /\bgm\b/i.test(n) ? "gm" : /agm/i.test(n) ? "agm" : "";   // the kitchen is open only while someone is on it
+  // Kitchen and deli are open only while someone is on them, so an empty hour there reads "Closed". Salaried seats are lighter: on the grid, not in hourly hours.
+  const isKit = p => /kitchen|deli|cook/i.test(p.n), shade = p => isKit(p) ? "kit" : p.s ? "sal" : "";
+  const cell = (v, p, open, attr) => { const shut = !v && isKit(p) && open; return `<td class="${v ? "on " + shade(p) : shut ? "shut" : ""}${attr ? " cell" : ""}"${attr || ""}>${v || (shut ? "Closed" : "")}</td>`; };   // open: someone is on at the store that hour
   function view(code, P, A, pay) {
     const d = SEL[code] != null ? SEL[code] : today(), D = dayOf(P, d), had = A ? A.by[d] : null, G = P.days[d] || [];
     const week = weekOf(P), V = vsCap(P);
     const hadDay = had ? had.reduce((a, b) => a + b, 0) : null, hadWeek = A ? WEEK.reduce((t, k) => t + A.by[k].reduce((a, b) => a + b, 0), 0) : null;
     const tabs = WEEK.map(k => `<button type="button" data-csplanday="${k}" data-code="${esc(code)}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
-    const head = P.pos.map(p => `<th class="${shade(p.n)}">${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : ""}</th>`).join("");
+    const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
     const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null);
-      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => `<td class="${g[h] ? "on " + shade(P.pos[i].n) : ""}">${g[h] || ""}</td>`).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}">${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
+      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}">${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
     const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
       return `<div class="csp-pay" data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}.">
         <span>Labor ${DOW[d]} <b>${usd(dl)}</b></span><span>Week <b>${usd(wk)}</b></span><span>Month <b>${usd(mo)}</b></span></div>`; })() : "";
@@ -144,17 +146,24 @@
   function css() {
     if (!root.document || document.getElementById("csp-css")) return;
     const s = document.createElement("style"); s.id = "csp-css";
-    s.textContent = `.csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 8px}.csp-note{color:var(--muted,#64748b);font-size:.82rem}
-      .csp-days button{min-width:44px}.csp-wrap{overflow:auto}.csp{border-collapse:collapse;font-size:.8rem;min-width:420px}.csp th,.csp td{border:1px solid #c9ced8;padding:2px 8px;text-align:center;white-space:nowrap}
-      .csp thead th{background:#f3f5f9;font-weight:700;vertical-align:bottom;max-width:110px;white-space:normal}.csp thead th .s{display:block;font-weight:500;font-size:.7rem;color:var(--muted,#64748b)}
-      .csp td.hr{text-align:left;color:#334;background:#fafbfc}.csp td.on{background:#e6ecf7;font-weight:700}.csp td.on.gm{background:#fff36b}.csp td.on.agm{background:#7fd0f5}.csp th.gm{background:#fff8b0}.csp td.on.kit{background:#ffc98a}.csp th.kit{background:#ffe3c2}.csp th.agm{background:#c6ebfb}
-      .csp .tot{font-weight:800;background:#f3f5f9}.csp .had{font-weight:700}.csp .had.lo{background:#fbd5d5;color:#9b1c1c}.csp .had.hi{background:#ffe7bf;color:#8a4b00}.csp .had.ok{color:#15803d}
-      .csp tfoot td{font-weight:800;background:#f3f5f9}.csp-sum,.csp-pay{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:8px;font-size:.86rem}.csp-pay{color:#14532d}.csp-src{color:var(--muted,#64748b);font-size:.76rem;margin-top:6px}
-      .cspm{position:fixed;inset:0;background:rgba(15,18,40,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
-      .cspm-box{background:var(--surface,#fff);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);width:min(1100px,100%);padding:14px 18px 18px}.cspm-box h3{margin:0;color:var(--navy)}
-      .cspm-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}.cspm .csp td.cell{cursor:pointer;user-select:none;min-width:34px}.cspm .csp td.cell:hover{outline:2px solid var(--navy,#1e2a78)}
-      .cspm .csp thead input[type=text]{width:96px;font-size:.78rem;padding:2px 4px}.cspm .csp thead label{display:block;font-weight:500;font-size:.7rem}.cspm .x{border:0;background:none;color:#9b1c1c;cursor:pointer;font-weight:700}
-      .cspm ul{margin:6px 0;padding-left:18px;font-size:.85rem}.cspm .warn{color:#8a4b00}`;
+    s.textContent = `.csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 10px}.csp-note{color:var(--muted);font-size:.82rem}
+      .csp-days button{min-width:44px}.csp-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);width:max-content;max-width:100%}
+      .csp{border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}.csp th,.csp td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:3px 10px;text-align:center;white-space:nowrap;color:var(--ink-2)}
+      .csp tr>:last-child{border-right:0}.csp tbody tr:last-child td{border-bottom:1px solid var(--line-2)}
+      .csp thead th{background:var(--surface-2);color:var(--navy);font-weight:800;font-size:.76rem;vertical-align:bottom;max-width:120px;white-space:normal;padding:6px 10px;border-bottom:1px solid var(--line-2)}
+      .csp thead th .s{display:block;font-weight:600;font-size:.68rem;color:var(--muted)}
+      .csp td.hr{text-align:left;color:var(--muted);font-weight:600;background:var(--surface-2)}
+      .csp td.on{background:var(--tint-2);color:var(--navy);font-weight:800}.csp td.on.sal{background:var(--tint);color:var(--navy-800);font-weight:700}.csp td.on.kit{background:var(--tint-2)}
+      .csp td.shut{color:var(--faint);font-size:.7rem;font-style:italic;background:repeating-linear-gradient(135deg,var(--surface-2) 0 6px,var(--surface) 6px 12px)}
+      .csp .tot{font-weight:800;color:var(--ink);background:var(--surface-2)}.csp .had{font-weight:800}
+      .csp td.had.lo{background:var(--bad-bg);color:var(--bad)}.csp td.had.hi{background:var(--warn-bg);color:var(--warn)}.csp td.had.ok{color:var(--ok)}
+      .csp tfoot td{font-weight:800;color:var(--ink);background:var(--surface-2);border-bottom:0}
+      .csp-sum,.csp-pay{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:10px;font-size:.86rem;color:var(--ink-2)}.csp-sum b,.csp-pay b{color:var(--ink)}.csp-src{color:var(--muted);font-size:.76rem;margin-top:6px}
+      .cspm{position:fixed;inset:0;background:rgba(20,16,74,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
+      .cspm-box{background:var(--surface);border-radius:14px;box-shadow:var(--shadow-md);width:min(1100px,100%);padding:14px 18px 18px}.cspm-box h3{margin:0;color:var(--navy)}
+      .cspm-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}.cspm .csp td.cell{cursor:pointer;user-select:none;min-width:38px}.cspm .csp td.cell:hover{box-shadow:inset 0 0 0 2px var(--navy)}
+      .cspm .csp thead input[type=text]{width:100px;font-size:.78rem;padding:2px 6px}.cspm .csp thead label{display:block;font-weight:600;font-size:.7rem;color:var(--muted)}.cspm .x{border:0;background:none;color:var(--bad);cursor:pointer;font-weight:800}
+      .cspm ul{margin:6px 0;padding-left:18px;font-size:.85rem}.cspm .warn{color:var(--warn)}`;
     document.head.appendChild(s);
   }
 
@@ -202,7 +211,7 @@
     const P = ED.P, d = ED.d, G = P.days[d], D = dayOf(P, d);
     const tabs = WEEK.map(k => `<button type="button" data-cspday="${k}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
     const head = P.pos.map((p, i) => `<th><input type="text" value="${esc(p.n)}" data-cspname="${i}" aria-label="Position name"><label><input type="checkbox" data-cspsal="${i}"${p.s ? " checked" : ""}> salaried</label><button class="x" data-cspdel="${i}" title="Remove this position">×</button></th>`).join("");
-    const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => `<td class="cell${g[h] ? " on " + shade(P.pos[i].n) : ""}" data-cspcell="${i}_${h}">${g[h] || ""}</td>`).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
+    const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0, ` data-cspcell="${i}_${h}"`)).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
     const pay = payOK() ? `<div class="cspm-row"><b>Pay</b> <label>Average pay rate $<input type="number" step="0.01" min="0" data-csppay="rate" value="${ED.pay && ED.pay.rate != null ? ED.pay.rate : ""}" style="width:6em"></label>
       <label>Manager's salary a month $<input type="number" step="1" min="0" data-csppay="salary" value="${ED.pay && ED.pay.salary != null ? ED.pay.salary : ""}" style="width:7em"></label>
       <label>Tax and benefits a month $<input type="number" step="1" min="0" data-csppay="benefits" value="${ED.pay && ED.pay.benefits != null ? ED.pay.benefits : ""}" style="width:7em"></label><span class="csp-note">Only admins with pay access see these.</span></div>` : "";
