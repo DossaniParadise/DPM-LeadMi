@@ -69,10 +69,10 @@ test("stores with no District Manager stay under their own Director", () => {
     assert.deepEqual([A.place.do, A.kids.map(k => k.num)], [d, [num]]);
   }
 });
-test("pay shows only to admins for all stores: hourly as a rate, salaried on hover", () => {
+test("pay shows only when canSeePay says so: hourly as a rate, salaried on hover", () => {
   const hourly = { r: 12.5 }, salaried = { y: 52000 };
   assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
-  global.isAllAdmin = () => false; assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
-  global.isAllAdmin = () => true; assert.match(C.payOf(hourly), />\$12\.50</); assert.match(C.payOf(salaried), /\$52,000 a year">salary</); assert.equal(C.payOf({}), "");
-  delete global.isAllAdmin;
+  global.canSeePay = () => false; assert.deepEqual([C.payOf(hourly), C.payOf(salaried)], ["", ""]);
+  global.canSeePay = () => true; assert.match(C.payOf(hourly), />\$12\.50</); assert.match(C.payOf(salaried), /\$52,000 a year">salary</); assert.equal(C.payOf({}), "");
+  delete global.canSeePay;
 });
