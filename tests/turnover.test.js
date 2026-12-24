@@ -53,11 +53,12 @@ test("several stores together: everyone who left over everyone they usually have
 test("who usually works each C-store hour: 6 full weeks, 30 minutes or more, after midnight on the next day, names only", () => {
   const T = require("../turnover.js");
   // 2026-12-20 is a Sunday; the report runs to the 22nd, so the window is Nov 9 – Dec 20
-  const docs = [{ store: "PQS09", year: 2026, people: { a: "Ann Sample", b: "Bo Test", m: "Area Boss" },
+  const docs = [{ store: "PQS09", year: 2026, people: { a: "Sample, Ann", b: "Bo Test", m: "Area Boss" },
     punches: { "12-20": "a,420,1020,10,T,;b,1320,1530,3.5,T,;m,420,600,3,M,", "12-13": "a,440,1020,9.6,T,", "11-01": "a,420,1020,10,T," } }];
   const W = T.csWho(docs, "2026-12-22").PQS09;
   assert.deepStrictEqual([W.from, W.to], ["2026-11-09", "2026-12-20"]);
-  assert.deepStrictEqual(W.names, { a: "Ann S.", b: "Bo T." });   // above the store left out
+  assert.deepStrictEqual(W.names, { a: "Ann S.", b: "Bo T." });   // above the store left out; payroll's "Last, First" turned round
+  assert.deepStrictEqual(W.full, { a: "Ann Sample", b: "Bo Test" });
   assert.strictEqual(W.by[0][7], "a:2");   // 7am Sundays: both Sundays in the window (7:20 start still has 40 minutes)
   assert.strictEqual(W.by[0][22], "b:1");
   assert.ok(!W.by[1] || !W.by[1][1]);   // after midnight Dec 20 is Monday Dec 21, past the window

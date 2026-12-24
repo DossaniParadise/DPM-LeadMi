@@ -155,6 +155,21 @@
     if (!L.length) return `${head}\nNobody punched in this hour.`;
     return `${head}\n${L.slice(0, WHO_MAX).map(([k, c]) => `${W.names[k]}, ${c} of ${of}`).join("\n")}${L.length > WHO_MAX ? `\nand ${L.length - WHO_MAX} more` : ""}`;
   }
+  /* The person picked on the store's board (staffing.js marks their tile .pick): the hours they usually work on the open day tab, from the
+     same punches as whoTip, as a share of those days -> { name, by: { hour: share }, of, unit } or null. Their hours shade the time and Plan
+     cells, darker for more often; not a position's column, since punches don't say which one they filled. Clicking them again clears it. */
+  function picked(code, days) {
+    const t = root.document && document.querySelector(`[data-csplan="${code}"]`), split = t && t.closest(".cs-split"), tile = split && split.querySelector(".cs-people .stf-tile.pick");
+    if (!tile) return null;
+    const T = root.LMTurnover, W = T && T.who ? T.who(code) : null, name = tile.dataset.name || "", SF = root.LeadMiStaffing;
+    if (!W || !W.by || !name) return { name, by: {}, of: days.length * 6, none: true };
+    const same = (a, b) => SF && SF.samePerson ? SF.samePerson(a, b) : String(a).toLowerCase() === String(b).toLowerCase();
+    const k = Object.keys(W.full || {}).find(x => same(W.full[x], name)); const by = {}, of = days.length * 6;
+    if (k) days.forEach(dw => Object.entries(W.by[dw] || {}).forEach(([h, s]) => String(s).split(",").forEach(x => { const [kk, c] = x.split(":"); if (kk === k) by[h] = (by[h] || 0) + +c / of; })));
+    return { name, by, of, none: !k || !Object.keys(by).length };
+  }
+  const shadeOf = v => v >= 0.75 ? 4 : v >= 0.5 ? 3 : v >= 0.25 ? 2 : v >= 0.1 ? 1 : 0;   // under 1 day in 10 is left plain, so a one-off double doesn't paint the night
+  const LAST_PICK = {};
   const tipAt = tip => tip ? ` data-tip="${esc(tip)}" tabindex="0"` : "";
   function view(code, P, A, pay) {
     const d = grpOf(SEL[code] != null ? SEL[code] : today()), gd = grp(d).days, D = dayOf(P, d), G = P.days[d] || [];
@@ -165,13 +180,16 @@
     const T = root.LMTurnover, W = T && T.hrs ? T.hrs(code) : null, worked = W ? W.wk + (+W.sal || 0) : hadWeek, miss = W ? +W.miss || 0 : 0;   // the same hours the card's badge uses
     const tabs = GROUPS.map(g => `<button type="button" data-csplanday="${g.k}" data-code="${esc(code)}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
+    const me = picked(code, gd);
     const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null), tip = (D.per[h] || (had && had[h] >= 0.05)) ? tipAt(whoTip(code, gd, h)) : "";
-      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot"${tip}>${D.per[h] || ""}</td>${had ? `<td class="had ${t}"${had[h] >= 0.05 ? tip : ""}>${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
+      const v = me ? me.by[h] || 0 : 0, sh = shadeOf(v), mine = sh ? ` csp-me m${sh}` : "", mt = sh ? ` data-tip="${esc(`${me.name}: on ${Math.round(v * me.of)} of ${me.of} ${gd.length > 1 ? "Mon–Thu days" : DOW[gd[0]] + "s"} in this hour`)}" tabindex="0"` : "";
+      return `<tr><td class="hr${mine}"${mt}>${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot${mine}"${tip}>${D.per[h] || ""}</td>${had ? `<td class="had ${t}"${had[h] >= 0.05 ? tip : ""}>${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
     const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
       return lines([[`Labor, ${d === 1 ? "each Mon–Thu day" : gName(d)}`, usd(dl), ""], ["Labor, week", usd(wk), ""], ["Labor, month", usd(mo), ""]], ` data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}."`); })() : "";
     const off = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "lo").length : 0, over = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "hi").length : 0;
     return `<div class="csp-top"><div class="seg csp-days" role="tablist" aria-label="Day of the week">${tabs}</div>
         <span class="csp-note">${had ? `${off ? `<b class="c-bad">${off} hour${off === 1 ? "" : "s"} short</b>` : ""}${off && over ? " · " : ""}${over ? `<b class="c-warn">${over} over</b>` : ""}${off || over ? " on " : "On plan every hour on "}${d === 1 ? "Mon–Thu" : gName(d) + "s"} · punches ${esc(day(A.from))} – ${esc(day(A.to))} (${A.n} week${A.n === 1 ? "" : "s"})` : "Punches not loaded yet"}</span></div>
+      ${me ? `<div class="csp-mekey" role="status">${me.none ? `No punches for <b>${esc(me.name)}</b> on ${d === 1 ? "Mon–Thu" : gName(d) + "s"} in the last 6 weeks.` : `Shaded: the hours <b>${esc(me.name)}</b> usually works on ${d === 1 ? "Mon–Thu" : gName(d) + "s"}, last 6 weeks. <span class="csp-sw m1"></span>rarely <span class="csp-sw m2"></span><span class="csp-sw m3"></span><span class="csp-sw m4"></span>most days.`} Click them again to clear.</div>` : ""}
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Plan</th>${had ? '<th class="had" data-tip="People on the clock in that hour, an average of these weekdays over the latest weeks of punches. Red: half a person or more under the plan. Amber: over.">Punches</th>' : ""}</tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
@@ -239,10 +257,16 @@
     s.textContent = !V ? `Hours: plan ${w} a week · no limit set` : V.over > 0 ? `Hours: plan ${w} a week, ${V.over} over the limit of ${V.cap}` : `Hours: plan ${w} of ${V.cap} a week`;
     s.dataset.tip = `Every hour a week in the store's coverage plan, salaried manager included${V ? `, against its limit: ${capOf(V)}` : ""}. Hiring goals aren't set up for C-stores yet.`;
   }
+  // On a phone the plan sits above the people, so a tap on someone can leave their shaded hours off screen: bring the plan up once per pick
+  function reveal(s) {
+    const code = s.dataset.csplan, k = s.querySelector(".csp-mekey"), who = k ? k.querySelector("b").textContent : "";
+    if (who && who !== LAST_PICK[code] && root.innerWidth < 1000) { const r = s.getBoundingClientRect(); if (r.top < 0 || r.top > root.innerHeight * 0.6) s.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    LAST_PICK[code] = who;
+  }
   function fill(el) {
     (el || document).querySelectorAll("[data-csphrs]").forEach(s => load(s.dataset.csphrs).then(P => hrsFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-cspbadge]").forEach(s => load(s.dataset.cspbadge).then(P => badgeFill(s, P)).catch(() => {}));
-    (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; })
+    (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; reveal(s); })
       .catch(e => { console.warn("C-store plan", e); s.innerHTML = box(s.dataset.csplan, '<p class="csp-note">Couldn\'t load the plan. Reload to try again.</p>'); }));
   }
   function css() {
@@ -267,7 +291,10 @@
       .csp .tot{font-weight:800;color:var(--ink);background:var(--surface-2)}.csp .had{font-weight:800}
       .csp td.had.lo{background:var(--bad-bg);color:var(--bad)}.csp td.had.hi{background:var(--warn-bg);color:var(--warn)}.csp td.had.ok{color:var(--ok)}
       .csp tfoot td{font-weight:800;color:var(--ink);background:var(--surface-2);border-bottom:0}
-      .csp td[data-tip]{cursor:help}.csp-low{color:var(--warn);font-weight:700}.pill .csp-low{color:inherit}.csp td[data-tip]:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+      .csp td[data-tip]{cursor:help}
+      .csp td.csp-me.m1,.csp-sw.m1{background:#d4cff2}.csp td.csp-me.m2,.csp-sw.m2{background:#a99fe3}.csp td.csp-me.m3,.csp-sw.m3{background:#6c61c8;color:#fff}.csp td.csp-me.m4,.csp-sw.m4{background:var(--navy);color:#fff}
+      .csp td.hr.csp-me{font-weight:700}.csp-mekey{margin:0 0 8px;font-size:.82rem;color:var(--ink-2);display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+      .csp-sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid var(--line)}.csp-low{color:var(--warn);font-weight:700}.pill .csp-low{color:inherit}.csp td[data-tip]:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
       .csp-lines{display:grid;grid-template-columns:10.5em 5.5em minmax(0,1fr);gap:3px 10px;margin-top:10px;font-size:.86rem;color:var(--ink-2);align-items:baseline}
       .csp-lines .n{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}.csp-lines .n.c-bad,.csp-lines .w.c-bad{color:var(--bad)}.csp-lines .n.c-warn,.csp-lines .w.c-warn{color:var(--warn)}.csp-src{color:var(--muted);font-size:.76rem;margin-top:6px}
       .cspm{position:fixed;inset:0;background:rgba(20,16,74,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
@@ -330,6 +357,7 @@
     return `<div class="cspm-row"><div class="seg csp-days">${tabs}</div><span class="csp-note">Click a box to add a person (click again for 2, then empty).</span></div>
       ${mix ? `<div class="cspm-row csp-mix"><span class="c-warn"><b>Monday to Thursday aren't the same in this saved plan.</b> Pick the day Mon–Thu should use:</span>${[1, 2, 3, 4].map(k => `<button class="btn sm" data-cspmon="${k}">${DOW[k]} (${dayOf(P, k).hours} hrs)</button>`).join("")}</div>` : ""}
       <div class="cspm-row"><span class="csp-note">Copy ${gName(d)} to:</span><button class="btn sm" data-cspcopy="all"${mix ? " disabled" : ""}>Every day</button>${GROUPS.filter(g => g.k !== d).map(g => `<button class="btn sm" data-cspcopy="${g.k}"${mix ? " disabled" : ""}>${g.n}</button>`).join("")}<span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
+      ${me ? `<div class="csp-mekey" role="status">${me.none ? `No punches for <b>${esc(me.name)}</b> on ${d === 1 ? "Mon–Thu" : gName(d) + "s"} in the last 6 weeks.` : `Shaded: the hours <b>${esc(me.name)}</b> usually works on ${d === 1 ? "Mon–Thu" : gName(d) + "s"}, last 6 weeks. <span class="csp-sw m1"></span>rarely <span class="csp-sw m2"></span><span class="csp-sw m3"></span><span class="csp-sw m4"></span>most days.`} Click them again to clear.</div>` : ""}
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
       ${lines([dayRow(d, D), weekRow(weekOf(P))].concat(limitRows(vsCap(P), null)))}
