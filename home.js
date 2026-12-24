@@ -1827,7 +1827,9 @@
   // on the ladder the vitals already sit in the summary row, so a redrawn store doesn't show them twice
   const dropSum = () => { const S = $("homeSum"), v = $("homeBody").querySelector(".hvitals"); if (S && v) { S.replaceChildren(...v.children); v.remove(); } };
   function onClick(e) {
-    if (W().click(e)) { renderHome(); return; }
+    if (W().click(e)) {   // the page stays where it is while it redraws: never shorter than what's on screen, and no scrolling to follow what moved
+      const v = $("homeView"); v.style.minHeight = innerHeight - v.getBoundingClientRect().top + "px"; v.style.overflowAnchor = "none"; renderHome(); return;
+    }
     const pv = e.target.closest("[data-plan]"); if (pv) { setPlan(pv.dataset.plan); if (ui.lastPic) { $("homeBody").innerHTML = storeView(ui.lastPic); dropSum(); const b = $("homeBody").querySelector(`[data-plan="${pv.dataset.plan}"]`); if (b) b.focus({ preventScroll: true }); } return; }
     const t = e.target.closest("tr.hgrp[data-grp]"); if (t) { toggleGrp(t); return; }
     const r = e.target.closest(".row[data-store]"); if (r) { if (root.LMOrg && LMOrg.stores().length) { LMOrg.go({ store: r.dataset.store }); LMOrg.reveal(); return; } ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
