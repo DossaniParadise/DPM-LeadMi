@@ -2892,7 +2892,7 @@ function syncEmployeeWatch() {
 <script src="cardsort.js?v=20261225c" onerror="this.remove()"></script>
 <script src="org.js?v=20261226t"></script>
 <script src="csteam.js?v=20261225h"></script>
-<script src="staffing.js?v=20261226b" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261226hq" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261224y" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224zz" onerror="this.remove()"></script>
@@ -2907,7 +2907,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "201";
+window.LEADMI_VERSION = "202";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

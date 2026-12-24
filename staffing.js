@@ -312,7 +312,7 @@
   @media (max-width:900px){.stf .stf-detail{grid-template-columns:1fr}}
   .stf .stf-board{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 14px;align-items:start;background:var(--bg,#eaecf2)}
   .stf .stf-bk{grid-column:span 12;background:var(--surface,#fff);border:1px solid var(--line,#dee1e8);border-radius:12px;box-shadow:var(--shadow-sm);transition:box-shadow .12s,border-color .12s}
-  .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 6}.stf .stf-bk.hipo{grid-column:span 5}.stf .stf-bk.tm{grid-column:span 7}
+  .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 6}
   .stf .stf-bk>header{position:static;z-index:auto;box-shadow:none;flex-wrap:nowrap;display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line,#dee1e8);background:var(--tint,#eef0fb);border-radius:12px 12px 0 0}
   .stf .stf-bk>header .n{flex:1;font-weight:800;color:var(--navy-800,#1b1660)}
   .stf .stf-bk>header .c{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -329,7 +329,18 @@
   .stf .stf-tile.c-R,.stf .stf-tile.c-R1{border-left-color:var(--ok,#15803d)}.stf .stf-tile.c-R2{border-left-color:var(--info,#1d4ed8)}.stf .stf-tile.c-MIT{border-left-color:#7c3aed}.stf .stf-tile.c-AR{border-left-color:var(--bad,#b91c1c)}
   .stf .stf-tile.hp-copy{background:#fef9c3;border-color:#facc15;border-left-color:#eab308}
   .stf .stf-tile.hp-copy:hover,.stf .stf-tile.hp-copy:focus-visible{border-color:#ca8a04}
-  .stf .stf-bk.hipo>header{background:#fef9c3}
+  /* High Potential is a small tag in the top right corner, so it doesn't read like a job to fill. While someone is dragged it stays in view. */
+  .stf .cs-board{display:flex;flex-direction:column;align-items:stretch}
+  .stf .stf-board .stf-bk.hipo{align-self:flex-end;justify-self:end;display:flex;align-items:center;max-width:100%;background:#fef9c3;border-color:#fde047;font-size:.78rem}
+  .stf .stf-board .stf-bk.hipo>header{padding:5px 4px 5px 10px;border:0;background:none;white-space:nowrap}
+  .stf .stf-board .stf-bk.hipo>header .c{display:none}
+  .stf .stf-board .stf-bk.hipo .stf-tiles{min-height:0;padding:5px 8px 5px 4px;gap:6px;background:none}
+  .stf .stf-board .stf-bk.hipo .stf-tile{width:auto;padding:2px 8px}
+  .stf .stf-board .stf-bk.hipo .stf-tile .sub,.stf .stf-board .stf-bk.hipo .stf-tile .mt{display:none}
+  .stf .stf-board .stf-bk.hipo .stf-seat{width:auto;min-height:0;padding:2px 4px;border:0;font-size:inherit;font-weight:600}
+  .stf .stf-board .stf-bk.hipo .stf-ph{min-height:20px}
+  .stf .stf-panel:has(.stf-board){overflow:clip}
+  body.stf-drag-on .stf .stf-board .stf-bk.hipo{position:sticky;top:calc(var(--lm-hdr,68px) + 8px);z-index:31}
   .stf .pill.stf-hp{background:#fef08a;color:#854d0e}
   .stf .stf-hp-chk{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;background:#fef9c3;font-size:.78rem;font-weight:700;color:#854d0e}
   .stf .stf-hp-chk input{width:auto}
@@ -350,7 +361,7 @@
   .stf .stf-moveto .btn.on{background:var(--tint-2,#e0e7ff);border-color:var(--navy,#251d7f);color:var(--navy,#251d7f)}
   @media (max-width:760px){
     .stf .stf-board{padding:10px;gap:10px}
-    .stf .stf-bk.gm,.stf .stf-bk.agm,.stf .stf-bk.hipo,.stf .stf-bk.tm{grid-column:span 12}
+    .stf .stf-bk.gm,.stf .stf-bk.agm{grid-column:span 12}
     .stf .stf-tile,.stf .stf-seat,.stf .stf-whatif{width:calc(50% - 5px)}
     .stf .stf-bk.gm .stf-tile,.stf .stf-bk.agm .stf-tile,.stf .stf-bk.gm .stf-seat,.stf .stf-bk.agm .stf-seat{width:100%}
     .stf .stf-drawer{left:0;right:0;top:auto;bottom:0;width:auto;z-index:60;max-height:75vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
@@ -1310,8 +1321,8 @@
     };
     const T = s.T, H = T.hist, canT = canSetTargets();
     if (s.cs) return `<div class="stf-board cs-board">
-        ${bucket("gm", "General Manager", s.gm, s.gm.length)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length)}${bucket("shift", "Shift Managers", s.shift, s.shift.length)}
-        ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length)}${bucket("tm", "Team Members", s.tm, s.tm.length)}${s.other.length ? bucket("other", esc([...new Set(s.other.map(p => p.role))].join(", ")), s.other, s.other.length) : ""}
+        ${edit || s.hipo.length ? bucket("hipo", "★ High Potential", s.hipo, s.hipo.length) : ""}${bucket("gm", "General Manager", s.gm, s.gm.length)}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length)}${bucket("shift", "Shift Managers", s.shift, s.shift.length)}
+        ${bucket("tm", "Team Members", s.tm, s.tm.length)}${s.other.length ? bucket("other", esc([...new Set(s.other.map(p => p.role))].join(", ")), s.other, s.other.length) : ""}
       </div>${pick ? drawer(pick) : ""}<datalist id="${listId}">${mgrNames.map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
     const tIn = (k, label, have, sug) => `<div class="stf-tg"><div class="l">${label}</div>
         <div class="row"><b>${have}</b><span class="stf-muted">now, goal</span>${canT ? `<input type="number" min="0" max="60" data-tk="${k}" value="${T.src[k] === "set" ? T[k] : ""}" placeholder="${T[k]}">` : `<b>${T[k]}</b>`}</div>
@@ -1328,9 +1339,9 @@
         ${sheetActions(s)}</div>
       ${nWi ? `<div class="stf-whatif-bar"><span>${nWi === 1 ? "1 what-if" : nWi + " what-ifs"} on this board, not saved.</span><button type="button" class="btn xs" data-unwhatif="*">Clear</button></div>` : ""}
       <div class="stf-board">
-        ${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
+        ${edit || s.hipo.length ? bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null) : ""}${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
         ${bucket("shift", "Shift Managers", s.shift, s.have.shift, "shift")}
-        ${bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null)}${bucket("tm", "Team Members", s.tm, team, "team")}
+        ${bucket("tm", "Team Members", s.tm, team, "team")}
       </div>
       ${habits("panel", s.num)}
       ${targetPanel}
