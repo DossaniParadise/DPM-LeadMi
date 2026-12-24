@@ -183,7 +183,7 @@
       .cspm{position:fixed;inset:0;background:rgba(20,16,74,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
       .cspm-box{background:var(--surface);border-radius:14px;box-shadow:var(--shadow-md);width:min(1100px,100%);padding:14px 18px 18px}.cspm-box h3{margin:0;color:var(--navy)}
       .cspm-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}.cspm .csp td.cell{cursor:pointer;user-select:none;min-width:38px}.cspm .csp td.cell:hover{box-shadow:inset 0 0 0 2px var(--navy)}
-      .cspm .csp thead input[type=text]{width:100px;font-size:.78rem;padding:2px 6px}.cspm .csp thead label{display:block;font-weight:600;font-size:.7rem;color:var(--muted)}.cspm .x{border:0;background:none;color:var(--bad);cursor:pointer;font-weight:800}
+      .cspm .csp thead input[type=text]{width:100px;font-size:.78rem;padding:2px 6px}.cspm .csp thead th .s{display:block;font-weight:600;font-size:.68rem;color:var(--muted)}.cspm .csp thead label{display:block;font-weight:600;font-size:.7rem;color:var(--muted)}.cspm .x{border:0;background:none;color:var(--bad);cursor:pointer;font-weight:800}
       .cspm ul{margin:6px 0;padding-left:18px;font-size:.85rem}.cspm .warn{color:var(--warn)}`;
     document.head.appendChild(s);
   }
@@ -201,7 +201,7 @@
     await pick(code || ED.code || (stores()[0] || {}).code || "");
   }
   async function pick(code) {
-    ED.code = code; ED.P = null; ED.pay = null; draw();
+    ED.code = code; ED.P = null; ED.pay = null; ED.posEdit = false; draw();
     if (!code) return;
     const [P, pay] = await Promise.all([load(code).catch(() => null), loadPay(code)]);
     if (ED.code !== code) return;
@@ -232,13 +232,13 @@
     if (!ED.P) return `<p class="csp-note">${ED.code in PLAN ? "No plan yet for this store." : "Loading…"}</p>${ED.code in PLAN ? '<button class="btn" data-cspnew>Start a blank plan</button>' : ""}`;
     const P = ED.P, d = ED.d, G = P.days[d], D = dayOf(P, d);
     const tabs = WEEK.map(k => `<button type="button" data-cspday="${k}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
-    const head = P.pos.map((p, i) => `<th><input type="text" value="${esc(p.n)}" data-cspname="${i}" aria-label="Position name"><label><input type="checkbox" data-cspsal="${i}"${p.s ? " checked" : ""}> salaried</label><button class="x" data-cspdel="${i}" title="Remove this position">×</button></th>`).join("");
+    const head = !ED.posEdit ? P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : ""}</th>`).join("") : P.pos.map((p, i) => `<th><input type="text" value="${esc(p.n)}" data-cspname="${i}" aria-label="Position name"><label><input type="checkbox" data-cspsal="${i}"${p.s ? " checked" : ""}> salaried</label><button class="x" data-cspdel="${i}" title="Remove this position">×</button></th>`).join("");
     const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0, ` data-cspcell="${i}_${h}"`)).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
     const pay = payOK() ? `<div class="cspm-row"><b>Pay</b> <label>Average pay rate $<input type="number" step="0.01" min="0" data-csppay="rate" value="${ED.pay && ED.pay.rate != null ? ED.pay.rate : ""}" style="width:6em"></label>
       <label>Manager's salary a month $<input type="number" step="1" min="0" data-csppay="salary" value="${ED.pay && ED.pay.salary != null ? ED.pay.salary : ""}" style="width:7em"></label>
       <label>Tax and benefits a month $<input type="number" step="1" min="0" data-csppay="benefits" value="${ED.pay && ED.pay.benefits != null ? ED.pay.benefits : ""}" style="width:7em"></label><span class="csp-note">Only admins with pay access see these.</span></div>` : "";
     return `<div class="cspm-row"><div class="seg csp-days">${tabs}</div><span class="csp-note">Click a box to add a person (click again for 2, then empty).</span></div>
-      <div class="cspm-row"><span class="csp-note">Copy ${DOW[d]} to:</span><button class="btn sm" data-cspcopy="all">Every day</button><button class="btn sm" data-cspcopy="wk">Mon–Fri</button><button class="btn sm" data-cspcopy="we">Sat and Sun</button><span style="flex:1"></span><button class="btn sm" data-cspadd>+ Position</button></div>
+      <div class="cspm-row"><span class="csp-note">Copy ${DOW[d]} to:</span><button class="btn sm" data-cspcopy="all">Every day</button><button class="btn sm" data-cspcopy="wk">Mon–Fri</button><button class="btn sm" data-cspcopy="we">Sat and Sun</button><span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
       <div class="csp-sum"><span>${DOW[d]}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
@@ -259,6 +259,7 @@
     const t = e.target, q = s => t.closest(s);
     if (t.id === "cspModal" || q("[data-cspclose]")) { if (ED.dirty && !confirmLeave()) return; document.getElementById("cspModal").remove(); fill(document); return; }
     if (q("[data-cspcancel]")) { ED.files = null; return draw(); }
+    if (q("[data-csppos]")) { ED.posEdit = !ED.posEdit; return draw(); }   // rename, salaried and remove stay out of the way until asked for
     if (q("[data-cspnew]")) { ED.P = blank(ED.code); return touch(); }
     const dy = q("[data-cspday]"); if (dy) { ED.d = +dy.dataset.cspday; return draw(); }
     const c = q("[data-cspcell]"); if (c) { const [i, h] = c.dataset.cspcell.split("_").map(Number), g = ED.P.days[ED.d][i]; g[h] = (g[h] + 1) % 3; return touch(); }
