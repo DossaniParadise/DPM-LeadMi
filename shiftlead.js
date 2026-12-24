@@ -218,9 +218,9 @@
     if (!root.LMOrg) return null; const all = n.stores.filter(s => { const w = ownSpan(get(s.num)); return w && w.n >= ENOUGH; }).length, S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!all) return null;
     if (!S.length) return { grade: "good", tip: `No store keeps running shifts without a manager.\n${WHO}` };
     const set = S.filter(L => L[0].set).length, every = set === S.length;
-    return { grade: root.LMDmCard.byStores(S.length, all), note: `${S.length} of ${all} stores`,
+    return { grade: root.LMDmCard.byStores(S.length, all), note: `${S.length} of ${all} ${every ? "short hours" : "no manager"}`, v: S.length / all, why: root.LMDmCard.why(S.length, all),
       tip: root.LMOrg.tipLines(n, g => { const F = g.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!F.length) return null; if (n.kind !== "dm") return { v: F.length, t: `${F.length} of ${g.stores.length} stores` }; const L = F[0];
-        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `${every ? "Days managers worked fewer hours than set" : set ? "Shifts with no manager, or days short of the manager hours set" : "Shifts with no GM, AGM or shift manager"}, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, [every ? CLEAR2 : CLEAR, root.LMDmCard.RULE]) };
+        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `${every ? "Days managers worked fewer hours than set" : set ? "Shifts with no manager, or days short of the manager hours set" : "Shifts with no GM, AGM or shift manager"}, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, ["A store counts when it's a quarter of its days or more.", every ? CLEAR2 : CLEAR]) };
   }
   // hours with no manager in an average week at several C-stores together, for their cards in Coverage
   function hoursPill(stores) {

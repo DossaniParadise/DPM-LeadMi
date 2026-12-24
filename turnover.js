@@ -86,17 +86,23 @@
     const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${niceName(x.name)}, ${day(x.date)}: ${missed(x)}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
     return `<span class="pill warn tmtip lm-open" data-rank="open" data-rank0 style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
-  // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
-  function tone(s, pace) {
-    if (!pace) return "na"; const usual = pace * s.days * s.avg;
-    return s.left >= usual * 1.5 && s.left - usual >= 3 ? "bad" : s.left <= usual * 0.5 && usual - s.left >= 2 ? "ok" : "na";
+  /* How turnover is graded, everywhere: how far it's over the average of the same kind of store over the same time. Up to `good` (or under the average) is
+     good, up to `medium` is medium, more is poor. Points on the number: with a 36% average, up to 41% is good and up to 44% is medium. */
+  const LIMIT = { good: 5, medium: 8 };
+  const above = (rate, usual) => Math.round((rate - usual) * 1000) / 10;
+  const tone1 = (rate, usual) => { const o = above(rate, usual); return o <= LIMIT.good ? "ok" : o <= LIMIT.medium ? "warn" : "bad"; };
+  const tone = (s, pace) => pace ? tone1(s.rate, pace * s.days) : "na";
+  // "Medium: 42% left, 6 points over our C-store average of 36% for the same time."
+  function why(rate, usual, kind) {
+    const o = above(rate, usual);
+    return `${{ ok: "Good", warn: "Medium", bad: "Poor" }[tone1(rate, usual)]}: ${pct(rate)} left, ${o ? `${Math.abs(o)} point${Math.abs(o) === 1 ? "" : "s"} ${o > 0 ? "over" : "under"}` : "the same as"} our ${kind} average of ${pct(usual)} for the same time.\nGood is up to ${LIMIT.good} points over, medium up to ${LIMIT.medium}, poor more.`;
   }
   function pill(s, pace, kind, auto) {   // auto: how many people there have clock times that look auto-filled
     if (!s) return "";
     const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
     const tip = [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, ${span(s.from, s.to)}. The store usually has about ${Math.round(s.avg)}.`,
       s.quick ? `${s.quick} of them left within ${QUICK} days of starting.` : "",
-      pace ? `Average for our ${kind} over the same time: ${pct(pace * s.days)}.` : "",
+      pace ? why(s.rate, pace * s.days, kind) : "",
       `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
       auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
     return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
@@ -122,7 +128,7 @@
     else if (saver() && r.pace) average().then(a => { const p = +r.pace.toFixed(6); if (me === run && a.bk !== p) return saveAvg({ bk: p }); }).catch(e => console.warn("turnover average", e));
     return B;
   }
-  function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger Kings") : ""; }
+  function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger King") : ""; }
 
   /* Punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report: { store: { from, to, n, wk, sal, miss } }.
      wk: hourly people; sal: salaried (pay "s"). People above the store are in neither. csplan.js counts both against the weekly limit plus the manager's hours. */
@@ -194,7 +200,7 @@
   const whoOf = code => { csStart(); return (CS && (CS.who || {})[code]) || null; };   // for csplan.js: who usually works each hour
   const hrsOf = code => { csStart(); return (CS && (CS.hrs || {})[code]) || null; };   // for csplan.js: hours worked a week, hourly and salaried
   const teamOf = code => { csStart(); return (CS && (CS.team || {})[code]) || null; };   // for csteam.js
-  function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
+  function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-store", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   // Several stores together: everyone who left ÷ how many people those stores usually have.
   function together(L) {
     const avg = L.reduce((t, s) => t + s.avg, 0); if (!avg) return null;
@@ -210,8 +216,9 @@
     const usual = [true, false].reduce((t, k) => { const x = of(n.stores.filter(y => !!y.cs === k)); return !x ? t : N[k].pace ? t + N[k].pace * x.days * x.avg : NaN; }, 0); if (!usual) return null;
     const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
     const tip = root.LMOrg.tipLines(n, g => { const x = of(g.stores); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left` } : null; },
-      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, [`Average for our stores over the same time: ${pct(usual / s.avg)}. Good is clearly fewer, poor is clearly more.`, "Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
-    return { grade: { ok: "good", na: "medium", bad: "poor" }[tone({ left: s.left, days: 1, avg: usual }, 1)], note: `${pct(s.rate)} in ${over}`, tip };
+      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, ["Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
+    const u = usual / s.avg, kind = !N.false ? "C-store" : !N.true ? "Burger King" : "fast food and C-store";
+    return { grade: { ok: "good", warn: "medium", bad: "poor" }[tone1(s.rate, u)], why: why(s.rate, u, kind), note: `${pct(s.rate)} in ${over}`, v: s.rate, tip };
   }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
@@ -219,6 +226,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, fixes, openPill, tone, pill, bk, cs, together, group, auto, clock: clockOf, lead, team: teamOf, hrs: hrsOf, who: whoOf, csWho };
+  root.LMTurnover = { calc, csPeople, csOpen, fixes, openPill, tone, tone1, pill, bk, cs, together, group, auto, clock: clockOf, lead, team: teamOf, hrs: hrsOf, who: whoOf, csWho };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);
