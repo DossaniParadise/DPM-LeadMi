@@ -501,7 +501,7 @@ test("salaries switched off: no pay for an admin for some stores, and only the o
   await assertSucceeds(setDoc(sw(own), { admins: true })); await assertSucceeds(pay(bk()));
 });
 
-test("C-store coverage plans: the store's people read them, its GM arranges people, its Director or DM sets the hours limit", async () => {
+test("C-store coverage plans: the store's people read them and arrange people; admins and people ticked in config/cs_limits set the hours limit", async () => {
   const csgm = () => as("manager", ["PQS05"]), csdm = () => as("coach", ["", "PQS05", "PQS06"]), csdo = () => as("director", ["", "PQS05", "PQS06", "PQS07"]), other = () => as("manager", ["PQS09"]);
   const csa = () => as("admin", ["PQS05", "PQS06"], { lmScope: "cstore", lmEmail: "cs@x.com" });
   const plan = (o) => Object.assign({ code: "PQS05", pos: [{ n: "Cashier 1", s: false }], days: { "1": ["111111111111111111111111"] }, cap: { h: 280, at: 1, by: "dm@x.com" } }, o);
@@ -513,9 +513,18 @@ test("C-store coverage plans: the store's people read them, its GM arranges peop
   await assertFails(setDoc(doc(csgm(), "cs_plans", "PQS05"), plan({ cap: { h: 400, at: 2, by: "gm@x.com" } })));
   await assertFails(setDoc(doc(csgm(), "cs_plans", "PQS05"), plan({ cap: null })));
   await assertFails(setDoc(doc(other(), "cs_plans", "PQS05"), plan()));
-  // Director, DM and admins for C-stores set it, for their own stores only
-  for (const db of [csdm(), csdo(), csa(), admin()]) await assertSucceeds(setDoc(doc(db, "cs_plans", "PQS05"), plan({ cap: { h: 300, at: 3, by: "x" } })));
-  await assertFails(setDoc(doc(csdm(), "cs_plans", "PQS09"), plan({ code: "PQS09" })));
+  // the Director and DM arrange people too, but can't change the limit unless an admin ticks them
+  for (const db of [csdm(), csdo()]) { await assertSucceeds(setDoc(doc(db, "cs_plans", "PQS05"), plan({ days: { "1": ["333333333333333333333333"] } })));
+    await assertFails(setDoc(doc(db, "cs_plans", "PQS05"), plan({ cap: { h: 300, at: 3, by: "x" } }))); }
+  const sam = () => as("support", null, { lmEmail: "vp@x.com" });
+  await assertFails(setDoc(doc(sam(), "cs_plans", "PQS05"), plan({ cap: { h: 300, at: 3, by: "x" } })));
+  await assertFails(setDoc(doc(csdo(), "config", "cs_limits"), { setters: { "director@x.com": true } }));   // only an all-stores admin ticks people
+  await assertSucceeds(setDoc(doc(admin(), "config", "cs_limits"), { setters: { "vp@x.com": true, "director@x.com": true } }));
+  for (const db of [sam(), csdo(), csa(), admin()]) await assertSucceeds(setDoc(doc(db, "cs_plans", "PQS05"), plan({ cap: { h: 300, at: 3, by: "x" } })));
+  await assertFails(setDoc(doc(csdm(), "cs_plans", "PQS05"), plan({ cap: { h: 310, at: 4, by: "x" } })));   // not ticked
+  await assertFails(setDoc(doc(csdo(), "cs_plans", "PQS09"), plan({ code: "PQS09" })));   // ticked, but not their store
+  await assertSucceeds(setDoc(doc(admin(), "config", "cs_limits"), { setters: { "vp@x.com": false } }, { merge: true }));
+  await assertFails(setDoc(doc(sam(), "cs_plans", "PQS05"), plan({ cap: { h: 320, at: 5, by: "x" } })));   // unticked: at once
   await assertFails(setDoc(doc(bk(), "cs_plans", "PQS05"), plan()));
   await assertFails(setDoc(doc(csdm(), "cs_plans", "PQS06"), plan()));   // the record must name its own store
   await assertFails(setDoc(doc(admin(), "cs_plans", "PQS05"), plan({ rate: 12 })));   // no pay in a plan

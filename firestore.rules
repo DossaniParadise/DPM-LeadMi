@@ -143,14 +143,17 @@ service cloud.firestore {
                                   && request.resource.data.stores.diff(resource.data.get('stores', {})).affectedKeys().hasOnly(claims().lmStores); }
     match /config/labor_guide     { allow read: if signedIn(); allow create, delete: if allAdmin(); allow update: if allAdmin() || ownTunes(); }
     match /config/crew_avg        { allow read: if signedIn(); allow write: if allAdmin() && request.resource.data.co is map; }   // company crew-experience averages, no names
-    // C-store coverage plans (csplan.js): who is on each hour, every day of the week. No pay in them. A store's Director, District Manager or an admin for
-    // C-stores sets cap (its hourly hours a week); the GM arranges people within it but can't change cap. Pay rates and the manager's salary for labor
+    // C-store coverage plans (csplan.js): who is on each hour, every day of the week. No pay in them. Admins of the store, and people ticked in
+    // config/cs_limits, set cap (its hourly hours a week); its Director, District Manager and GM arrange people within it but can't change cap. Pay rates and the manager's salary for labor
     // dollars sit apart in cs_plan_pay, for admins of the store with pay access, like labor_admin_store.
     function capSame()   { return request.resource.data.get('cap', null) == (resource == null ? null : resource.data.get('cap', null)); }
-    function setsCap(c)  { return adminOf(c) || (myStore(c) && claims().lmRole in ['director', 'coach']); }
+    // The weekly limit: admins of the store, and anyone an admin ticks in Settings → People & access (config/cs_limits { setters: { email: true } }).
+    function limDoc()    { return /databases/$(database)/documents/config/cs_limits; }
+    function setsLimits(){ return signedIn() && exists(limDoc()) && get(limDoc()).data.get('setters', {}).get(claims().lmEmail, false) == true; }
+    function setsCap(c)  { return adminOf(c) || (setsLimits() && (everyStore() || myStore(c))); }
     match /cs_plans/{code}       { allow read: if everyStore() || myStore(code) || adminOf(code);
                                    allow create, update: if request.resource.data.code == code && !request.resource.data.keys().hasAny(['rate', 'salary', 'benefits'])
-                                                         && (setsCap(code) || (myStore(code) && claims().lmRole == 'manager' && capSame()));
+                                                         && (setsCap(code) || (myStore(code) && claims().lmRole in ['manager', 'coach', 'director'] && capSame()));
                                    allow delete: if adminOf(code); }
     match /cs_plan_pay/{code}    { allow read, write: if adminOf(code) && (allAdmin() || payOn()); }
 
