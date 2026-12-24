@@ -70,6 +70,9 @@ test("notes, the high potential flag and codes show on a C-store person's card",
   const h = opened("PQS05"); assert.match(h, /Great with customers/); assert.equal((h.match(/data-eid="cs_PQS05_a-one"/g) || []).length, 2, "in Team Members and in High Potential");
   assert.match(h, /1 at risk/); B.docs = {};
 });
+test("a C-store with two GMs and no AGM doesn't claim a GM covers the AGM seat: nobody has said C-stores need one", () => {
+  css(); globalThis.LM = { hrRows: [person("G", "One", P5, "General Manager"), person("H", "Two", P5, "General Manager")] }; assert.doesNotMatch(opened("PQS05"), /Covered by/);
+});
 test("two people with one name at a store have their own notes, whatever order the report lists them in", () => {
   const a = person("Jo", "Lee", P5, "Team Member", "2020-01-01"), b = person("Jo", "Lee", P5, "Shift Manager", "2023-01-01");
   const ids = L => { globalThis.LM = { hrRows: L }; return Object.fromEntries(C.roster("PQS05").map(x => [x.row.n, x.id])); };

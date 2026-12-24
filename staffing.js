@@ -1276,7 +1276,7 @@
     const bucket = (k, title, list, have, tk, note) => {
       const target = tk == null ? null : tk === "shift" ? s.target : T[tk], src = tk == null ? null : T.src[tk];
       // Two GMs and no AGM: the second GM holds the AGM seat, so the GM box isn't "extra" and the AGM box isn't open.
-      const cov = !s.agm.length && s.gm.length >= 2 ? (k === "gm" ? -1 : k === "agm" ? 1 : 0) : 0;
+      const cov = !s.cs && !s.agm.length && s.gm.length >= 2 ? (k === "gm" ? -1 : k === "agm" ? 1 : 0) : 0;
       const v = target == null ? null : k === "shift" ? s.varShift : k === "tm" ? s.varTeam : have + cov - target;
       const badge = v == null ? "" : v < 0 ? `<span class="stf-badge bad">⚠ Hire ${-v}</span>` : v > 0 ? `<span class="stf-badge over">${v} extra</span>` : `<span class="stf-badge ok">✓ Full</span>`;
       const seats = v != null && v < 0 ? Array.from({ length: Math.min(-v, 12) }, () => `<div class="stf-seat need">Open seat</div>`).join("") : "";
