@@ -50,3 +50,12 @@ test("a plan with no salaried seat adds nothing to the limit", () => {
   const V = P.vsCap({ pos, days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, p.grid])), cap: { h: 300 } });
   assert.deepStrictEqual(V, { h: 300, sal: 0, cap: 300, plan: 294, over: -6 });
 });
+test("hovering an hour lists who usually works it, most often first, of how many days", () => {
+  const was = global.LMTurnover;
+  global.LMTurnover = { who: () => ({ from: "2026-11-09", to: "2026-12-20", names: { a: "Ann S.", b: "Bo T." }, by: { 0: { 7: "b:2,a:5" }, 1: { 7: "a:6" }, 2: { 7: "a:5,b:1" } } }) };
+  try {
+    assert.strictEqual(P.whoTip("PQS09", [0], 7), "Usually on 7am – 8am, Suns, Nov 9 – Dec 20:\nAnn S., 5 of 6\nBo T., 2 of 6\nFrom punches, which don't say which position someone filled.");
+    assert.ok(P.whoTip("PQS09", [1, 2, 3, 4], 7).includes("Ann S., 11 of 24\nBo T., 1 of 24"));
+    assert.ok(P.whoTip("PQS09", [6], 7).endsWith("Nobody punched in this hour."));
+  } finally { global.LMTurnover = was; }
+});

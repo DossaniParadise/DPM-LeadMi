@@ -142,19 +142,33 @@
   // Kitchen and deli are open only while someone is on them, so an empty hour there reads "Closed". Salaried seats are lighter: on the grid, not in hourly hours.
   const isKit = p => /kitchen|deli|cook/i.test(p.n), shade = p => isKit(p) ? "kit" : p.s ? "sal" : "";
   const cell = (v, p, open, attr) => { const shut = !v && isKit(p) && open; return `<td class="${v ? "on " + shade(p) : shut ? "shut" : ""}${attr ? " cell" : ""}"${attr || ""}>${v || (shut ? "Closed" : "")}</td>`; };   // open: someone is on at the store that hour
+  /* Who usually works an hour on a day tab, from the same 6 full weeks of punches (turnover.js, csWho): names with how many of those days
+     they were on, most often first. Punches don't say which position someone filled, so it's who works the hour, not who is Cashier 1.
+     Names only; the plan is on the store page, which only people who see that store's staff can open. */
+  const WHO_MAX = 8;
+  function whoTip(code, days, h) {
+    const T = root.LMTurnover, W = T && T.who ? T.who(code) : null; if (!W || !W.by) return "";
+    const n = {}; days.forEach(dw => String(((W.by[dw] || {})[h]) || "").split(",").filter(Boolean).forEach(x => { const [k, c] = x.split(":"); n[k] = (n[k] || 0) + +c; }));
+    const L = Object.entries(n).filter(([k]) => W.names[k]).sort((a, b) => b[1] - a[1] || W.names[a[0]].localeCompare(W.names[b[0]]));
+    const of = days.length * 6, unit = days.length > 1 ? "Mon–Thu days" : DOW[days[0]] + "s";
+    const head = `Usually on ${label(h)}, ${unit}, ${day(W.from)} – ${day(W.to)}:`;
+    if (!L.length) return `${head}\nNobody punched in this hour.`;
+    return `${head}\n${L.slice(0, WHO_MAX).map(([k, c]) => `${W.names[k]}, ${c} of ${of}`).join("\n")}${L.length > WHO_MAX ? `\nand ${L.length - WHO_MAX} more` : ""}\nFrom punches, which don't say which position someone filled.`;
+  }
+  const tipAt = tip => tip ? ` data-tip="${esc(tip)}" tabindex="0"` : "";
   function view(code, P, A, pay) {
     const d = grpOf(SEL[code] != null ? SEL[code] : today()), gd = grp(d).days, D = dayOf(P, d), G = P.days[d] || [];
     const had = A ? Array.from({ length: 24 }, (_, h) => gd.reduce((t, k) => t + A.by[k][h], 0) / gd.length) : null;   // Mon–Thu: the average of the four days
     const mix = d === 1 && mixed(P);
     const week = weekOf(P), V = vsCap(P);
     const hadDay = had ? had.reduce((a, b) => a + b, 0) : null, hadWeek = A ? WEEK.reduce((t, k) => t + A.by[k].reduce((a, b) => a + b, 0), 0) : null;
+    const T = root.LMTurnover, W = T && T.hrs ? T.hrs(code) : null, worked = W ? W.wk + (+W.sal || 0) : hadWeek;   // the same hours the card's badge uses
     const tabs = GROUPS.map(g => `<button type="button" data-csplanday="${g.k}" data-code="${esc(code)}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
-    const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null);
-      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}">${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
+    const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null), tip = (D.per[h] || (had && had[h] >= 0.05)) ? tipAt(whoTip(code, gd, h)) : "";
+      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => g[h] ? cell(g[h], P.pos[i], D.per[h] > 0).replace("<td ", `<td${tip} `) : cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}"${had[h] >= 0.05 ? tip : ""}>${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
     const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
-      return `<div class="csp-pay" data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}.">
-        <span>Labor ${d === 1 ? "each Mon–Thu day" : gName(d)} <b>${usd(dl)}</b></span><span>Week <b>${usd(wk)}</b></span><span>Month <b>${usd(mo)}</b></span></div>`; })() : "";
+      return lines([[`Labor, ${d === 1 ? "each Mon–Thu day" : gName(d)}`, usd(dl), ""], ["Labor, week", usd(wk), ""], ["Labor, month", usd(mo), ""]], ` data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}."`); })() : "";
     const off = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "lo").length : 0, over = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "hi").length : 0;
     return `<div class="csp-top"><div class="seg csp-days" role="tablist" aria-label="Day of the week">${tabs}</div>
         <span class="csp-note">${had ? `${off ? `<b class="c-bad">${off} hour${off === 1 ? "" : "s"} short</b>` : ""}${off && over ? " · " : ""}${over ? `<b class="c-warn">${over} over</b>` : ""}${off || over ? " on " : "On plan every hour on "}${d === 1 ? "Mon–Thu" : gName(d) + "s"} · punches ${esc(day(A.from))} – ${esc(day(A.to))} (${A.n} week${A.n === 1 ? "" : "s"})` : "Punches not loaded yet"}</span></div>
@@ -162,11 +176,20 @@
       <tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
       ${mix ? `<p class="csp-note c-warn">Monday to Thursday aren't the same in this saved plan. This shows Monday; the week counts each day as saved. Open Edit to choose which day Mon–Thu uses.</p>` : ""}
-      <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours${D.hours !== D.hourly ? ` (${D.hours} with salaried)` : ""}</span><span>Week: <b>${week.hourly}</b> hourly hours${week.hours !== week.hourly ? ` (${week.hours} with salaried)` : ""}${hadWeek != null ? ` · punches had <b>${Math.round(hadWeek)}</b>` : ""}</span>${capWords(V)}</div>${money}
+      ${lines([dayRow(d, D), weekRow(week), worked != null ? ["Week, punches", Math.round(worked), "hours worked, an average week"] : null].concat(limitRows(V, worked)))}${money}
       ${P.pos.some(p => p.s) && mgrWords(code) ? `<div class="csp-src">${esc(mgrWords(code))}</div>` : ""}
       ${P.file || P.byName ? `<div class="csp-src">${P.file ? "From " + esc(P.file) : ""}${P.byName ? `${P.file ? ", " : ""}last saved by ${esc(P.byName)}` : ""}${P.at ? " on " + esc(new Date(P.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : ""}.</div>` : ""}`;
   }
-  const capWords = V => !V ? '<span class="csp-note">No hours limit set yet</span>' : V.over > 0 ? `<span class="c-bad"><b>${V.over} hours over</b> the limit of ${capOf(V)} a week</span>` : `<span>Limit <b>${capOf(V)}</b> a week${V.over < 0 ? ` · ${-V.over} to spare` : " · right at it"}</span>`;
+  /* The figures under a grid, one to a line: a fixed-width label, the number right-aligned in a fixed-width column, then its words, so nothing
+     moves when the day or the numbers change. rows: [label, number, words, class] */
+  const lines = (rows, attr) => `<div class="csp-lines"${attr || ""}>${rows.filter(Boolean).map(([l, n, w, c]) => `<span class="l">${l}</span><b class="n${c ? " " + c : ""}">${n}</b><span class="w${c ? " " + c : ""}">${w || ""}</span>`).join("")}</div>`;
+  const dayRow = (d, D) => [d === 1 ? "Each Mon–Thu day" : gName(d), D.hourly, `hourly hours${D.hours !== D.hourly ? ` · ${D.hours} with salaried` : ""}`];
+  const weekRow = w => ["Week, plan", w.hourly, `hourly hours${w.hours !== w.hourly ? ` · ${w.hours} with salaried` : ""}`];
+  // the plan against the limit, and (worked: hours punched in an average week, salaried included) the punches against it, as the card's badge says
+  const limitRows = (V, worked) => !V ? [["Limit", "", '<span class="csp-note">No hours limit set yet</span>']] : [
+    ["Limit", V.cap, `a week${V.sal ? ` · ${V.h} hourly + the manager's ${V.sal}` : ""}`],
+    ["Plan vs limit", V.over > 0 ? V.over : V.over < 0 ? -V.over : "", V.over > 0 ? "hours over" : V.over < 0 ? "hours to spare" : "right at it", V.over > 0 ? "c-bad" : ""],
+    worked != null ? (x => ["Punches vs limit", x.d || "", x.k === "at" ? `at it (within ${Math.round(HRS.AT * 100)}%)` : `hours ${x.k}`, x.k === "over" ? "c-bad" : x.k === "under" ? "c-warn" : ""])(side(worked, V.cap)) : null];
   const role = () => S().role || "", csAdmin = () => typeof root.isAdmin === "function" && root.isAdmin() && (typeof root.adminScope !== "function" || root.adminScope() !== "bk");
   const mine = code => !S()._sim && !!code;   // the page only shows people their own stores, and firestore.rules checks the store again on save; "View as" can't save
   // Who sets the weekly limit: admins for C-stores, and anyone an admin ticks in Settings → People & access (config/cs_limits). firestore.rules checks the same.
@@ -234,7 +257,9 @@
       .csp .tot{font-weight:800;color:var(--ink);background:var(--surface-2)}.csp .had{font-weight:800}
       .csp td.had.lo{background:var(--bad-bg);color:var(--bad)}.csp td.had.hi{background:var(--warn-bg);color:var(--warn)}.csp td.had.ok{color:var(--ok)}
       .csp tfoot td{font-weight:800;color:var(--ink);background:var(--surface-2);border-bottom:0}
-      .csp-sum,.csp-pay{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:10px;font-size:.86rem;color:var(--ink-2)}.csp-sum b,.csp-pay b{color:var(--ink)}.csp-src{color:var(--muted);font-size:.76rem;margin-top:6px}
+      .csp td[data-tip]{cursor:help}.csp td[data-tip]:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+      .csp-lines{display:grid;grid-template-columns:10.5em 5.5em minmax(0,1fr);gap:3px 10px;margin-top:10px;font-size:.86rem;color:var(--ink-2);align-items:baseline}
+      .csp-lines .n{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}.csp-lines .n.c-bad,.csp-lines .w.c-bad{color:var(--bad)}.csp-lines .n.c-warn,.csp-lines .w.c-warn{color:var(--warn)}.csp-src{color:var(--muted);font-size:.76rem;margin-top:6px}
       .cspm{position:fixed;inset:0;background:rgba(20,16,74,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
       .cspm-box{background:var(--surface);border-radius:14px;box-shadow:var(--shadow-md);width:min(1100px,100%);padding:14px 18px 18px}.cspm-box h3{margin:0;color:var(--navy)}
       .cspm-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}.cspm .csp td.cell{cursor:pointer;user-select:none;min-width:38px}.cspm .csp td.cell:hover{box-shadow:inset 0 0 0 2px var(--navy)}
@@ -297,7 +322,7 @@
       <div class="cspm-row"><span class="csp-note">Copy ${gName(d)} to:</span><button class="btn sm" data-cspcopy="all"${mix ? " disabled" : ""}>Every day</button>${GROUPS.filter(g => g.k !== d).map(g => `<button class="btn sm" data-cspcopy="${g.k}"${mix ? " disabled" : ""}>${g.n}</button>`).join("")}<span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
-      <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
+      ${lines([dayRow(d, D), weekRow(weekOf(P))].concat(limitRows(vsCap(P), null)))}
       ${P.pos.some(p => p.s) && mgrWords(ED.code) ? `<div class="csp-src">${esc(mgrWords(ED.code))}</div>` : ""}
       ${canLimit(ED.code) ? `<div class="cspm-row"><b>Hours limit</b> <label><input type="number" min="0" step="1" data-cspcap value="${P.cap && P.cap.h ? P.cap.h : ""}" style="width:6em"> hourly hours a week</label><span class="csp-note">Type hourly hours only. ${(w => w ? `The manager's ${w} salaried hours are added on top.` : "This plan has no salaried manager, so nothing is added.")(weekOf(P).hours - weekOf(P).hourly)} The GM arranges people within this.</span></div>` : P.cap ? `<p class="csp-note">Only admins and the people they pick can change the limit${P.cap.byName ? ` (last set by ${esc(P.cap.byName)})` : ""}.</p>` : ""}${pay}
       <div class="cspm-row" style="justify-content:flex-end"><button class="btn" data-cspclose>Cancel</button><button class="btn primary" data-cspsave ${ED.dirty && !mixed(P) ? "" : "disabled"}${mixed(P) ? ' title="Pick the day Mon–Thu uses first"' : ""}>Save ${esc(nameOf(ED.code))}</button></div>`;
@@ -389,6 +414,6 @@
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { limitersChanged: limitsChanged, badge, hrsPill, HRS, side, GROUPS, mixed, fit, mgrWords, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { limitersChanged: limitsChanged, whoTip, badge, hrsPill, HRS, side, GROUPS, mixed, fit, mgrWords, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);
