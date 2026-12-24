@@ -1,6 +1,6 @@
 /* LeadMi: each C-store's coverage plan, in the labor module grid the GMs already know.
    A plan is positions across the top (Cashier 1, Cashier 2 / AGM, Kitchen, GM…) and the hours of the day down the side, from 5 AM, with how many people
-   each position has on in each hour. Each store has one for every day of the week. Beside it, each hour shows how many people punches actually had on,
+   each position has on in each hour. Each store has one for Mon–Thu (alike at C-stores), Fri, Sat and Sun; all seven days are saved. Beside it, each hour shows how many people punches actually had on,
    an average of that weekday over the latest 6 full weeks, colored when it's off the plan by half a person or more.
 
    Where plans come from: the labor modules Directors keep (one workbook per store, "PQS5.xlsx"; Rick's are the layout read here, and other
@@ -28,6 +28,12 @@
   const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }), usd = v => "$" + Math.round(v).toLocaleString("en-US");
   const num = iso => Math.round(Date.parse(iso + "T12:00:00Z") / 864e5 - 0.5), iso = n => new Date((n + 0.5) * 864e5).toISOString().slice(0, 10), add = (d, n) => iso(num(d) + n);
   const dowOf = d => new Date(d + "T12:00:00Z").getUTCDay(), today = () => new Date().getDay();
+  // the plan's day tabs: Monday to Thursday run alike at C-stores (traffic and hours), Friday is busier, Saturday and Sunday lighter.
+  // Saved plans keep all seven days; the Mon–Thu tab writes all four, so the week counts it four times.
+  const GROUPS = [{ k: 1, days: [1, 2, 3, 4], n: "Mon–Thu" }, { k: 5, days: [5], n: "Fri" }, { k: 6, days: [6], n: "Sat" }, { k: 0, days: [0], n: "Sun" }];
+  const grpOf = d => d >= 1 && d <= 4 ? 1 : d, grp = k => GROUPS.find(g => g.k === grpOf(k)), gName = k => grp(k).n;
+  // a saved plan whose Monday to Thursday aren't the same (from before the tabs were grouped): nothing picks one for the GM
+  const mixed = P => [2, 3, 4].some(k => JSON.stringify(P.days[k] || []) !== JSON.stringify(P.days[1] || []));
   const ap = h => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`, label = h => `${ap(h)} – ${ap((h + 1) % 24)}`;
   const day = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -109,23 +115,26 @@
   const isKit = p => /kitchen|deli|cook/i.test(p.n), shade = p => isKit(p) ? "kit" : p.s ? "sal" : "";
   const cell = (v, p, open, attr) => { const shut = !v && isKit(p) && open; return `<td class="${v ? "on " + shade(p) : shut ? "shut" : ""}${attr ? " cell" : ""}"${attr || ""}>${v || (shut ? "Closed" : "")}</td>`; };   // open: someone is on at the store that hour
   function view(code, P, A, pay) {
-    const d = SEL[code] != null ? SEL[code] : today(), D = dayOf(P, d), had = A ? A.by[d] : null, G = P.days[d] || [];
+    const d = grpOf(SEL[code] != null ? SEL[code] : today()), gd = grp(d).days, D = dayOf(P, d), G = P.days[d] || [];
+    const had = A ? Array.from({ length: 24 }, (_, h) => gd.reduce((t, k) => t + A.by[k][h], 0) / gd.length) : null;   // Mon–Thu: the average of the four days
+    const mix = d === 1 && mixed(P);
     const week = weekOf(P), V = vsCap(P);
     const hadDay = had ? had.reduce((a, b) => a + b, 0) : null, hadWeek = A ? WEEK.reduce((t, k) => t + A.by[k].reduce((a, b) => a + b, 0), 0) : null;
-    const tabs = WEEK.map(k => `<button type="button" data-csplanday="${k}" data-code="${esc(code)}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
+    const tabs = GROUPS.map(g => `<button type="button" data-csplanday="${g.k}" data-code="${esc(code)}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
     const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null);
       return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}">${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
     const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
       return `<div class="csp-pay" data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}.">
-        <span>Labor ${DOW[d]} <b>${usd(dl)}</b></span><span>Week <b>${usd(wk)}</b></span><span>Month <b>${usd(mo)}</b></span></div>`; })() : "";
+        <span>Labor ${d === 1 ? "each Mon–Thu day" : gName(d)} <b>${usd(dl)}</b></span><span>Week <b>${usd(wk)}</b></span><span>Month <b>${usd(mo)}</b></span></div>`; })() : "";
     const off = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "lo").length : 0, over = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "hi").length : 0;
     return `<div class="csp-top"><div class="seg csp-days" role="tablist" aria-label="Day of the week">${tabs}</div>
-        <span class="csp-note">${had ? `${off ? `<b class="c-bad">${off} hour${off === 1 ? "" : "s"} short</b>` : ""}${off && over ? " · " : ""}${over ? `<b class="c-warn">${over} over</b>` : ""}${off || over ? " on " : "On plan every hour on "}${DOW[d]}s · punches ${esc(day(A.from))} – ${esc(day(A.to))} (${A.n} week${A.n === 1 ? "" : "s"})` : "Punches not loaded yet"}</span></div>
-      <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Plan</th>${had ? '<th class="had" data-tip="People on the clock in that hour, an average of this weekday over the latest weeks of punches. Red: half a person or more under the plan. Amber: over.">Punches</th>' : ""}</tr></thead>
+        <span class="csp-note">${had ? `${off ? `<b class="c-bad">${off} hour${off === 1 ? "" : "s"} short</b>` : ""}${off && over ? " · " : ""}${over ? `<b class="c-warn">${over} over</b>` : ""}${off || over ? " on " : "On plan every hour on "}${d === 1 ? "Mon–Thu" : gName(d) + "s"} · punches ${esc(day(A.from))} – ${esc(day(A.to))} (${A.n} week${A.n === 1 ? "" : "s"})` : "Punches not loaded yet"}</span></div>
+      <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Plan</th>${had ? '<th class="had" data-tip="People on the clock in that hour, an average of these weekdays over the latest weeks of punches. Red: half a person or more under the plan. Amber: over.">Punches</th>' : ""}</tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
-      <div class="csp-sum"><span>${DOW[d]}: <b>${D.hourly}</b> hourly hours${D.hours !== D.hourly ? ` (${D.hours} with salaried)` : ""}</span><span>Week: <b>${week.hourly}</b> hourly hours${week.hours !== week.hourly ? ` (${week.hours} with salaried)` : ""}${hadWeek != null ? ` · punches had <b>${Math.round(hadWeek)}</b>` : ""}</span>${capWords(V)}</div>${money}
+      ${mix ? `<p class="csp-note c-warn">Monday to Thursday aren't the same in this saved plan. This shows Monday; the week counts each day as saved. Open Edit to choose which day Mon–Thu uses.</p>` : ""}
+      <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours${D.hours !== D.hourly ? ` (${D.hours} with salaried)` : ""}</span><span>Week: <b>${week.hourly}</b> hourly hours${week.hours !== week.hourly ? ` (${week.hours} with salaried)` : ""}${hadWeek != null ? ` · punches had <b>${Math.round(hadWeek)}</b>` : ""}</span>${capWords(V)}</div>${money}
       ${P.file || P.byName ? `<div class="csp-src">${P.file ? "From " + esc(P.file) : ""}${P.byName ? `${P.file ? ", " : ""}last saved by ${esc(P.byName)}` : ""}${P.at ? " on " + esc(new Date(P.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : ""}.</div>` : ""}`;
   }
   const capWords = V => !V ? '<span class="csp-note">No hours limit set yet</span>' : V.over > 0 ? `<span class="c-bad"><b>${V.over} hours over</b> the limit of ${V.cap} a week</span>` : `<span>Limit <b>${V.cap}</b> a week${V.over < 0 ? ` · ${-V.over} to spare` : " · right at it"}</span>`;
@@ -230,20 +239,21 @@
   function editor() {
     if (!ED.code) return '<p class="csp-note">No C-stores loaded yet.</p>';
     if (!ED.P) return `<p class="csp-note">${ED.code in PLAN ? "No plan yet for this store." : "Loading…"}</p>${ED.code in PLAN ? '<button class="btn" data-cspnew>Start a blank plan</button>' : ""}`;
-    const P = ED.P, d = ED.d, G = P.days[d], D = dayOf(P, d);
-    const tabs = WEEK.map(k => `<button type="button" data-cspday="${k}" class="${k === d ? "on" : ""}">${DOW[k]}</button>`).join("");
+    const P = ED.P, d = grpOf(ED.d), G = P.days[d], D = dayOf(P, d), mix = d === 1 && mixed(P);
+    const tabs = GROUPS.map(g => `<button type="button" data-cspday="${g.k}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = !ED.posEdit ? P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : ""}</th>`).join("") : P.pos.map((p, i) => `<th><input type="text" value="${esc(p.n)}" data-cspname="${i}" aria-label="Position name"><label><input type="checkbox" data-cspsal="${i}"${p.s ? " checked" : ""}> salaried</label><button class="x" data-cspdel="${i}" title="Remove this position">×</button></th>`).join("");
-    const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0, ` data-cspcell="${i}_${h}"`)).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
+    const body = ROWS.map(h => `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0, mix ? "" : ` data-cspcell="${i}_${h}"`)).join("")}<td class="tot">${D.per[h] || ""}</td></tr>`).join("");
     const pay = payOK() ? `<div class="cspm-row"><b>Pay</b> <label>Average pay rate $<input type="number" step="0.01" min="0" data-csppay="rate" value="${ED.pay && ED.pay.rate != null ? ED.pay.rate : ""}" style="width:6em"></label>
       <label>Manager's salary a month $<input type="number" step="1" min="0" data-csppay="salary" value="${ED.pay && ED.pay.salary != null ? ED.pay.salary : ""}" style="width:7em"></label>
       <label>Tax and benefits a month $<input type="number" step="1" min="0" data-csppay="benefits" value="${ED.pay && ED.pay.benefits != null ? ED.pay.benefits : ""}" style="width:7em"></label><span class="csp-note">Only admins with pay access see these.</span></div>` : "";
     return `<div class="cspm-row"><div class="seg csp-days">${tabs}</div><span class="csp-note">Click a box to add a person (click again for 2, then empty).</span></div>
-      <div class="cspm-row"><span class="csp-note">Copy ${DOW[d]} to:</span><button class="btn sm" data-cspcopy="all">Every day</button><button class="btn sm" data-cspcopy="wk">Mon–Fri</button><button class="btn sm" data-cspcopy="we">Sat and Sun</button><span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
+      ${mix ? `<div class="cspm-row csp-mix"><span class="c-warn"><b>Monday to Thursday aren't the same in this saved plan.</b> Pick the day Mon–Thu should use:</span>${[1, 2, 3, 4].map(k => `<button class="btn sm" data-cspmon="${k}">${DOW[k]} (${dayOf(P, k).hours} hrs)</button>`).join("")}</div>` : ""}
+      <div class="cspm-row"><span class="csp-note">Copy ${gName(d)} to:</span><button class="btn sm" data-cspcopy="all"${mix ? " disabled" : ""}>Every day</button>${GROUPS.filter(g => g.k !== d).map(g => `<button class="btn sm" data-cspcopy="${g.k}"${mix ? " disabled" : ""}>${g.n}</button>`).join("")}<span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
-      <div class="csp-sum"><span>${DOW[d]}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
+      <div class="csp-sum"><span>${d === 1 ? "Each Mon–Thu day" : gName(d)}: <b>${D.hourly}</b> hourly hours (${D.hours} with salaried)</span><span>Week: <b>${weekOf(P).hourly}</b> hourly hours</span>${capWords(vsCap(P))}</div>
       ${canLimit(ED.code) ? `<div class="cspm-row"><b>Hours limit</b> <label><input type="number" min="0" step="1" data-cspcap value="${P.cap && P.cap.h ? P.cap.h : ""}" style="width:6em"> hourly hours a week</label><span class="csp-note">The GM arranges people within this. Salaried hours don't count.</span></div>` : P.cap ? `<p class="csp-note">The limit is set by the store's Director or District Manager${P.cap.byName ? ` (last by ${esc(P.cap.byName)})` : ""}.</p>` : ""}${pay}
-      <div class="cspm-row" style="justify-content:flex-end"><button class="btn" data-cspclose>Cancel</button><button class="btn primary" data-cspsave ${ED.dirty ? "" : "disabled"}>Save ${esc(nameOf(ED.code))}</button></div>`;
+      <div class="cspm-row" style="justify-content:flex-end"><button class="btn" data-cspclose>Cancel</button><button class="btn primary" data-cspsave ${ED.dirty && !mixed(P) ? "" : "disabled"}${mixed(P) ? ' title="Pick the day Mon–Thu uses first"' : ""}>Save ${esc(nameOf(ED.code))}</button></div>`;
   }
   const touch = () => { ED.dirty = true; draw(); };
   const stamp = () => ({ at: Date.now(), by: String(S().email || ""), byName: String(S().name || "") });
@@ -262,8 +272,9 @@
     if (q("[data-csppos]")) { ED.posEdit = !ED.posEdit; return draw(); }   // rename, salaried and remove stay out of the way until asked for
     if (q("[data-cspnew]")) { ED.P = blank(ED.code); return touch(); }
     const dy = q("[data-cspday]"); if (dy) { ED.d = +dy.dataset.cspday; return draw(); }
-    const c = q("[data-cspcell]"); if (c) { const [i, h] = c.dataset.cspcell.split("_").map(Number), g = ED.P.days[ED.d][i]; g[h] = (g[h] + 1) % 3; return touch(); }
-    const cp = q("[data-cspcopy]"); if (cp) { const to = { all: WEEK, wk: [1, 2, 3, 4, 5], we: [6, 0] }[cp.dataset.cspcopy]; to.forEach(k => { if (k !== ED.d) ED.P.days[k] = copy(ED.P.days[ED.d]); }); return touch(); }
+    const mo = q("[data-cspmon]"); if (mo) { const src = ED.P.days[+mo.dataset.cspmon]; [1, 2, 3, 4].forEach(k => { ED.P.days[k] = copy(src); }); return touch(); }
+    const c = q("[data-cspcell]"); if (c) { const [i, h] = c.dataset.cspcell.split("_").map(Number), d = grpOf(ED.d), g = ED.P.days[d][i]; g[h] = (g[h] + 1) % 3; grp(d).days.forEach(k => { if (k !== d) ED.P.days[k] = copy(ED.P.days[d]); }); return touch(); }
+    const cp = q("[data-cspcopy]"); if (cp) { const d = grpOf(ED.d), to = cp.dataset.cspcopy === "all" ? WEEK : grp(+cp.dataset.cspcopy).days; to.forEach(k => { if (k !== d) ED.P.days[k] = copy(ED.P.days[d]); }); return touch(); }
     if (q("[data-cspadd]")) { ED.P.pos.push({ n: "New position", s: false }); WEEK.forEach(k => ED.P.days[k].push(Array(24).fill(0))); return touch(); }
     const del = q("[data-cspdel]"); if (del) { const i = +del.dataset.cspdel; if (ED.P.pos.length < 2) return; ED.P.pos.splice(i, 1); WEEK.forEach(k => ED.P.days[k].splice(i, 1)); return touch(); }
     if (q("[data-cspsave]")) {
@@ -330,6 +341,6 @@
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { badge, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { badge, GROUPS, mixed, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);

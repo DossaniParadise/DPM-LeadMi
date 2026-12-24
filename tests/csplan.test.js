@@ -21,3 +21,9 @@ test("a day's hours, hourly hours without salaried, the week against its limit",
   assert.deepStrictEqual(P.vsCap(plan), { cap: 200, plan: 224, over: 24 });
   const back = P.toPlan(P.toDoc(Object.assign({ code: "PQS07" }, plan))); assert.deepStrictEqual(back.days[3], p.grid); assert.deepStrictEqual(back.cap, { h: 200 });
 });
+test("day tabs: Mon–Thu, Fri, Sat, Sun; a saved plan whose Mon–Thu differ is flagged", () => {
+  assert.deepStrictEqual(P.GROUPS.map(g => g.n), ["Mon–Thu", "Fri", "Sat", "Sun"]);
+  const p = P.parse(rows), plan = { pos: p.pos, days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, p.grid])) };
+  assert.strictEqual(P.mixed(plan), false);
+  plan.days[3] = p.grid.map(g => g.map(() => 0)); assert.strictEqual(P.mixed(plan), true);
+});
