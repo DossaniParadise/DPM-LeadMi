@@ -959,7 +959,7 @@
   }
   // Salaried managers with no punches in 3 or more of the latest 6 weeks (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
-  const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
+  const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" data-rank="out" data-rankv="${l.length}" data-rank0 tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
   const habits = (f, ...a) => global.LMHabits ? LMHabits[f](...a) : "";   // how well people clock in and out (habits.js)
   const leads = (f, ...a) => global.LMShiftLead ? LMShiftLead[f](...a) : "";   // shifts with no manager (shiftlead.js)
@@ -974,11 +974,12 @@
     if (!global.LMDmCard) return `<div class="stf-pills">${aggPills(a, T)}</div>`;
     const D = LMDmCard, list = n.stores.map(x => byNum[x.num]).filter(Boolean), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
     const R = D.shared(Object.assign({}, n, { stores: n.all || n.stores }), num => byNum[num] ? unevenAt(byNum[num]) : null), idea = (v, text, k) => v ? { text: `${v} ${text}`, tip: T[k] } : null;
-    const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), by = f => D.byStores(list.filter(f).length, list.length);
-    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", tip: T.hire } : null;
-    R.seats = list.length ? { grade: by(s => !s.gm.length || !agmHeld(s)), note: seats.join(", "), tip: seats.length ? [T.gm, T.agm, D.RULE].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
-    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(s => clockOut([s]).length), note: LMClock.kinds(a.clock), tip: a.clock.length ? `${T.clock}\n${D.RULE}` : "Every GM and AGM is clocking in." } : null;
-    R.hours = w ? { grade: LMTone.idealGrade(w.pct), note: off > 3 ? `${off}% over` : off < -3 ? `${-off}% under` : "on Ideal", tip: `${idealTip(w, "", T.ideal)} ${LMTone.gradeRule}` } : null;
+    const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), at = f => list.filter(f).length, by = f => D.byStores(at(f), list.length), open1 = s => !s.gm.length || !agmHeld(s), out1 = s => clockOut([s]).length;
+    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", v: a.hire, why: a.hire ? `${D.byHire(a.hire, a.n) === "poor" ? "Poor: 3 or more" : "Medium: fewer than 3"} people to hire a store, on average.` : "", tip: T.hire } : null;
+    R.seats = list.length ? { grade: by(open1), why: D.why(at(open1), list.length), note: seats.join(", "), v: a.gmOpen * 1.001 + a.agmOpen, tip: seats.length ? [T.gm, T.agm].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
+    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(out1), why: D.why(at(out1), list.length), note: LMClock.kinds(a.clock), v: a.clock.length, tip: a.clock.length ? T.clock : "Every GM and AGM is clocking in." } : null;
+    R.hours = w ? { grade: LMTone.idealGrade(w.pct), why: `${{ good: "Good", medium: "Medium", poor: "Poor" }[LMTone.idealGrade(w.pct)]}: ${Math.abs(off)}% ${off > 0 ? "more" : "fewer"} hours than BK Ideal.`, note: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", v: Math.abs(off), tip: `${idealTip(w, "", T.ideal)} ${LMTone.gradeRule}` } : null;
+    R.staff = list.length ? { note: `${a.shift}, goal ${a.target}`, v: a.target ? a.shift / a.target : null, tip: T.shift } : null;
     return D.html(R, n.kind === "dm" ? [idea(a.risk, "at risk", "risk"), idea(a.ready, "ready to move up", "ready"), idea(a.promo, "to consider promoting", "promo"), idea(a.near, "closer to home", "near")] : [], open);
   }
   function aggPills(a, T) {
@@ -1069,18 +1070,17 @@
   function benchLadder(M, sel) {
     const byNum = {}; M.stores.forEach(s => { byNum[s.num] = s; });
     const listOf = n => n.stores.map(x => byNum[x.num]).filter(Boolean);
-    const foot = (a, T) => `<div class="foot"><span class="stf-tp" tabindex="0" data-tip="${esc(T.shift)}">Shift managers ${a.shift}/${a.target}</span></div>`;
     return LMOrg.chart({ leafClass: "stf-leaf",
       card: n => {
-        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return cardRows(n, byNum, a, T) + foot(a, T); }
+        if (n.kind !== "store") { const a = benchAgg(listOf(n)), T = benchTips(n, byNum, a); return cardRows(n, byNum, a, T); }
         const st = byNum[n.num]; if (!st) return `<div class="sub stf-muted">No punches yet</div>`;
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), pill = clockPill(co, co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) + turnPill(st.num) + habits("pill", st.num) + leads("pill", st.num);
-        return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}</div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
+        return `<div class="sub">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}<span hidden data-rank="seats" data-rankv="${(st.gm.length ? 0 : 1.001) + (agmHeld(st) ? 0 : 1)}"></span></div>${pill ? `<div class="stf-pills">${pill}</div>` : ""}
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span><span>${storeGap(st)}</span></div>
           ${st.counts.R + st.counts.R1 || st.counts.AR || IDEAL.data[st.num] ? `<div class="foot"><span>${st.counts.R + st.counts.R1 ? `<span data-rank="ready" data-rank0>${st.counts.R + st.counts.R1} ready</span>` : ""}${st.counts.AR ? ` · <span class="c-bad" data-rank="risk" data-rank0>${st.counts.AR} at risk</span>` : ""}</span><span>${IDEAL.data[st.num] ? idealCell(IDEAL.data[st.num]) : ""}</span></div>` : ""}`;
       },
-      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return cardRows(f, byNum, a, T, true) + foot(a, T); },
+      focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return cardRows(f, byNum, a, T, true); },
       chip: n => { const st = byNum[n.num]; if (!st) return ""; return !st.gm.length ? '<span class="c-bad">GM open</span>' : !agmHeld(st) ? '<span class="c-bad">AGM open</span>' : shortOf(st) ? `<span class="c-bad">Hire ${shortOf(st)}</span>` : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? benchSheet(sel, M) : `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span></div><div class="empty">Nobody has punched at this store yet.</div>`,
     });
@@ -1390,11 +1390,11 @@
   // The "No punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
   function csOut(n) {
     if (!global.LMCsTeam || !global.LMDmCard) return null;
-    csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n); if (!all(n).length) return null;
-    return { grade: LMDmCard.byStores(new Set(O.map(r => r.s.num)).size, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "",
-      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) } : null; }, LMCsTeam.RULE + ":", LMDmCard.RULE) : "Every GM and AGM is clocking in." };
+    csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n), hits = new Set(O.map(r => r.s.num)).size; if (!all(n).length) return null;
+    return { grade: LMDmCard.byStores(hits, n.stores.length), why: LMDmCard.why(hits, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "", v: O.length,
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) } : null; }, LMCsTeam.RULE + ":") : "Every GM and AGM is clocking in." };
   }
-  const csPills = code => { const c = csCounts([code]); return [[c.out && Object.assign({}, c.out, { text: c.out.text + " not clocking in" }), "bad", ""], [c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}">${pre}${esc(x.text)}</span>`).join(""); };
+  const csPills = code => { const c = csCounts([code]); return [[c.out && Object.assign({}, c.out, { text: c.out.text + " not clocking in" }), "bad", ""], [c.ready, "ok", ""], [c.risk, "bad", ""], [c.promo, "ok", "⬆ "]].filter(x => x[0]).map(([x, cls, pre]) => `<span class="pill ${cls}"${/ not clocking in$/.test(x.text) ? ` data-rank="out" data-rankv="${x.n}" data-rank0` : ""}>${pre}${esc(x.text)}</span>`).join(""); };
   // Bench Plan's cards, search and lists of names over the C-stores at this level
   function csTop() {
     const L = LMOrg.here().filter(x => x.cs).map(x => csModel(x.num)), all = f => L.flatMap(s => s.people.filter(f).map(p => ({ p, s }))), q = state.bq.trim().toLowerCase();

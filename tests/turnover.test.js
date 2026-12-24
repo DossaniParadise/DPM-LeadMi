@@ -33,10 +33,11 @@ test("C-store punches: the store is where they worked last, moving isn't leaving
   const L = T.csPeople([d("PQS05", { "01-05": "a,1,2,8,T,h;m,1,2,8,M,s", "04-01": "b,1,2,8,T,h", "07-01": "b,1,2,8,T,h", "08-01": "g,1,2,8,G,s" }), d("PQS06", { "06-01": "a,1,2,8,T,h" })]);
   assert.deepEqual(L.map(x => [x.store, x.first, x.last, x.sal]), [["PQS06", "2026-01-05", "2026-06-01", false], ["PQS05", "2026-04-01", "2026-07-01", false], ["PQS05", "2026-08-01", "2026-08-01", true]]);
 });
-test("red or green only when a store is clearly off its own kind", () => {
-  const s = left => ({ left, avg: 10, days: 100 }), pace = 0.004;   // 4 people usual
-  assert.deepEqual([1, 2, 4, 6, 7].map(n => T.tone(s(n), pace)), ["ok", "ok", "na", "na", "bad"]);
-  assert.equal(T.tone(s(9), null), "na");
+test("good is up to 5 over the average for the same time, or under it; medium up to 8; poor is more", () => {
+  const at = r => T.tone1(r, .36);
+  assert.deepEqual([.10, .36, .41, .411, .44, .441].map(r => at(r)), ["ok", "ok", "ok", "warn", "warn", "bad"]);
+  const pace = .004; assert.deepEqual([100, 200].map(days => T.tone({ rate: .5, days }, pace)), ["bad", "ok"]);                 // each against its own period
+  assert.equal(T.tone({ rate: .9, days: 100 }, null), "na");
 });
 test("C-stores: a day off counts like a punch, and missing clock times are listed, but not from the report's last day", () => {
   const L = T.csPeople([{ store: "PQS05", year: "2026", punches: { "01-05": "a,1,2,8,T,h" } }, { store: "PQS05", year: "2026", off: { "03-01": "a,8,XX,T,h", "03-02": "m,8,XX,M,s" } }, null]);
@@ -52,11 +53,12 @@ test("several stores together: everyone who left over everyone they usually have
 test("who usually works each C-store hour: 6 full weeks, 30 minutes or more, after midnight on the next day, names only", () => {
   const T = require("../turnover.js");
   // 2026-12-20 is a Sunday; the report runs to the 22nd, so the window is Nov 9 – Dec 20
-  const docs = [{ store: "PQS09", year: 2026, people: { a: "Ann Sample", b: "Bo Test", m: "Area Boss" },
+  const docs = [{ store: "PQS09", year: 2026, people: { a: "Sample, Ann", b: "Bo Test", m: "Area Boss" },
     punches: { "12-20": "a,420,1020,10,T,;b,1320,1530,3.5,T,;m,420,600,3,M,", "12-13": "a,440,1020,9.6,T,", "11-01": "a,420,1020,10,T," } }];
   const W = T.csWho(docs, "2026-12-22").PQS09;
   assert.deepStrictEqual([W.from, W.to], ["2026-11-09", "2026-12-20"]);
-  assert.deepStrictEqual(W.names, { a: "Ann S.", b: "Bo T." });   // above the store left out
+  assert.deepStrictEqual(W.names, { a: "Ann S.", b: "Bo T." });   // above the store left out; payroll's "Last, First" turned round
+  assert.deepStrictEqual(W.full, { a: "Ann Sample", b: "Bo Test" });
   assert.strictEqual(W.by[0][7], "a:2");   // 7am Sundays: both Sundays in the window (7:20 start still has 40 minutes)
   assert.strictEqual(W.by[0][22], "b:1");
   assert.ok(!W.by[1] || !W.by[1][1]);   // after midnight Dec 20 is Monday Dec 21, past the window

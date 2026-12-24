@@ -101,10 +101,11 @@
     const of = (L, g) => L.filter(s => gradeOf(s.num) === g).length, all = n.stores.filter(s => gradeOf(s.num)).length; if (!all) return null;
     const poor = of(n.stores, "poor"), fair = of(n.stores, "fair"), hits = poor || fair, g = poor ? "poor" : "fair";
     if (!hits) return { grade: "good", tip: `Every store with punches clocks in and out well.\n${RULE}` };
-    return { grade: poor ? root.LMDmCard.byStores(poor, all) : "medium", note: `${hits} of ${all} stores`, tip: root.LMOrg.tipLines(n, x => {
+    return { grade: poor ? root.LMDmCard.byStores(poor, all) : "medium", note: `${hits} of ${all} miss ${poor ? "a lot" : "some"}`, v: hits / all,
+      why: poor ? root.LMDmCard.why(poor, all) : "Medium: no store is poor, but some are only fair.", tip: root.LMOrg.tipLines(n, x => {
       const k = of(x.stores, g); if (!k) return null; if (n.kind !== "dm") return { v: k, t: `${k} of ${x.stores.length} stores` };
       const s = get(x.stores[0].num); return { v: s.bad / s.of, t: `${s.bad} of ${s.of} shifts` };
-    }, `Stores with ${g} clock-ins${n.kind === "dm" ? ", by shifts that weren't really clocked" : ""}:`, [`For a store: ${RULE}`, `Together: ${root.LMDmCard.RULE}`]) };
+    }, `Stores with ${g} clock-ins${n.kind === "dm" ? ", by shifts that weren't really clocked" : ""}:`, ["Not really clocked: missed, typed in by a manager, or auto-filled.", `For a store: ${RULE}`]) };
   }
   const nice = name => { const [l, f] = String(name).split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
   // the opened store: who, how often and why

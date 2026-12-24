@@ -127,7 +127,7 @@
     const of = L => L.map(s => get(s.num)).filter(Boolean), k = root.LMOrg ? of(n.stores).length : 0; if (!k) return null;
     const tip = root.LMOrg.tipLines(n, g => { const r = of(g.stores); return r.length ? { v: r.length, t: n.kind === "dm" ? `less on ${r[0].lo.name}` : `${r.length} store${r.length === 1 ? "" : "s"}` } : null; }, "Stores where our longest-serving people mostly work other shifts:",
       [means((of(n.stores)[0] || {}).cut, "Burger King"), "Open a store to see its shifts."]);
-    return { note: `${k} store${k === 1 ? "" : "s"} uneven`, tip };
+    return { note: `${k} uneven crew${k === 1 ? "" : "s"}`, v: k, tip };
   }
 
   /* ---------- Burger Kings, in the app ---------- */

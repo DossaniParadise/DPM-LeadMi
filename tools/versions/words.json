@@ -179,5 +179,7 @@
 "204": ["Things hold still", "Buttons, boxes and windows changed width or moved while you used them, in seven places.", "They keep their size and their place."],
 "205": ["The hours badge explains itself", "The C-store hours badge couldn't be sorted by, and didn't say how it was worked out.", "Click it to sort the stores. Its tip lists the hours worked, the limit and who set it."],
 "206": ["A warning when hours read low", "Shifts missing a clock time aren't counted, so a store's hours could look lower than they were.", "A small warning sign says how many shifts are missing a time."],
-"207": ["LeadMi moved to a new address", "The old web address stops working when the code is made private.", "The old address sends people to the new one, and sign-in emails link there."]
+"207": ["LeadMi moved to a new address", "The old web address stops working when the code is made private.", "The old address sends people to the new one, and sign-in emails link there."],
+"208": ["Card lines sort and explain", "Lines on District Manager and Director cards couldn't be sorted by, and didn't say what they counted.", "Each line is a badge. Click one to sort the cards, and it says what it counts, like 2 of 8 no manager."],
+"209": ["Click a person to see their hours", "The coverage plan showed who works each hour, but not the hours one person usually works.", "Click a team member and their usual hours light up on the plan."]
 }
