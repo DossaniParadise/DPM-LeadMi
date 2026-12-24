@@ -83,12 +83,12 @@ test("two managers at once count once, and hours after midnight go to their own 
 test("when the GM usually starts comes from their own punches", () => {
   const r = cs(i => "s,100,300,3,S,h"); assert.equal(r.gm.sat != null && r.gm.wk >= 361 && r.gm.wk <= 370, true); assert.deepEqual(S.unpack(r).gm, r.gm);
 });
-test("manager hours are set per Director, or per District Manager with no Director", () => {
+test("manager hours are set per Director, or per District Manager with no Director; anyone unlisted gets Mon–Fri 10, Sat 5, Sun off", () => {
   const C = require("../cstore.js"), M = { directors: { d1: { name: "Dee Sample" } }, areaCoaches: { c1: { name: "Al Sample", assignedDirectorId: "d1" }, c2: { name: "Bea Sample" } },
     restaurants: { a: { storeNumber: "5", storeName: "Paradise Quick Stop 05", division: "cstore", assignedAreaCoachId: "c1" }, b: { storeNumber: "6", storeName: "Paradise Quick Stop 06", division: "cstore", assignedAreaCoachId: "c2" } } };
   C.build(M); globalThis.config = { cstoreMgrHours: { d1: [0, 10, 10, 10, 10, 10, 5] } };
-  try { assert.deepEqual([C.mgrHours("PQS05"), C.mgrHours("PQS06")], [[0, 10, 10, 10, 10, 10, 5], null]); assert.deepEqual(C.mgrLeads().map(x => [x.name, x.stores.length, !!x.hours]), [["Bea Sample", 1, false], ["Dee Sample", 1, true]]); }
+  try { assert.deepEqual([C.mgrHours("PQS05"), C.mgrHours("PQS06")], [[0, 10, 10, 10, 10, 10, 5], [0, 10, 10, 10, 10, 10, 5]]); assert.deepEqual(C.mgrLeads().map(x => [x.name, x.stores.length, !!x.hours]), [["Bea Sample", 1, true], ["Dee Sample", 1, true]]); }
   finally { delete globalThis.config; }
-  globalThis.config = { cstoreMgrHours: { d1: [0, 10, 10, 10, 10, 10, 5], PQS05: [], PQS06: [0, 8, 8, 8, 8, 8, 0] } };   // one store's own beats its leader's
+  globalThis.config = { cstoreMgrHours: { c2: [], PQS05: [], PQS06: [0, 8, 8, 8, 8, 8, 0] } };   // one store's own beats its leader's
   try { assert.deepEqual([C.mgrHours("PQS05"), C.mgrHours("PQS06")], [null, [0, 8, 8, 8, 8, 8, 0]]); } finally { delete globalThis.config; }
 });

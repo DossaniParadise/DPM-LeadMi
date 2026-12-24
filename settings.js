@@ -78,7 +78,7 @@
       ${block("Store number aliases", "Use this when payroll's store number is different from FindMi's.\nMatches by name are made for you and listed below. Check them.\nFor stores that didn't match, pick the FindMi store.",
         `<div class="set-edit h alias"><span>Payroll number</span><span>FindMi store</span></div><div id="aliasRows"></div><button class="btn xs" id="aliasAdd">+ Add alias</button>`)}
       <div class="set-stack">
-        ${block("Manager hours at C-stores", `How long a manager should be on the clock each day.\nEvery "no manager" alert follows this.\nAround the clock: the alert looks at every shift.\nSet hours: a day counts as short when managers worked under 80% of its hours. A day set to 0 never alerts.\nOpen Stores that differ to give one store its own hours.`,
+        ${block("Manager hours at C-stores", `How long a manager should be on the clock each day.\nEvery C-store starts at 10 hours Monday to Friday, 5 on Saturday and Sunday off.\nEvery "no manager" alert and every coverage plan's salaried hours follow this.\nAround the clock: the alert looks at every shift.\nSet hours: a day counts as short when managers worked under 80% of its hours. A day set to 0 never alerts.\nOpen Stores that differ to give one store its own hours.`,
           `<div id="csMgrRows"></div>`)}
         ${block("Old C-store names", "Files can still use a name a C-store had before.\nType that name, pick today's store and save. Then load the file again.\nNames from the last upload that no store matched are listed for you.",
           `<div class="set-edit h"><span>Name in the file</span><span>Today's store</span></div><div id="csNameRows"></div><button class="btn xs" id="csNameAdd">+ Add old name</button>`)}

@@ -67,10 +67,12 @@
   const key = () => { const S = now(), R = real(); return [stamp, S ? S.email + "/" + S.role + "/" + (S.refId || "") : "", R ? R.email : ""].join("~"); };
 
   /* Manager hours, from Settings → Stores: stores where a manager works set hours instead of being on around the clock. Per Director, or per District
-     Manager where there's no Director, and any one store can have its own: { FindMi id or store code: hours per weekday, Sunday first; [] is around the clock }. SET is what's there until someone saves that list. */
-  const SET = { "-OtoOWO2EWnAg4xK2AYx": [0, 10, 10, 10, 10, 10, 5] };
-  const mgrBook = () => { try { return (typeof config !== "undefined" && config && config.cstoreMgrHours) || SET; } catch (e) { return SET; } };
-  const leadId = r => r.doIds[0] || r.dmIds[0] || "", hoursFor = id => { const h = id ? mgrBook()[id] : null; return Array.isArray(h) && h.length === 7 ? h.map(x => +x || 0) : null; };
+     Manager where there's no Director, and any one store can have its own: { FindMi id or store code: hours per weekday, Sunday first; [] is around the clock }.
+     Whoever isn't in that list gets USUAL, how every C-store runs: 10 hours a day Monday to Friday, 5 on Saturday, Sunday off. Coverage plans follow it too (csplan.js). */
+  const USUAL = [0, 10, 10, 10, 10, 10, 5];
+  const mgrBook = () => { try { return (typeof config !== "undefined" && config && config.cstoreMgrHours) || {}; } catch (e) { return {}; } };
+  const leadId = r => r.doIds[0] || r.dmIds[0] || "";
+  const hoursFor = id => { const B = mgrBook(), h = id && id in B ? B[id] : USUAL; return Array.isArray(h) && h.length === 7 ? h.map(x => +x || 0) : null; };
   const mgrHours = code => { const r = ROWS.find(x => x.code === code); return r ? hoursFor(code in mgrBook() ? code : leadId(r)) : null; };
   function mgrLeads() {   // the rows in Settings
     const by = {}; ROWS.forEach(r => { const id = leadId(r); if (id) (by[id] = by[id] || { id, name: r.do || r.dm, stores: [], hours: hoursFor(id) }).stores.push({ code: r.code, name: r.name, own: r.code in mgrBook(), hours: mgrHours(r.code) }); });
@@ -175,6 +177,6 @@
         <div class="org-acts">${S.actions}${root.LMCsPlan ? root.LMCsPlan.badge(n.num) : '<span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span>'}</div></div>
       ${root.LMCsPlan ? `<div class="cs-split"><div class="cs-plan">${root.LMCsPlan.slot(n.num)}</div><div class="cs-people">${S.board}</div></div>` : S.board}${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
-  root.LMCStore = { book, finder, oldNames: olds, mgrBook, mgrHours, mgrLeads, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, roster, moves, card, note, panel, codeOf, codeByName, isCStore, byEmail: e => ROWS.find(r => r.email && r.email === String(e || "").trim().toLowerCase()) || null, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
+  root.LMCStore = { book, finder, oldNames: olds, mgrBook, mgrHours, mgrUsual: () => USUAL.slice(), mgrLeads, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, roster, moves, card, note, panel, codeOf, codeByName, isCStore, byEmail: e => ROWS.find(r => r.email && r.email === String(e || "").trim().toLowerCase()) || null, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
 })(typeof window !== "undefined" ? window : globalThis);
