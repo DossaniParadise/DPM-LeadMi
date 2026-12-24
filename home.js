@@ -1596,17 +1596,17 @@
   }
   let building = 0;
   async function renderHome() {
-    building++; lmWait("sales", true, W().week() ? "Loading sales…" : "Building sales forecasts…");
+    building++; lmWait("sales", true, root.LMOrg && LMOrg.atCs() ? "Loading traffic…" : W().week() ? "Loading sales…" : "Building sales forecasts…");
     try { return await drawHome(); } finally { if (!--building) lmWait("sales", false); }
   }
   async function drawHome() {
     const el = $("homeView"); if (!el) return;
     const seq = ++renderSeq;
-    if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: their own sales (cstore-sales.js), and none of BK's forecasts
+    if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: their own traffic (cstore-sales.js), and none of BK's forecasts
       LMOrg.on("home", () => renderHome());
       el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div class="lm-tools" id="homeTools"></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg"));
-      LMCSales.whole().then(I => { const C = I.cstore || {}; if (seq !== renderSeq || !C.to) return; const latest = LMCSales.lastWeek(C.to), from = LMOrg.at().here.stores.map(s => ((C.stores || {})[s.num] || {}).from).filter(Boolean).sort()[0];
-        if (from) W().show(el, W().bar(W().week() || latest, from, latest)); if ($("homeTools") && !$("homeTools").innerHTML) $("homeTools").remove(); }).catch(() => {}); return;
+      LMCSales.whole().then(I => { const to = LMCSales.through(I); if (seq !== renderSeq || !to) return; const latest = LMCSales.lastWeek(to), from = LMCSales.firstCount(I, LMOrg.at().here.stores.map(s => s.num));
+        if (from) W().show(el, W().bar(W().week() || latest, from, latest, "traffic")); if ($("homeTools") && !$("homeTools").innerHTML) $("homeTools").remove(); }).catch(() => {}); return;
     }
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();

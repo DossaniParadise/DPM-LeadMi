@@ -207,9 +207,14 @@
       <div class="stem"></div><div class="roots-wrap"><div class="roots"${f.kind === "dm" ? ` data-sortable="${esc(f.name)}"` : ""}>${A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("") || '<div class="empty">Nothing here.</div>'}</div></div>
       ${o.below || ""}</div>`;
   }
+  // The Sales tab reads Traffic while only C-stores are on screen: they go by transactions, not dollars.
+  function tabName() {
+    const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (!b) return; const cs = atCs();
+    b.lastChild.textContent = cs ? "Traffic" : "Sales"; b.title = cs ? "Transactions by C-store" : "Sales forecast and suggested hours by store";
+  }
   // Clicks on any card, pill or chip move you there (and Enter / Space do too).
   function bind(el) {
-    if (!el) return;
+    if (!el) return; tabName();
     const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
     if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
     if (root.LMCSales) root.LMCSales.fill(el); if (root.LMCForecast) root.LMCForecast.fill(el); if (root.LMGm) root.LMGm.fill(el); if (root.LMCsPlan) root.LMCsPlan.fill(el);
