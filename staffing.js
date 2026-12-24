@@ -285,6 +285,7 @@
   .stf .stf-bar .grow{flex:1;min-width:0}
   .stf .stf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
   .stf .stf-cards .stat .v{font-variant-numeric:tabular-nums}
+  .stf .stf-cards.lm-sum>.stat{flex:0 0 max(118px,calc((100% - (var(--boxes) - 1)*10px)/var(--boxes)))}   /* one width at every level and store */
   .stf .stf-fcard{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%;transition:transform .08s,box-shadow .08s}
   .stf .stf-fcard:hover{box-shadow:var(--shadow-md,0 4px 12px rgba(0,0,0,.12));transform:translateY(-1px)}
   .stf .stf-fcard:focus-visible{outline:3px solid var(--navy,#251d7f);outline-offset:2px}
@@ -1216,21 +1217,26 @@
   }
   // What this store needs, first thing on its sheet: short and bold, the why on hover.
   function sheetActions(s) {
+    if (!global.LMOrg) return "";
     const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`, ready = s.counts.R + s.counts.R1;
-    const items = [
-      !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
-      !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null,
-      s.T.counting ? { text: "Counting the goal…", tip: "LeadMi is still loading sales, punches or HR for this store." } : null,
-      s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}${(w => w ? `: ${w}` : "")(splitWords(s, "shift"))}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})${splitWhy(s, "shift")}` } : null,
-      s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}${(w => w ? `: ${w}` : "")(splitWords(s, "tm"))}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})${splitWhy(s, "tm")}` } : null,
-      ...(shiftsOf(s) ? LMShift.chips(shiftsOf(s)) : []),
-      s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
-      ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
-      (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
-      (P => P.length && !agmHeld(s) ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift")),
-    ];
-    if (global.LMOrg) return LMOrg.actions(items, "✓ Fully staffed");
-    return "";
+    const wait = s.T.counting ? { text: "Counting the goal…", tone: "info", tip: "LeadMi is still loading sales, punches or HR for this store." } : null;
+    return LMOrg.lines([
+      ["Open seats", [
+        !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
+        !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null], "✓ None"],
+      ["Shift managers", [wait,
+        s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}${(w => w ? `: ${w}` : "")(splitWords(s, "shift"))}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})${splitWhy(s, "shift")}` } : null], "✓ Full"],
+      ["Team members", [wait,
+        s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}${(w => w ? `: ${w}` : "")(splitWords(s, "tm"))}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})${splitWhy(s, "tm")}` } : null], "✓ Full"],
+      ["People", [
+        s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
+        ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
+        (P => P.length && s.varShift < 0 ? { text: `⬆ ${P.length} to consider promoting`, tone: "info", tip: `For the open shift manager seat${s.varShift < -1 ? "s" : ""}:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of team members. (Over ${fmtMo(promoCut(s.num).m)})` } : null)(promoOf(s)),
+        (P => P.length && !agmHeld(s) ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift"))]],
+      ["Shifts", [...(shiftsOf(s) ? LMShift.chips(shiftsOf(s)) : []), leads("pill", s.num, true)]],
+      ["Turnover", [LMOrg.bare(turnPill(s.num), "Turnover ")]],
+      ["Clock-ins", [LMOrg.bare(habits("pill", s.num, true), "Clock-ins: ")]],
+    ]);
   }
   function benchSheet(s, M) {
     if (!s) return "";
@@ -1332,7 +1338,7 @@
         ${canT && (T.goal || H) ? `<button class="btn xs" data-act="usesug" style="align-self:center">Use suggestions</button>` : ""}</div>
       </div>`;
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span> ${turnPill(s.num)} ${habits("pill", s.num, true)} ${leads("pill", s.num, true)}</h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span></h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
         ${IDEAL.data[s.num] ? `<span class="stf-note">Last 6 weeks vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
@@ -1400,14 +1406,14 @@
     const X = global.LMCsTeam, nums = L.map(s => s.num), C = X && global.LMClock && LMClock.canSee() ? X.clocks(L) : [], out = C.filter(r => r.kind === "out"), fl = global.LMFloat ? LMFloat.summary(nums) : null;
     const more = (k, cls, l, v, sub, t) => { const on = state.blist === k; return `<button type="button" class="stat stf-fcard ${v ? cls : "quiet"} ${on ? "on" : ""}" data-blist="${k}" aria-expanded="${on}" data-tip="${esc(`${t}\nClick ${on ? "again to hide them" : "for the names"}.`)}"><div class="l">${l}${on ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`; };
     const found = q ? all(() => true).filter(({ p, s }) => (p.name + " " + s.name + " " + s.dm).toLowerCase().includes(q)) : null;
-    return `<div class="stf-cards lm-sum">
-        ${C.length ? more("clock", "bad", "Not clocking in", out.length, out.length ? `<b class="c-bad">${esc(LMClock.kinds(out))}</b>` : "Nobody right now", `${X.RULE}.\nTime off, and days with no manager hours in Settings, don't count.`) : ""}
+    return `<div class="stf-cards lm-sum" style="--boxes:${Object.keys((LM0().stores) || {}).length ? 10 : 7}">
+        ${X && global.LMClock && LMClock.canSee() ? more("clock", "bad", "Not clocking in", out.length, out.length ? `<b class="c-bad">${esc(LMClock.kinds(out))}</b>` : C.length ? "Nobody right now" : "No punches yet", `${X.RULE}.\nTime off, and days with no manager hours in Settings, don't count.`) : ""}
         <div class="stat stf-fcard"><div class="l">Stores</div><div class="v">${L.length}</div><div class="s">${(n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(L.map(s => s.dm)).size)}</div></div>
         ${card("chipo", "ok", "★ High potential", "flagged", "People flagged as high potential.")}
         ${card("cready", "ok", "Ready ≤1 mo", "coded R or R1", "Ready to move up now or within a month.")}
         ${card("crisk", "bad", "At risk", "coded AR", "People coded AR may leave soon.")}
         ${card("promo", "ok", "⬆ Consider promoting", "longest with us", `With us longer than ${PROMO_PCT}% of C-store people in the same job.\n"No Promotion now" takes someone off.`)}
-        ${fl && fl.any ? more("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} often over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", "Worked 3 or more shifts at each of 2 or more stores in the last 6 weeks.") : ""}
+        ${fl ? more("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} often over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", "Worked 3 or more shifts at each of 2 or more stores in the last 6 weeks.") : ""}
       </div>${state.blist === "clock" && C.length ? X.listHtml(L) : ""}${state.blist === "float" && fl && fl.any ? LMFloat.listHtml(nums, num => nums.includes(num)) : ""}${names[state.blist] ? list(lists[state.blist], names[state.blist]) : ""}
       <div class="stf-bar lm-tools"><input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq"><span class="grow"></span>
         <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span></div>
@@ -1662,7 +1668,7 @@
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls}${!+v && cls !== "bad" && cls !== "warn" && k ? " quiet" : ""} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const clk = global.LMClock && LMClock.canSee() && LMClock.result(), clkOut = clk && clk.week ? clockOut(scoped) : null;
     if (!clkOut && state.blist === "clock") state.blist = "";
-    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`${LMClock.RULE}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
+    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`${LMClock.RULE}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : global.LMClock && LMClock.canSee() ? `<div class="stat stf-fcard quiet"><div class="l">Not clocking in</div><div class="v">–</div><div class="s">No punches yet</div></div>` : "";
     const solo = P ? P.floor === "store" : who === "gm" && M.stores.length === 1 && !!sel;
     // Two lists of names (the stores at this level): who to consider promoting, who could work closer to home
     const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !agmHeld(s) ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
@@ -1674,7 +1680,7 @@
     const org = P ? true : !solo && M.stores.length > 1;   // everyone but a one-store GM gets the tile chart
     const summary = !org && (who === "do" || who === "all") ? dmSummary(M) : "";   // DOs and the office: one row per DM, click to open its stores   // a GM with one store just sees that store's sheet
     el.innerHTML = `
-      ${`<div class="stf-cards lm-sum">
+      ${`<div class="stf-cards lm-sum" style="--boxes:10">
         ${clkCard}
         ${card("", "", "Stores", scoped.length, (n => `${n} District Manager${n === 1 ? "" : "s"}`)(new Set(scoped.map(s => s.dm)).size))}
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
@@ -1885,12 +1891,12 @@
     return `<div class="stf-detail">
       <div class="stf-panel accent">
         <div class="stf-sec stf-head"><h3>${esc(r.name)} <span class="stf-muted" style="font-weight:600">#${esc(r.num)}</span></h3><div class="stf-note">District Manager: ${esc(r.dm)}${r.gmSrc ? ` · GM/AGM from ${esc(r.gmSrc)}` : ""}</div>
-          ${global.LMOrg ? LMOrg.actions([
-            r.gapRed ? { text: `${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"}${r.gapWk ? " a week" : ""} with no manager`, tip: "Hours with crew on the clock and no manager, in these dates.\nSchedule a manager into them (see the grid)." } : null,
-            r.short.gm ? { text: "⚠ Hire a GM" } : null, r.short.agm ? { text: "⚠ Hire an AGM" } : null,
-            r.shift.length < r.targets.shift ? { text: `Hire ${r.targets.shift - r.shift.length} shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}`, tip: `You should have ${r.targets.shift - r.shift.length} more shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}. (Have ${r.shift.length}, goal ${r.targets.shift})` } : null,
-            r.ready.length ? { text: `${r.ready.length} ready to move up`, tone: "ok" } : null,
-          ], !r.hasPunches ? "No punches in these dates" : r.maybeHours ? "Some hours can't tell" : r.gapHours ? "Few hours without a manager" : "✓ Always a manager") : ""}</div>
+          ${global.LMOrg ? LMOrg.lines([
+            ["No manager", [r.gapRed ? { text: `${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"}${r.gapWk ? " a week" : ""} with no manager`, tip: "Hours with crew on the clock and no manager, in these dates.\nSchedule a manager into them (see the grid)." } : null], !r.hasPunches ? "No punches in these dates" : r.maybeHours ? "Some hours can't tell" : r.gapHours ? "Few hours without a manager" : "✓ Always a manager"],
+            ["Open seats", [r.short.gm ? { text: "⚠ Hire a GM" } : null, r.short.agm ? { text: "⚠ Hire an AGM" } : null], "✓ None"],
+            ["Shift managers", [r.shift.length < r.targets.shift ? { text: `Hire ${r.targets.shift - r.shift.length} shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}`, tip: `You should have ${r.targets.shift - r.shift.length} more shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}. (Have ${r.shift.length}, goal ${r.targets.shift})` } : null], "✓ Full"],
+            ["People", [r.ready.length ? { text: `${r.ready.length} ready to move up`, tone: "ok" } : null]],
+          ]) : ""}</div>
         ${mgrLine(r.gm, "General Manager", r.targets.gm)}${mgrLine(r.agm, "Assistant GM", r.targets.agm)}
         <div class="stf-sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev || r.joined.length || r.left.length ? `<div class="stf-note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">Joined:</b> ${esc(r.joined.map(e => e.name + " (" + e.why + ")").join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">Left:</b> ${esc(r.left.map(e => e.name + " (" + e.why + ")").join(", "))}` : ""}${!r.joined.length && !r.left.length ? "No manager changes this period." : ""}</div>` : ""}</div>
         ${other}${benchSec}
