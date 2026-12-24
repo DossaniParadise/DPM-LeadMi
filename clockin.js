@@ -1,6 +1,8 @@
 /* LeadMi: salaried managers who aren't clocking in.
-   Salaried managers are supposed to clock in like everyone else. This finds the ones with no punches in the latest full
-   week (Mon-Sun), for the Bench Plan action item (staffing.js) and the notice an all-stores admin sees under the header.
+   Salaried managers are supposed to clock in like everyone else. This finds the ones with no punches in 3 or more of the latest
+   6 full weeks (Mon-Sun), the latest one included, so a week or two of vacation isn't an alert and clocking in again clears it.
+   With fewer than 4 weeks of punches nobody is flagged. It's for the Bench Plan action item (staffing.js) and the notice an
+   all-stores admin sees under the header.
 
    Who counts as salaried, without reading anyone's pay: every GM in FindMi, and an AGM whose punches are "Mgmt Salary".
    Some AGMs are hourly, so an AGM who has never punched is listed to check and not counted.
@@ -15,33 +17,34 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const ASSUMED = 50;      // hours a week a salaried manager is supposed to work, used when there are no punches
-  const NEW_DAYS = 14;     // hired this recently (or later than the week): not flagged yet
+  const WEEKS = 6, ENOUGH = 4, MISSED = 3;   // weeks to look at, weeks needed to say anything, weeks without a punch that make an alert
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const day = iso => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const salaried = r => /salar/i.test(r || "");
 
-  // The latest full week the punches cover. A file that runs through Saturday counts, as in uploads.js.
-  function lastWeek(from, to) {
-    if (!from || !to) return null;
-    const dow = (new Date(to + "T12:00:00Z").getUTCDay() + 6) % 7;   // Mon 0 ... Sun 6
-    const end = dow === 6 ? to : dow === 5 ? add(to, 1) : add(to, -dow - 1), start = add(end, -6);
-    return start >= from ? { from: start, to: end } : null;
+  // The latest full weeks the punches cover, newest first. A file that runs through Saturday counts, as in uploads.js.
+  function fullWeeks(from, to) {
+    if (!from || !to) return [];
+    const dow = (new Date(to + "T12:00:00Z").getUTCDay() + 6) % 7, out = [];   // Mon 0 ... Sun 6
+    const end = dow === 6 ? to : dow === 5 ? add(to, 1) : add(to, -dow - 1);
+    for (let i = 0; i < WEEKS && add(end, -7 * i - 6) >= from; i++) out.push({ from: add(end, -7 * i - 6), to: add(end, -7 * i) });
+    return out;
   }
 
   /* o: { managers: {store: [{name, title}]}, punches, people, numOf(store), same(a, b), norm(name), hiredOf(name, eid, store) }
-     Returns { week, stores: {num: { noData, out: [], check: [], ok: [], gm: [], agm: [] }} }.
-     out/check/ok entries: { name, title, eid, as, hours, last, why }. gm/agm: { eid, name, h, role, assumed }, every manager in FindMi. */
+     Returns { week, span, stores: {num: { noData, out: [], check: [], ok: [], gm: [], agm: [] }} }. week: the latest full one; span: { from, to, n } of them all.
+     out/check/ok entries: { name, title, eid, as, hours, missed, last, why }. hours: a week, on average over the weeks they punched. missed: weeks without a punch. gm/agm: { eid, name, h, role, assumed }, every manager in FindMi. */
   function find(o) {
     const punches = o.punches || [], people = o.people || {};
     let lo = "", hi = ""; punches.forEach(p => { if (!lo || p.date < lo) lo = p.date; if (p.date > hi) hi = p.date; });
-    const week = lastWeek(lo, hi), res = { week, stores: {} };
+    const W = fullWeeks(lo, hi), week = W[0] || null, span = week ? { from: W[W.length - 1].from, to: week.to, n: W.length } : null, res = { week, span, stores: {} };
     if (!week) return res;
     const who = {}, busy = new Set();
     Object.entries(people).forEach(([eid, p]) => { who[eid] = { eid, name: p.name || "", store: o.numOf(p.store), role: p.role || "", sal: salaried(p.role), hours: 0, last: p.lastSeen || "", gone: p.status === "inactive" }; });
     punches.forEach(p => {
       const w = who[p.empId] || (who[p.empId] = { eid: p.empId, name: ((p.first || "") + " " + (p.last || "")).trim(), store: o.numOf(p.store), role: p.role || "", sal: salaried(p.role), hours: 0, last: "" });
       if (p.date > w.last) w.last = p.date;
-      if (p.date >= week.from && p.date <= week.to) { const n = o.numOf(p.store); w.hours += +p.hours || 0; w.in = true; busy.add(n); (w.at = w.at || {})[n] = (w.at[n] || 0) + (+p.hours || 0); }
+      if (p.date >= span.from && p.date <= span.to) { const n = o.numOf(p.store), k = W.findIndex(x => p.date >= x.from); w.hours += +p.hours || 0; (w.wks = w.wks || new Set()).add(k); if (!k) { w.in = true; busy.add(n); } (w.at = w.at || {})[n] = (w.at[n] || 0) + (+p.hours || 0); }
     });
     const all = Object.values(who), at = {}; all.forEach(w => (at[w.store] = at[w.store] || []).push(w));
     const words = s => o.norm(s).split(" ").filter(x => x.length >= 3), taken = new Set();
@@ -59,19 +62,23 @@
     Object.keys(o.managers).forEach(num => { res.stores[num] = { noData: !busy.has(num), out: [], check: [], ok: [], gm: [], agm: [] }; });
     rows.forEach(r => {
       const S = res.stores[r.num], w = r.w, e = { name: r.m.name, title: r.agm ? "AGM" : "GM", eid: w ? w.eid : "", as: w && !o.same(w.name, r.m.name) ? w.name : "", store: w ? w.store : r.num, hours: w ? w.hours : 0, last: w ? w.last : "" };
-      // hours for the staffing math: what they punched, else the 50 they're supposed to work (hourly people have only what they punched)
-      const assumed = !(w && w.in) && !(w && (w.gone || !w.sal));
+      const ran = w && w.wks ? w.wks.size : 0; if (ran) e.hours = w.hours / ran;
+      const hired = o.hiredOf ? o.hiredOf(r.m.name, e.eid, r.num) : "", here = W.filter(x => !hired || x.from >= hired);   // weeks they were here for all of
+      e.missed = here.filter(x => !(ran && w.wks.has(W.indexOf(x)))).length;
+      // hours for the staffing math: what they punch in an average week, else the 50 they're supposed to work (hourly people have only what they punched)
+      const stopped = !(w && w.in) && (!ran || (W.length >= ENOUGH && e.missed >= MISSED)), assumed = stopped && !(w && (w.gone || !w.sal));
       // someone who works two stores counts only the hours punched at this one (all their hours if none are under this store's number)
-      const here = w && w.at && w.at[r.num] > 0 ? w.at[r.num] : e.hours;
-      (r.agm ? S.agm : S.gm).push({ eid: e.eid, name: e.name, h: assumed ? ASSUMED : here, all: e.hours, role: w ? w.role : "", assumed });
+      const mine = w && w.gone ? 0 : ran && w.at && w.at[r.num] > 0 ? w.at[r.num] / ran : e.hours;
+      (r.agm ? S.agm : S.gm).push({ eid: e.eid, name: e.name, h: assumed ? ASSUMED : mine, all: e.hours, role: w ? w.role : "", assumed });
       if (w && !w.sal) return;                       // clocks in as hourly: their hours are already checked like everyone's
       if (w && w.in) { S.ok.push(e); return; }
       if (S.noData) return;
-      const hired = o.hiredOf ? o.hiredOf(r.m.name, e.eid, r.num) : "";
       if (w && w.gone) { e.why = "Marked as left. Still in FindMi."; S.check.push(e); }
-      else if (hired && hired > add(week.to, -NEW_DAYS)) { e.why = `New, hired ${day(hired)}.`; S.check.push(e); }
+      else if (hired && here.length < MISSED) { e.why = `New, hired ${day(hired)}.`; S.check.push(e); }
       else if (w && w.last > week.to) { e.why = `No punches that week. Clocked in again by ${day(w.last)}.`; S.check.push(e); }
       else if (!w && r.agm) { e.why = "Never clocked in. Hourly or salaried?"; S.check.push(e); }
+      else if (W.length < ENOUGH) { e.why = `No punches that week. Only ${plural(W.length, "full week")} loaded, too few to say more.`; S.check.push(e); }
+      else if (e.missed < MISSED) { e.why = `No punches in the latest ${e.missed === 1 ? "week" : e.missed + " weeks"}. On vacation?`; S.check.push(e); }
       else S.out.push(e);
     });
     return res;
@@ -96,7 +103,8 @@
   const forStore = num => { const r = result(); return (r && r.stores[num]) || null; };
   // District Managers, Directors and admins. A GM's store login doesn't see it, and neither do view-only office logins.
   function canSee() { const S = session(); return !!S && ["admin", "director", "coach"].includes(S.role); }
-  const weekText = r => r && r.week ? `${day(r.week.from)} to ${day(r.week.to)}` : "";
+  const weekText = r => r && r.week ? `${day(r.week.from)} to ${day(r.week.to)}` : "", spanText = r => r && r.span ? `${day(r.span.from)} to ${day(r.span.to)}` : "";
+  const RULE = `No punches in ${MISSED} or more of the last ${WEEKS} weeks, the latest one included`;
   // "3 GMs", "2 GMs, 1 AGM"
   const kinds = l => ["GM", "AGM"].map(t => { const n = l.filter(e => e.title === t).length; return n ? plural(n, t) : ""; }).filter(Boolean).join(", ");
   const outAt = nums => { const r = result(); return r ? [].concat(...nums.map(n => (r.stores[n] || { out: [] }).out)) : []; };
@@ -112,12 +120,12 @@
     const row = ({ s, e }, right) => `<div class="r"><button type="button" class="who" data-goto="${esc(s.num)}|${esc(e.eid || LeadMiStaffing.ghostId(s.num, e.name))}">${esc(name(e.name))}</button> <span class="pill na">${e.title}</span>
       <span class="clk-st">${esc(s.name)} #${esc(s.num)}${dms ? " · " + esc(s.dm) : ""}</span><span class="clk-r">${right}</span></div>`;
     return `<div class="stf-panel stf-plist clk-list">
-      <h3>${out.length ? `Not clocking in, ${esc(weekText(r))}` : `Every salaried manager clocked in, ${esc(weekText(r))}`}</h3>
-      ${out.length ? `<div class="clk-do"><b>Have them clock in and out every shift.</b></div>` : ""}
-      ${out.map(x => row(x, `${esc(lastTxt(x.e))} <span class="clk-as" tabindex="0" data-tip="No punches to go by, so the app counts ${ASSUMED} hours a week.">${ASSUMED} hrs assumed</span>`)).join("")}
+      <h3>${r.span.n < ENOUGH ? `Only ${plural(r.span.n, "full week")} of punches loaded, too few to flag anyone` : out.length ? `Not clocking in, ${esc(spanText(r))}` : `No salaried manager has stopped clocking in, ${esc(spanText(r))}`}</h3>
+      ${out.length ? `<div class="clk-do"><b>Have them clock in and out every shift.</b> ${RULE}.</div>` : ""}
+      ${out.map(x => row(x, `${x.e.last ? `${x.e.missed} of ${r.span.n} weeks with no punches. ` : ""}${esc(lastTxt(x.e))} <span class="clk-as" tabindex="0" data-tip="No punches to go by, so the app counts ${ASSUMED} hours a week.">${ASSUMED} hrs assumed</span>`)).join("")}
       ${check.length ? `<h3>Check these</h3>${check.map(x => row(x, esc(x.e.why))).join("")}` : ""}
       ${none.length ? `<details><summary>${plural(none.length, "store")} with no punch data that week</summary><div class="clk-none">${none.map(s => `${esc(s.name)} #${esc(s.num)}`).join(" · ")}</div></details>` : ""}
-      ${ok.length ? `<details><summary>${ok.length} clocking in: see their hours</summary>${ok.map(x => row(x, `${x.e.as ? `clocks in as ${esc(name(x.e.as))} · ` : ""}<b>${x.e.hours.toFixed(1)} hrs</b>`)).join("")}</details>` : ""}
+      ${ok.length ? `<details><summary>${ok.length} clocking in: see their hours</summary>${ok.map(x => row(x, `${x.e.as ? `clocks in as ${esc(name(x.e.as))} · ` : ""}<b>${x.e.hours.toFixed(1)} hrs a week</b>`)).join("")}</details>` : ""}
     </div>`;
   }
   // the pill on one person's tile in the store's bench sheet
@@ -126,8 +134,8 @@
     const r = result(), S = r && r.stores[num]; if (!S) return null;
     const hit = l => l.find(e => e.eid ? e.eid === p.eid || (p.ghost && e.name === p.fmName) : p.ghost && LeadMiStaffing.ghostId(num, e.name) === p.eid);
     const o = hit(S.out), k = hit(S.ok);
-    if (o) return `<span class="pill bad" tabindex="0" data-tip="${esc(`No punches ${weekText(r)}.\n${lastTxt(o)}\nThe app counts ${ASSUMED} hours a week until they clock in.`)}">Not clocking in</span>`;
-    if (k) return `<span class="pill na" tabindex="0" data-tip="${esc(`Clocked ${k.hours.toFixed(1)} hours, ${weekText(r)}.${k.as ? `\nClocks in as ${root.cleanName ? cleanName(k.as) : k.as}.` : ""}`)}">${Math.round(k.hours)} hrs last week</span>`;
+    if (o) return `<span class="pill bad" tabindex="0" data-tip="${esc(`No punches in ${o.missed} of the last ${r.span.n} weeks, ${spanText(r)}.\n${lastTxt(o)}\nThe app counts ${ASSUMED} hours a week until they clock in.`)}">Not clocking in</span>`;
+    if (k) return `<span class="pill na" tabindex="0" data-tip="${esc(`Clocked ${k.hours.toFixed(1)} hours a week on average, ${spanText(r)}.${k.missed ? `\nWeeks with no punches aren't in the average: ${k.missed}.` : ""}${k.as ? `\nClocks in as ${root.cleanName ? cleanName(k.as) : k.as}.` : ""}`)}">About ${Math.round(k.hours)} hrs a week</span>`;
     return null;
   }
 
@@ -143,7 +151,7 @@
     let seen = ""; try { seen = localStorage.getItem(KEY) || ""; } catch (e) {}
     if (!out.length || seen === sig) return drop();
     let el = old; if (!el) { const a = $("weeklyBanner") || $("simBanner") || document.querySelector("header"); if (!a) return; el = document.createElement("div"); el.id = "clockBanner"; el.setAttribute("role", "status"); a.after(el); }
-    el.innerHTML = `<span class="tag">NOT CLOCKING IN</span><span><b>${esc(kinds(out))}</b> with no punches, ${esc(weekText(r))}</span>
+    el.innerHTML = `<span class="tag">NOT CLOCKING IN</span><span><b>${esc(kinds(out))}</b> with no punches in ${MISSED} or more of the last ${WEEKS} weeks</span>
       <button type="button" class="btn xs primary" data-see>See who</button><button type="button" class="btn xs" data-hide data-tip="Comes back when new punches show a change.">Hide</button>`;
     el.querySelector("[data-see]").addEventListener("click", () => { if (root.LMBenchList) LMBenchList("clock"); });
     el.querySelector("[data-hide]").addEventListener("click", () => { try { localStorage.setItem(KEY, sig); } catch (e) {} el.remove(); });
@@ -161,5 +169,5 @@
     @media (max-width:700px){#clockBanner{flex-wrap:wrap;gap:6px 8px;padding:7px 12px;font-size:.76rem}#clockBanner .btn.primary{margin-left:0}#clockBanner .btn{min-height:32px}.clk-list .clk-r{margin-left:0;text-align:left;flex-basis:100%}}`;
   let t; const later = () => { clearTimeout(t); t = setTimeout(notice, 400); };
   if (root.document) { const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, () => { memo = {}; later(); })); }
-  root.LMClock = { ASSUMED, find, lastWeek, result, store: forStore, outAt, kinds, canSee, weekText, lastTxt, listHtml, tilePill, notice };
+  root.LMClock = { ASSUMED, find, fullWeeks, result, store: forStore, outAt, kinds, canSee, weekText, spanText, RULE, lastTxt, listHtml, tilePill, notice };
 })(typeof window !== "undefined" ? window : globalThis);

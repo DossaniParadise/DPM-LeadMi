@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 6;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 8;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -59,11 +59,11 @@
       return { store: Object.entries(hrs).sort((a, b) => b[1] - a[1])[0][0], first: L[0].date, last: z.date, sal: z.sal };
     });
   }
-  /* Punches with no clock-in or no clock-out in the 30 days before the report's last day `to` -> { store: [{ name, date, a, b }] }, newest first; a or b is
+  /* Punches with no clock-in or no clock-out in the 30 days (or `days`) before the report's last day `to` -> { store: [{ name, date, a, b }] }, newest first; a or b is
      null, whichever is missing. That last day is left out, because people were still on shift when the report was run, and so is a clock-in after 6 PM the
      evening before with no clock-out, because a night shift may not have ended yet. */
-  function csOpen(docs, to) {
-    const out = {}, since = add(to, -OPEN_DAYS), eve = add(to, -1);
+  function csOpen(docs, to, days) {
+    const out = {}, since = add(to, -(days || OPEN_DAYS)), eve = add(to, -1);
     docs.forEach(d => Object.entries((d && d.open) || {}).forEach(([md, s]) => {
       const date = d.year + "-" + md; if (!s || date < since || date >= to) return;
       s.split(";").forEach(x => { const [k, a, b] = x.split(","); if (date === eve && b === "" && +a >= LATE) return; (out[d.store] = out[d.store] || []).push({ name: (d.people || {})[k] || "", date, a: a === "" ? null : +a, b: b === "" ? null : +b }); });
@@ -126,7 +126,7 @@
       const docs = await Promise.all(jobs), auto = root.LMAuto ? root.LMAuto.csFind(docs, P.to) : {}, open = csOpen(docs, P.to), opened = Object.fromEntries(Object.entries(P.stores).map(([c, s]) => [c, s.from]));
       const shift = root.LMShift ? root.LMShift.csFind(docs, P.to, opened, L => !!(root.LMAuto && root.LMAuto.check(L))) : {};   // experience mostly on one shift
       const r = calc(csPeople(docs), { from: P.from, to: P.to, opened });
-      const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, open, auto) : {};   // how well people clock in and out
+      const clock = root.LMHabits ? root.LMHabits.csFind(docs, P.to, csOpen(docs, P.to, root.LMHabits.DAYS), auto) : {};   // how well people clock in and out
       const managers = Object.fromEntries(root.LMCStore.all().map(r => [r.code, r.managers.map(m => m.name)]));
       const lead = root.LMShiftLead && root.LMShift ? root.LMShiftLead.csFind(docs, P.to, L => !!(root.LMAuto && root.LMAuto.check(L)), root.LMShift.changes, managers) : {};   // hours and shifts with no manager
       if (me !== run) return null;

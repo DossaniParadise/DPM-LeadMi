@@ -511,7 +511,7 @@
      labor_imports/{at}            import log (dates, files, counts, who)
      labor_hr/roster               one-time HR report: names, stores, hire + seniority dates, salaried pay
      Employee IDs are stored as a one-way hash (eid), never the raw payroll reference. */
-  const KEEP_MONTHS = 2;   // months loaded at start; earlier months load when the date filter reaches them
+  const KEEP_MONTHS = 2, KEEP_DAYS = 49;   // loaded at start: at least this many months, and back far enough for the 6 full weeks that alerts go by. Earlier months load when the date filter reaches them
   let loadedMonths = new Set();
   async function hashId(raw) {
     raw = String(raw || "").trim(); if (!raw) return "";
@@ -603,7 +603,7 @@
       const last = LM.imports.reduce((m, x) => x.to > m ? x.to : m, "");
       const first = LM.imports.reduce((m, x) => !m || x.from < m ? x.from : m, "");
       LM.available = last ? { from: first, to: last } : null;
-      if (last) { const ms = monthsBetween(first, last); await loadMonths(ms.slice(-KEEP_MONTHS)); }
+      if (last) { const ms = monthsBetween(first, last); const back = monthOf(addDays(last, -KEEP_DAYS)); await loadMonths(ms.filter((m, i) => i >= ms.length - KEEP_MONTHS || m >= back)); }
       if (admin) await moveOldRates();
       await migrateOldTerms();
     } catch (e) { console.warn("labor load", e); LM.loadError = window.fsErrorText ? fsErrorText(e) : e.message; }
