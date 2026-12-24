@@ -39,7 +39,7 @@
   const SAY = {
     clock: ["clock", "poor", "bad", "District Managers with poor clock-ins at several stores:"],
     turn: ["turn", "high", "bad", "District Managers whose stores lose clearly more people than our usual:"],
-    lead: ["shifts", "no manager", "bad", "District Managers with several stores that keep running a shift with no GM, AGM or shift manager:"],
+    lead: ["shifts", "short on managers", "bad", "District Managers with several stores that keep running a shift with no manager, or managers under their set hours:"],
     gm: ["seats", "without GMs", "bad", "District Managers with no GM at several stores:"],
     hire: ["hire", "short-staffed", "bad", `District Managers whose stores need ${SHORT} or more people each, on average:`],
     uneven: ["shifts", "uneven", "warn", "District Managers with several stores where our longest-serving people mostly work one shift:"],
@@ -56,7 +56,7 @@
     Object.entries(SAY).filter(([k]) => flags[k].length).forEach(([k, [row, text, tone, head]]) => { const F = flags[k];
       const lines = F.slice(0, MAX).map(f => `• ${f.dm}${n.kind === "all" && f.do !== O.NODO ? ` (${f.do})` : ""}: ${f.t}`);
       (R[row] = R[row] || []).push({ text: `${F.length} DM${F.length === 1 ? "" : "s"} ${text}`, tone, tip: [head].concat(lines, F.length > MAX ? [`• and ${F.length - MAX} more`] : [], "Open their card to see which stores.").join("\n") }); });
-    return D.html(R, [], open) || D.fine("DMs on track", "No District Manager stands out for clock-ins, turnover, shifts with no manager, open GM seats, staffing or uneven experience.", open);
+    return D.html(R, [], open) || D.fine("DMs on track", "No District Manager stands out for clock-ins, turnover, manager coverage, open GM seats, staffing or uneven experience.", open);
   }
   root.LMLeaders = { find, rows };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMLeaders;

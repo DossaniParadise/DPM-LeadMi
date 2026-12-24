@@ -361,6 +361,8 @@ window.lmWait = (() => {
   .req-grid .c { text-align: center; padding: 4px 0; background: var(--surface-2); border-radius: 4px; }
   .req-grid .c input { width: 16px; height: 16px; accent-color: var(--navy); }
   .req-grid .n { font-weight: 600; padding: 4px 6px; }
+  .cm-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: .8rem; } .cm-who { flex: 1 1 200px; }
+  .cm-row select { padding: 5px 6px; } .cm-hrs { display: none; flex-wrap: wrap; gap: 6px 14px; flex: 1 1 100%; } .cm-row.set .cm-hrs { display: flex; } .cm-hrs input { width: 64px; padding: 4px 6px; } .cm-own { margin: 0 0 10px 16px; font-size: .78rem; } .cm-own summary { cursor: pointer; padding: 4px 0; color: var(--muted); }
   .cert-row { display: grid; grid-template-columns: 1fr 110px 36px; gap: 6px; margin-bottom: 6px; align-items: center; }
 
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px); background: #111827; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 600; z-index: 4000; opacity: 0; pointer-events: none; transition: all .18s; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
@@ -850,6 +852,13 @@ Type that name, pick today's store and save. Then load the file again.
 Names from the last upload that no store matched are listed for you.">i</span></div>
       <div id="csNameRows"></div>
       <button class="btn xs" onclick="addCsNameRow()">+ Add old name</button>
+      <div class="sect">Manager hours at C-stores <span class="itip" tabindex="0" role="img" aria-label="What this is" data-tip="How long a manager should be on the clock each day.
+Every &quot;no manager&quot; alert follows this.
+Around the clock: the alert looks at every shift.
+Set hours: a day counts as short when managers worked under 80% of its hours. A day set to 0 never alerts.
+Open Stores that differ to give one store its own hours.">i</span></div>
+      <div id="csMgrRows"></div>
+      <p class="set-act">Click <b>Save settings</b> to apply.</p>
 
       </div>
       <div class="set-pane" data-pane="access">
@@ -2686,7 +2695,7 @@ window.openSettings = function () {
   renderReqGrid();
   $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
   $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
-  renderAliasRows(); renderCsNameRows();
+  renderAliasRows(); renderCsNameRows(); renderCsMgrRows();
   renderLoginPicker();
   renderAdmins();
   renderEditors();
@@ -2849,6 +2858,24 @@ window.addCsNameRow = function (name, code, found) {
   $("csNameRows").appendChild(d);
 };
 function readCsNameRows() { const o = {}; document.querySelectorAll("#csNameRows .cert-row").forEach(r => { const n = r.querySelector(".cn-old").value.replace(/\s+/g, " ").trim(), c = r.querySelector(".cn-now").value; if (n && c) o[n] = c; }); return o; }
+// Manager hours: one row per Director over C-stores, or per District Manager where there's no Director, and under it each store that differs (cstore.js, mgrLeads)
+function renderCsMgrRows() {
+  const days = [["Mon to Fri", 1], ["Sat", 6], ["Sun", 0]], usual = [0, 10, 10, 10, 10, 10, 5];
+  const start = codes => { const L = window.LMShiftLead, s = L && L.gmStarts ? L.gmStarts(codes) : null; return s ? (codes.length > 1 ? "GMs usually start " : "GM usually starts ") + (s.from === s.to ? "at " + s.from : `from ${s.from} to ${s.to}`) : ""; };
+  const row = (id, name, sub, how, hours, picks) => `<div class="cm-row${how === "set" ? " set" : ""}" data-id="${esc(id)}"><div class="cm-who"><b>${esc(name)}</b><div class="sub">${esc(sub)}</div></div>
+    <select class="cm-how" aria-label="Manager hours for ${esc(name)}" onchange="this.closest('.cm-row').classList.toggle('set', this.value === 'set')">${picks.map(([v, t]) => `<option value="${v}"${v === how ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
+    <div class="cm-hrs">${days.map(([t, d]) => `<label>${t} <input type="number" min="0" max="24" step="0.5" data-d="${d}" value="${hours[d]}"> hours</label>`).join("")}</div></div>`;
+  const both = [["always", "Around the clock"], ["set", "Set hours"]];
+  $("csMgrRows").innerHTML = LMCStore.mgrLeads().map(x => { const own = x.stores.filter(s => s.own).length;
+    return row(x.id, x.name, [`${x.stores.length} C-store${x.stores.length === 1 ? "" : "s"}`, start(x.stores.map(s => s.code))].filter(Boolean).join(". "), x.hours ? "set" : "always", x.hours || usual, both)
+      + `<details class="cm-own"${own ? " open" : ""}><summary>Stores that differ${own ? ` (${own})` : ""}</summary>${x.stores.map(s => row(s.code, s.name, start([s.code]), s.own ? (s.hours ? "set" : "always") : "", s.hours || x.hours || usual, [["", "Same as " + x.name]].concat(both))).join("")}</details>`; }).join("") || '<div class="sub">No C-stores loaded from FindMi yet.</div>';
+}
+function readCsMgrRows() {   // whoever isn't listed right now keeps what was saved for them
+  const o = Object.assign({}, LMCStore.mgrBook());
+  document.querySelectorAll("#csMgrRows .cm-row").forEach(r => { const how = r.querySelector(".cm-how").value, h = d => Math.min(24, Math.max(0, Number(r.querySelector(`[data-d="${d}"]`).value) || 0)), w = h(1);
+    if (!how) delete o[r.dataset.id]; else o[r.dataset.id] = how === "set" ? [h(0), w, w, w, w, w, h(6)] : []; });
+  return o;
+}
 window.addCertRow = function (key, c) {
   const k = key || ("cert_" + Date.now().toString(36));
   const d = document.createElement("div"); d.className = "cert-row"; d.dataset.key = k;
@@ -2876,7 +2903,7 @@ window.saveSettings = async function () {
   const clean = bag => { const o = {}; Object.keys(bag).forEach(p => { const a = (bag[p] || []).filter(k => certs[k]); if (a.length) o[p] = a; }); return o; };
   const next = { certs, requirements: clean(reqDraft.r), trainingRequirements: clean(reqDraft.t),
                  warnDays: Number($("sWarnDays").value) || 30, greenPct: Number($("sGreen").value) || 90, amberPct: Number($("sAmber").value) || 70,
-                 storeAliases: readAliasRows(), cstoreNames: readCsNameRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
+                 storeAliases: readAliasRows(), cstoreNames: readCsNameRows(), cstoreMgrHours: readCsMgrRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
   try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); config = Object.assign({}, config, next); applyEditAccess(); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
   catch (e) { $("setErr").textContent = "Couldn't save: " + e.message; }
 };
@@ -3274,21 +3301,21 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261224y"></script>
 <script src="uploads.js?v=20261224c"></script>
-<script src="cstore.js?v=20261224z"></script>
+<script src="cstore.js?v=20261225a"></script>
 <script src="saleswhen.js?v=20261224a"></script>
 <script src="cstore-sales.js?v=20261224v"></script>
 <script src="cstore-labor.js?v=20261224v"></script>
 <script src="cstore-forecast.js?v=20261224v"></script>
 <script src="org.js?v=20261224w"></script>
-<script src="staffing.js?v=20261224y" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261224z" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261224y" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224y" onerror="this.remove()"></script>
-<script src="shiftlead.js?v=20261224y" onerror="this.remove()"></script>
+<script src="shiftlead.js?v=20261224z" onerror="this.remove()"></script>
 <script src="habits.js?v=20261224y" onerror="this.remove()"></script>
-<script src="turnover.js?v=20261224y" onerror="this.remove()"></script>
+<script src="turnover.js?v=20261224z" onerror="this.remove()"></script>
 <script src="dmcard.js?v=20261224t" onerror="this.remove()"></script>
-<script src="leaders.js?v=20261224w" onerror="this.remove()"></script>
+<script src="leaders.js?v=20261224z" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261224y" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224k"></script>
 <script src="home.js?v=20261224z"></script>
@@ -3296,7 +3323,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "171";
+window.LEADMI_VERSION = "173";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
