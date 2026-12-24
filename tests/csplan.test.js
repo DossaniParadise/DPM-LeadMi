@@ -27,3 +27,7 @@ test("day tabs: Mon–Thu, Fri, Sat, Sun; a saved plan whose Mon–Thu differ is
   assert.strictEqual(P.mixed(plan), false);
   plan.days[3] = p.grid.map(g => g.map(() => 0)); assert.strictEqual(P.mixed(plan), true);
 });
+test("hours badge: under, at (within 2%) or over the limit", () => {
+  assert.deepStrictEqual(P.side(300, 300), { k: "at", d: 0 }); assert.deepStrictEqual(P.side(305, 300), { k: "at", d: 0 });
+  assert.deepStrictEqual(P.side(320, 300), { k: "over", d: 20 }); assert.deepStrictEqual(P.side(280, 300), { k: "under", d: 20 });
+});
