@@ -35,13 +35,15 @@
     return w;
   }
   // several stores' week together, and the change from last year over the stores with both weeks complete
-  function together(byCode, codes, mon) {
+  // W: { code: { Monday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
+  function together(byCode, codes, mon, W) {
     const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };
     codes.forEach(c => {
       const w = week(byCode[c], mon); if (w.gaps === 7 && w.tgaps === 7) return;
       const y = week(byCode[c], lastYear(mon)); t.n++; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
       if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } }
-      if (!w.tgaps && !y.tgaps) { t.tnow += w.t; t.twas += y.t; t.tcompared++; }
+      const was = y.tgaps ? ((W || {})[c] || {})[lastYear(mon)] : y.t;
+      if (!w.tgaps && was > 0) { t.tnow += w.t; t.twas += was; t.tcompared++; }
     });
     t.vs = t.was > 0 ? t.now / t.was - 1 : null; t.tvs = t.twas > 0 ? t.tnow / t.twas - 1 : null;
     // A few missing days show as missing. With more than a tenth of the days gone the total would only look like a drop, so it isn't shown.
@@ -101,11 +103,19 @@
     return out;
   }
 
+  const readTraffic = (c, at) => { const id = c + "_traffic", k = id + "|" + at; return mem[k] || (mem[k] = readYear(id, at).catch(e => { delete mem[k]; throw e; })); };
+  // the traffic periods that are exactly one week, Monday to Sunday -> { Monday: transactions }
+  const weekTotals = doc => Object.fromEntries(Object.values((doc && doc.traffic) || {}).filter(p => add(p.from, 6) === p.to && new Date(p.from + "T12:00:00Z").getUTCDay() === 1).map(p => [p.from, p.h.reduce((a, v) => a + v, 0)]));
+  async function weekCounts(codes) {
+    const X = (await whole()).cstoreTraffic || {}, out = {};
+    await Promise.all(codes.filter(c => (X.stores || {})[c]).map(async c => { out[c] = weekTotals(await readTraffic(c, X.at)); }));
+    return out;
+  }
   // { code: typical day } for the C-stores with traffic loaded. D: their daily sales, if loaded, for the day a store opened
   async function traffic(codes, D) {
     const W = await whole(), X = W.cstoreTraffic || {}, I = W.cstore || {}, out = {};
     await Promise.all(codes.filter(c => (X.stores || {})[c]).map(async c => {
-      const id = c + "_traffic", k = id + "|" + X.at, d = await (mem[k] || (mem[k] = readYear(id, X.at).catch(e => { delete mem[k]; throw e; })));
+      const d = await readTraffic(c, X.at);
       const days = Object.entries((D || {})[c] || {}).filter(([, x]) => x.i > 0).map(x => x[0]).sort(), has = (I.stores || {})[c], t = typical(d, days.length && has && days[0] > has.from ? days[0] : ""); if (t) out[c] = t;
     }));
     return out;
@@ -167,7 +177,7 @@
     }
     const mon = lastWeek(I.to);
     if (kind === "card") {
-      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
+      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
       const line = (label, tip, v, ch, n) => `<div class="foot" style="flex-wrap:wrap;row-gap:1px"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} <b>${v}</b></span>${ch ? `<span class="tmtip" tabindex="0" data-tip="${esc(`${n ? `${label} vs the same week last year.` + some(n) : "Last year's transactions for this week aren't loaded."}`)}">${ch}</span>` : ""}</div>`;
       const wk = `<div class="foot"><span>Last week, ${span(mon)}</span></div>`;
@@ -175,7 +185,7 @@
       if (t.counted) return wk + line("Transactions", COVERS, nf.format(t.t), vs(t.tvs, " vs LY") || "no LY count yet", t.tcompared) + rest + missingLine(t.tgaps, "transactions");
       return (avg ? avgLine(avg, codes) : "") + wk + rest + missingLine(t.gaps, "sales");
     }
-    const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
+    const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), W = await weekCounts(mine), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m, W))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
     const back = avg ? Array.from({ length: +avg.to.slice(0, 4) - +avg.from.slice(0, 4) + 1 }, (_, k) => String(+avg.from.slice(0, 4) + k)) : [];
     const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
@@ -192,6 +202,6 @@
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
   if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
-  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, ordersVs, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, weekTotals, ordersVs, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);

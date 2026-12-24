@@ -1,8 +1,8 @@
 /* LeadMi: floaters, people who clock in at more than one store.
    LeadMi keeps each person at one store (the one with the most hours lately), and only that store counts them. This finds
-   their other stores from the last 4 weeks of punches, for the "Floats" badge, their tile among the people at every other
+   their other stores from the last 6 weeks of punches, for the "Floats" badge, their tile among the people at every other
    store they work at (in the box for the job they do there), the Floaters tile and list, and the warning when their hours at all stores together pass 40 in a week.
-   How a floater counts (share): one person, split by their hours at each store over those 4 weeks, so the parts add up to 1.
+   How a floater counts (share): one person, split by their hours at each store over those 6 weeks, so the parts add up to 1.
    Only hourly people who go back and forth are split. Someone who may have switched stores counts whole at the newer store;
    everyone else (one-shift cover, salaried managers, a number to check) counts whole at their main store.
 
@@ -17,7 +17,7 @@
    labor_days document as fl: { from, to, rows }. Hours and store names only, never pay. */
 (function (root) {
   "use strict";
-  const DAYS = 28, OVER = 40, TOO_MANY = 80, MIN_SHIFTS = 2;
+  const DAYS = 42, OVER = 40, TOO_MANY = 80, MIN_SHIFTS = 3, TWICE = 2;   // TWICE: once can be a fluke, so an alert needs it in 2 weeks (or on 2 days)
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -54,10 +54,10 @@
         .map(([f, k]) => ({ from: f, h: r1(Object.values(k).reduce((a, b) => a + b, 0)), stores: Object.keys(k).length })).sort((a, b) => a.from < b.from ? -1 : 1);
       // on the clock at two stores at once: a real minute of overlap, not one punch ending as the next begins
       w.times.sort((a, b) => a[0] < b[0] ? -1 : 1);
-      let clash = false, end = null;
-      w.times.forEach(t => { if (end && t[0] < end[1] && t[2] !== end[2]) clash = true; if (!end || t[1] > end[1]) end = t; });
-      const often = stores.filter(s => s.shifts >= MIN_SHIFTS), byDay = often.slice().sort((a, b) => a.first < b.first ? -1 : 1);
-      const kind = clash || weeks.some(k => k.h >= TOO_MANY) ? "check" : often.length < 2 ? "once"
+      const both = new Set(); let end = null;
+      w.times.forEach(t => { if (end && t[0] < end[1] && t[2] !== end[2]) both.add(t[0].slice(0, 10)); if (!end || t[1] > end[1]) end = t; });
+      const clash = both.size >= TWICE, often = stores.filter(s => s.shifts >= MIN_SHIFTS), byDay = often.slice().sort((a, b) => a.first < b.first ? -1 : 1);
+      const kind = clash || weeks.filter(k => k.h >= TOO_MANY).length >= TWICE ? "check" : often.length < 2 ? "once"
         : byDay.every((s, i) => !i || byDay[i - 1].last < s.first) ? "moved" : "floats";
       const home = P.store ? o.numOf(P.store) : stores[0].num;
       rows.push({ e, n: P.name || w.name, sal: w.sal > w.h / 2, home, kind, clash, stores, weeks });
@@ -65,8 +65,8 @@
     rows.sort((a, b) => a.n.localeCompare(b.n));
     return { from, to, rows };
   }
-  // The busiest week past 40 hours, all stores together. Salaried people have no overtime.
-  function over(r) { return r.sal ? null : r.weeks.filter(k => k.h > OVER).sort((a, b) => b.h - a.h)[0] || null; }
+  // The busiest week past 40 hours, all stores together, and how many there were (n), when it's more than one. Salaried people have no overtime.
+  function over(r) { const L = r.sal ? [] : r.weeks.filter(k => k.h > OVER).sort((a, b) => b.h - a.h); return L.length >= TWICE ? Object.assign({ n: L.length }, L[0]) : null; }
 
   /* ---------- the app's data ---------- */
   const session = () => { try { return SESSION; } catch (e) { return null; } };
@@ -143,12 +143,12 @@
   const P = (cls, text, t) => `<span class="pill ${cls} stf-tp" tabindex="0" data-tip="${esc(t)}">${text}</span>`;
   function overPill(r) {
     const o = over(r); if (!o) return "";
-    return P("bad", `⚠ ${r1(o.h)} hrs in a week`, `${r1(o.h)} hours at ${plural(o.stores, "store")} the week of ${day(o.from)}.\nOvertime starts at ${OVER}, all stores together.\nCheck with the other store before adding shifts.`);
+    return P("bad", `⚠ Over ${OVER} hrs in ${o.n} weeks`, `Over ${OVER} hours in ${o.n} weeks, ${span()}.\nThe most: ${r1(o.h)} hours at ${plural(o.stores, "store")} the week of ${day(o.from)}.\nOvertime starts at ${OVER}, all stores together.\nCheck with the other store before adding shifts.`);
   }
   function checkPill(r) {
     if (r.kind !== "check" || isGm()) return "";
     const top = r.weeks.slice().sort((a, b) => b.h - a.h)[0];
-    return P("warn", "Check employee number", [r.clash ? "One employee number was on the clock at two stores at the same time." : `One employee number has ${Math.round(top.h)} hours at ${plural(top.stores, "store")} the week of ${day(top.from)}.`,
+    return P("warn", "Check employee number", [r.clash ? "One employee number was on the clock at two stores at the same time, on 2 or more days." : `One employee number has ${Math.round(top.h)} hours at ${plural(top.stores, "store")} the week of ${day(top.from)}.`,
       "It could be one person working both, or two people sharing a number.", "Ask both stores who is clocking in."].join("\n"));
   }
   const floatPill = r => counted(r) ? P("lmfloat", "⇄ Floats", tip(r)) : "";
@@ -180,7 +180,7 @@
     return { n: L.length, html: L.map(r => {
       const h = r.stores.find(x => x.num === s.num), own = r.stores.find(x => x.num === r.home) || r.stores.find(x => x.num !== s.num);
       return `<div class="fl-tile" data-fl="${esc(r.e)}"><div class="nm">${who(r, canOpen)}</div><div class="sub">Main store: ${esc(label(own))}</div><div class="sub">${plural(Math.round(h.h), "hour")} here, ${plural(h.shifts, "shift")}</div><div class="sub">${splits(r) ? `Counts as ${shareOf(r, s.num).toFixed(1)} here` : shareOf(r, s.num) ? "Counted here" : "Counted at their main store"}</div>
-        <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : r.kind === "once" ? P("lmfloat", "⇄ Covered a shift", tip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("") };
+        <div class="sub">${r.kind === "moved" ? P("info", "May have switched stores", movedTip(r)) : r.kind === "once" ? P("lmfloat", "⇄ Covered a shift or two", tip(r)) : floatPill(r)}${overPill(r)}${checkPill(r)}</div></div>`; }).join("") };
   }
   const who = (r, canOpen) => canOpen(r.home) ? `<button type="button" class="who" data-goto="${esc(r.home + "|" + r.e)}">${esc(nice(r.n))}</button>` : `<b>${esc(nice(r.n))}</b>`;
   const movedTo = r => { const s = r.stores.slice().sort((a, b) => a.first < b.first ? 1 : -1)[0]; return `At ${s.name} since ${day(s.first)}`; };
@@ -200,7 +200,7 @@
       <h3>Hours at each store, ${esc(span())}</h3>
       ${L.length ? "" : `<div class="stf-empty">Nobody worked at more than one store.</div>`}
       ${part("check", "Check these employee numbers")}${part("floats", "Float between stores")}${part("moved", "May have switched stores")}
-      ${one.length ? `<details${oneOver.length ? " open" : ""}><summary>Covered one shift at another store (${one.length})</summary>${one.map(row).join("")}</details>` : ""}</div>`;
+      ${one.length ? `<details${oneOver.length ? " open" : ""}><summary>Covered a shift or two at another store (${one.length})</summary>${one.map(row).join("")}</details>` : ""}</div>`;
   }
 
   const css = `.stf .pill.lmfloat{background:#e6f0ff;color:#1d4f91}
