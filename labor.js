@@ -193,7 +193,7 @@
 
   /* ---------- HR report (one-time): seniority/hire dates and salaries, matched to punch people by name ---------- */
   // Stored as labor_hr/roster: { rows: [{ l, f, s, d, h, n, y, r }] } = last, first, store, department, hire date, seniority date, annual salary (salaried only), hourly rate (hourly only). Also rh = rehire date and co = payroll company, which no page uses yet.
-  // Only C-store cards show r: BK's rates come from RTI payroll.
+  // Only C-store cards show r: BK's rates come from RTI payroll. Both show y.
   let hrIdx = {};
   const normN = v => String(v || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/-/g, " ").replace(/[^a-z\s]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
   // Does an HR report store ("Burger King Plano-Coit", "Burger King 3714 Lakeshore") mean this store number?
@@ -572,9 +572,11 @@
       await Promise.all(["labor_people", "labor_days", "labor_pay_store", "labor_hr_store", "labor_cost_store", "labor_roster_store"].map(c => FSync.keepOnly(c, sc))
         .concat(FSync.keepOnly("bench", { field: "fmStore", values: sc.values })));
     }
+    if (window.payReady) await payReady();
     // An admin for every store reads the company-wide documents. An admin for some stores reads those stores' pay from
-    // labor_admin_store instead; until an all-stores admin's browser has written it, they see what a Director does.
-    const admin = typeof isAllAdmin === "function" && isAllAdmin(), some = !admin && typeof isAdmin === "function" && isAdmin();
+    // labor_admin_store instead; until an all-stores admin's browser has written it, or while
+    // Settings hides salaries from admins, they load what a Director does, so no pay reaches the browser.
+    const admin = typeof isAllAdmin === "function" && isAllAdmin(), some = !admin && typeof canSeePay === "function" && canSeePay();
     const none = { field: "none", values: [] };
     if (!admin) await FSync.keepOnly("labor_payroll", none);   // pay rates
     await FSync.keepOnly("labor_admin_store", some ? sc : none);
@@ -587,7 +589,7 @@
       const mine = some ? Object.values(await FSync.load("labor_admin_store", sc).catch(e => { console.warn("admin copies", e); return {}; })) : [];
       const own = mine.length > 0;
       const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates, addrOk] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : own ? joinPay([].concat(...mine.map(d => Object.values(d.pay || {})))) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
-        admin ? {} : own ? mine.map(d => ({ rows: d.hr })) : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
+        admin ? {} : own ? mine.map(d => ({ store: d.store, cs: d.cs, rows: d.hr })) : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
         admin || own ? null : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates"), hrDoc("addr_ok")]);
       LM.costs = costs;   // null for an admin, who works costs out from the pay rates
       LM.oldRates = oldRates && oldRates.exists() ? oldRates.data().rates || {} : Object.fromEntries([].concat(...mine.map(d => d.old || [])).map(o => [o.e, { rate: o.rate, role: o.role }]));
@@ -624,7 +626,8 @@
        labor_hr_store/{store}                start dates, no salaries or home ZIPs
        labor_cost_store/{store}              rates: {"{from}_{to}": cost per hour worked, hourly and salaried together}
      One more copy keeps the pay, and only that store's admins can read it:
-       labor_admin_store/{store}             pay: {"{from}_{to}": {from, to, rows}}, hr: with salaries and home ZIPs, old: rates from before payroll files
+       labor_admin_store/{store}             pay: {"{from}_{to}": {from, to, rows}}, hr: with salaries and home ZIPs, old: rates from before payroll files;
+                                           a C-store: hr with salaries and hourly rates, cs: true
      Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice.
      The rules refuse copies without v: COPY_V, so a tab still running an older version can't put pay back. */
   const COPY_V = 2;
@@ -681,6 +684,7 @@
     };
     (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; forAdmins(k, byStore(p.rows.map(packR), r => r.store), (d, rows) => { (d.pay = d.pay || {})[k] = { from: p.from, to: p.to, rows }; }, []); });
     if ((LM.hrRows || []).length) forAdmins("hr", byStore(eids.filter(e => hrIdx[e]).map(e => { const r = hrIdx[e]; return { e, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "", y: r.y || 0, z: r.z || "", ...(LM.addrOk[e] ? { ok: LM.addrOk[e].z + "|" + LM.addrOk[e].s } : {}) }; }), r => storeOf(r.e)), (d, rows) => { d.hr = rows; }, []);
+    if ((LM.hrRows || []).length && window.LMCStore && LMCStore.known()) forAdmins("cs", LMCStore.copies(LM.hrRows, true), (d, rows) => { d.hr = rows; d.cs = true; }, []);
     forAdmins("old", byStore(eids.filter(e => LM.oldRates[e]).map(e => ({ e, rate: LM.oldRates[e].rate || 0, role: LM.oldRates[e].role || "" })), r => storeOf(r.e)), (d, list) => { d.old = list; }, []);
     Object.entries(adm).forEach(([s, d]) => ops.push(["labor_admin_store", s, Object.assign(d, { store: s, updatedAt: now })]));
     if (!ops.length) return;
@@ -1176,7 +1180,7 @@
     else $("labNote").innerHTML = usePayrollOT()
       ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. People with no payroll rate yet use their store's typical rate for their role. Salaried managers cost their annual salary from the HR report, spread over the days shown and split by hours if they work at more than one store.", "How it's calculated")
       : tipHtml(`This date range doesn't match a payroll period, so overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week. Salaried managers cost their annual salary from the HR report, spread over the days shown.`, "Overtime estimated");
-    const pay = typeof isAdmin === "function" && isAdmin();   // a store's salaried total is one or two people's pay
+    const pay = typeof canSeePay === "function" && canSeePay();   // a store's salaried total is one or two people's pay
     const T = { hours: 0, hourly: 0, ot: 0, cost: 0, hcost: 0, sal: 0, salMissing: 0, unc: 0, hc: 0, roles: {}, days: {} };
     shown.forEach(s => {
       T.hours += s.hours; T.hourly += s.hourlyHours; T.ot += s.otHours; T.cost += s.cost; T.hcost += s.hcost; T.sal += pay ? s.salCost : 0; T.salMissing += s.salMissing || 0; T.unc += s.uncostedHours; T.hc += s.hc;
@@ -1287,7 +1291,7 @@
       <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
     h += `<div class="sect">Hours by day</div>${dayChart(s.days, "labChartStore", 460)}`;
     h += `<div class="sect">People (${emps.length}) <span style="text-transform:none;letter-spacing:0;font-weight:600;">· “This wk” = hours in the week of ${dayLabel(lastWk, true)}</span></div>`;
-    const pay = typeof isAdmin === "function" && isAdmin();   // individual pay is admin-only
+    const pay = typeof canSeePay === "function" && canSeePay();   // individual pay is admin-only
     h += `<div class="tbl-wrap"><table class="t"><thead><tr><th class="l">Name</th>${pay ? "<th>Rate</th>" : ""}<th>Hours</th><th>OT</th><th>This wk</th>${pay ? "<th>Cost</th>" : ""}</tr></thead><tbody>`;
     emps.forEach(e => {
       const wk = e.weeks[lastWk] || 0;
