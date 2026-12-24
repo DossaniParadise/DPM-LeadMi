@@ -1,17 +1,19 @@
-/* LeadMi: each C-store's coverage plan, in the grid Rick's GMs already know.
+/* LeadMi: each C-store's coverage plan, in the labor module grid the GMs already know.
    A plan is positions across the top (Cashier 1, Cashier 2 / AGM, Kitchen, GM…) and the hours of the day down the side, from 5 AM, with how many people
    each position has on in each hour. Each store has one for every day of the week. Beside it, each hour shows how many people punches actually had on,
    an average of that weekday over the latest 6 full weeks, colored when it's off the plan by half a person or more.
 
-   Where plans come from: Rick's labor modules (one workbook per store, "PQS5.xlsx"). Settings → C-store coverage plans reads them in the browser and
+   Where plans come from: the labor modules Directors keep (one workbook per store, "PQS5.xlsx"; Rick's are the layout read here, and other
+   Directors' may differ, so a file that won't read says how). "Load Labor Module" in Settings → C-store coverage plans, or a drop on a store's
+   plan box, reads them in the browser and
    saves the grid; a file's one day becomes all seven, and #12's "After 90 days" sheet is used over its "First 90 days". Stores with no file show
    "No plan yet". Everyone with the store sees it.
 
    Who changes what: the store's Director and District Manager (and admins for C-stores) set how many hourly hours a week the store can have. The GM
    arranges people on the grids within that, on the store page; a plan over the limit can still be saved, and shows how far over it is. Admins load
-   Rick's files in Settings. firestore.rules holds each person to their own stores, and a GM can't change the limit.
+   labor modules in Settings, and the store's Director or District Manager can drop one on its plan box. firestore.rules holds each person to their own stores, and a GM can't change the limit.
 
-   Hours and dollars: positions marked salaried (a GM who isn't hourly) are on the grid but not in "hourly hours", as in Rick's files. Labor dollars use
+   Hours and dollars: positions marked salaried (a GM who isn't hourly) are on the grid but not in "hourly hours", as in the labor modules. Labor dollars use
    the file's average pay rate and the manager's salary and benefits; those live apart in cs_plan_pay/{code}, which only admins with pay access can
    read, so nobody else can work out what one person earns. Nothing from the files is committed: they are read in the browser and saved to Firestore.
 
@@ -29,7 +31,7 @@
   const ap = h => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`, label = h => `${ap(h)} – ${ap((h + 1) % 24)}`;
   const day = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-  /* ---------- reading Rick's workbook ---------- */
+  /* ---------- reading a labor module workbook ---------- */
   // "05am - 6am", "12pm - 1pm" -> the hour it starts, or null
   const hourOf = v => { const m = String(v == null ? "" : v).match(/^\s*0?(\d{1,2})\s*(am|pm)/i); return m ? (+m[1] % 12) + (/pm/i.test(m[2]) ? 12 : 0) : null; };
   const clean = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
@@ -132,21 +134,40 @@
   const canLimit = code => csAdmin() || (/^(director|coach)$/.test(role()) && mine(code));   // sets the hours limit
   const canEdit = code => canLimit(code) || (role() === "manager" && mine(code));            // arranges people on the grids
   const flag = P => { const V = vsCap(P); return V && V.over > 0 ? `<span class="pill bad tmtip" tabindex="0" data-tip="${esc(`The plan has ${V.plan} hourly hours a week; the limit is ${V.cap}.\nThe GM can save it over the limit, so it shows here for the Director and District Manager.`)}">${V.over} hrs over limit</span>` : ""; };
-  const box = (code, inner, P) => `<details class="stf-covtile csp-tile" open><summary><span class="car">▸</span><b>Coverage plan</b>${P ? flag(P) : ""}<span class="grow"></span>${canEdit(code) ? `<button type="button" class="btn sm" data-csplanedit="${esc(code)}">Edit</button>` : ""}</summary><div class="stf-covbody">${inner}</div></details>`;
+  const box = (code, inner, P) => `<details class="stf-covtile csp-tile" open${canLimit(code) ? ` data-cspdrop="${esc(code)}"` : ""}><summary><span class="car">▸</span><b>Coverage plan</b>${P ? flag(P) : ""}<span class="grow"></span>${canEdit(code) ? `<button type="button" class="btn sm" data-csplanedit="${esc(code)}">Edit</button>` : ""}</summary><div class="stf-covbody">${inner}</div></details>`;
   async function html(code) {
     css();
-    const P = await load(code); if (!P) return box(code, `<p class="csp-note">No plan yet for this store.${canEdit(code) ? " Start one under Edit." : ""}</p>`);
+    const P = await load(code); if (!P) return box(code, canLimit(code) ? dropZone(code) : `<p class="csp-note">No plan yet for this store.${canEdit(code) ? " Start one under Edit." : ""}</p>`);
     return box(code, view(code, P, actual(code), await loadPay(code)), P);
   }
+  // the empty box, for those who may set the limit: drop its labor module on it, or pick it, instead of building a plan box by box
+  const dropZone = code => `<div class="csp-drop"><b>No plan yet.</b> Drag this store's labor module (the Excel file) here, or <label class="btn sm"><input type="file" accept=".xlsx,.xls" data-csptile="${esc(code)}" hidden>choose the file</label><span class="csp-note">To build one by hand, use Edit.</span></div>`;
   const slot = code => `<div data-csplan="${esc(code)}"></div>`;
+  // the store's hours against its limit, for the store page's header; "not set up yet" until a plan is loaded
+  const badge = code => `<span class="org-act info" data-cspbadge="${esc(code)}" style="background:var(--surface)">Goals and hours: not set up yet</span>`;
+  function badgeFill(s, P) {
+    const V = vsCap(P), w = P ? weekOf(P).hourly : 0;
+    if (!P) return;
+    s.className = "org-act tmtip " + (!V ? "info" : V.over > 0 ? "bad" : "ok"); s.style.background = V ? "" : "var(--surface)"; s.tabIndex = 0;
+    s.textContent = !V ? `Hours: plan ${w} a week · no limit set` : V.over > 0 ? `Hours: plan ${w} a week, ${V.over} over the limit of ${V.cap}` : `Hours: plan ${w} of ${V.cap} a week`;
+    s.dataset.tip = `Hourly hours a week in the store's coverage plan${V ? `, against the limit its Director or District Manager set (${V.cap})` : ""}. Salaried hours don't count. Hiring goals aren't set up for C-stores yet.`;
+  }
   function fill(el) {
+    (el || document).querySelectorAll("[data-cspbadge]").forEach(s => load(s.dataset.cspbadge).then(P => badgeFill(s, P)).catch(() => {}));
     (el || document).querySelectorAll("[data-csplan]").forEach(s => html(s.dataset.csplan).then(h => { s.innerHTML = h; })
       .catch(e => { console.warn("C-store plan", e); s.innerHTML = box(s.dataset.csplan, '<p class="csp-note">Couldn\'t load the plan. Reload to try again.</p>'); }));
   }
   function css() {
     if (!root.document || document.getElementById("csp-css")) return;
     const s = document.createElement("style"); s.id = "csp-css";
-    s.textContent = `.csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 10px}.csp-note{color:var(--muted);font-size:.82rem}
+    s.textContent = `.csp-tile{margin:0 14px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm)}
+      .csp-tile>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;outline:0}
+      .csp-tile>summary::-webkit-details-marker{display:none}.csp-tile>summary:hover{background:var(--tint)}.csp-tile>summary:focus-visible{box-shadow:inset 0 0 0 2px var(--navy)}
+      .csp-tile>summary .car{color:var(--muted);transition:transform .12s}.csp-tile[open]>summary .car{transform:rotate(90deg)}
+      .csp-tile[open]>summary{border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}.csp-tile>.stf-covbody{padding:10px 14px 14px;overflow-x:auto}
+      .csp-drop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:16px;border:2px dashed var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2);font-size:.88rem}
+      .csp-drop .csp-note{flex-basis:100%}[data-cspdrop].csp-over{box-shadow:0 0 0 3px var(--navy)}[data-cspdrop].csp-over .csp-drop{border-color:var(--navy);background:var(--tint)}
+      .csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 10px}.csp-note{color:var(--muted);font-size:.82rem}
       .csp-days button{min-width:44px}.csp-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);width:max-content;max-width:100%}
       .csp{border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}.csp th,.csp td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:3px 10px;text-align:center;white-space:nowrap;color:var(--ink-2)}
       .csp tr>:last-child{border-right:0}.csp tbody tr:last-child td{border-bottom:1px solid var(--line-2)}
@@ -173,7 +194,7 @@
   const nameOf = c => { const r = root.LMCStore && root.LMCStore.find(c); return (r && r.name) || c; };
   const blank = code => ({ code, cap: null, pos: [{ n: "Cashier 1", s: false }, { n: "Cashier 2", s: false }, { n: "GM", s: true }], days: Object.fromEntries(WEEK.map(k => [k, [Array(24).fill(0), Array(24).fill(0), Array(24).fill(0)]])), file: "" });
   const copy = P => JSON.parse(JSON.stringify(P));
-  // code: one store, from its page. None: Settings, for admins, with every C-store and Rick's files.
+  // code: one store, from its page. None: Settings, for admins, with every C-store and the labor modules.
   async function open(code) {
     if (code ? !canEdit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's GM, District Manager, Director or a C-store admin can change its plan." : "Only admins for C-stores can load plans."); return; }
     css(); ED.files = null; ED.dirty = false; ED.one = !!code; ED.d = SEL[code] != null ? SEL[code] : 1;
@@ -190,18 +211,19 @@
     let m = document.getElementById("cspModal");
     if (!m) { m = document.createElement("div"); m.id = "cspModal"; m.className = "cspm"; document.body.appendChild(m); m.addEventListener("click", click); m.addEventListener("change", change); m.addEventListener("input", input); }
     const opts = stores().map(r => `<option value="${esc(r.code)}"${r.code === ED.code ? " selected" : ""}>${esc(r.name)}${r.code in PLAN && !PLAN[r.code] ? " · no plan" : ""}</option>`).join("");
-    m.innerHTML = `<div class="cspm-box" role="dialog" aria-label="C-store coverage plans">
+    m.innerHTML = `<div class="cspm-box" role="dialog" aria-label="C-store coverage plans" data-cspdrop="${ED.one ? esc(ED.code) : ""}">
       <div style="display:flex;align-items:center;gap:10px"><h3>C-store coverage plans</h3><span style="flex:1"></span><button class="btn" data-cspclose>Close</button></div>
-      <p class="csp-note">Who is on in each hour, for every day of the week. The store's Director or District Manager sets how many hourly hours a week it can have; the GM arranges people within that.${ED.one ? "" : " Load Rick's labor modules (one workbook per store, like PQS5.xlsx) to start."}</p>
-      <div class="cspm-row">${ED.one ? `<b>${esc(nameOf(ED.code))}</b>` : `<label class="btn"><input type="file" accept=".xlsx,.xls" multiple data-cspfiles hidden> Load Rick's files…</label>${ED.files ? "" : `<select data-cspstore style="min-width:220px">${opts}</select>`}`}</div>
+      <p class="csp-note">Who is on in each hour, for every day of the week. The store's Director or District Manager sets how many hourly hours a week it can have; the GM arranges people within that.${ED.one ? "" : " Load each store's labor module (one Excel workbook per store, like PQS5.xlsx) to start."}</p>
+      <div class="cspm-row">${ED.one ? `<b>${esc(nameOf(ED.code))}</b>` : `<label class="btn"><input type="file" accept=".xlsx,.xls" multiple data-cspfiles hidden> Load Labor Module</label><span class="csp-note">or drag all of them in here at once</span>${ED.files ? "" : `<select data-cspstore style="min-width:220px">${opts}</select>`}`}</div>
       ${ED.files ? files() : editor()}</div>`;
   }
   function files() {
     const F = ED.files, ok = F.filter(f => f.plan && f.plan.code && f.on);
-    return `<h4 style="margin:6px 0">Read ${F.length} file${F.length === 1 ? "" : "s"}</h4><ul>${F.map((f, i) => !f.plan ? `<li class="warn">${esc(f.name)}: couldn't find a grid of hours and positions in it.</li>`
-      : !f.plan.code ? `<li class="warn">${esc(f.name)}: couldn't tell which store it is (no "PQS" number in the name or title).</li>`
+    return `<h4 style="margin:6px 0">Read ${F.length} file${F.length === 1 ? "" : "s"}</h4><ul>${F.map((f, i) => !f.plan ? `<li class="warn">${esc(f.name)}: couldn't read it. LeadMi looks for one sheet with positions across the top (Cashier, Kitchen, GM…), hours down the side (5am – 6am, 6am – 7am…) and the number of people on in each box. If this labor module is laid out another way, send it to IT so LeadMi can learn it.</li>`
+      : !f.plan.code ? `<li class="warn">${esc(f.name)}: couldn't tell which store it is (no "PQS" number in the name or title). Rename it like PQS5.xlsx, or drop it on that store's plan box.</li>`
+      : f.other ? `<li class="warn">${esc(f.name)}: this is ${esc(nameOf(f.plan.code))}'s file, not this store's. Load it on that store or in Settings.</li>`
       : (() => { const x = dayOf({ pos: f.plan.pos, days: { 1: f.plan.grid } }, 1);
-        return `<li><label><input type="checkbox" data-cspfile="${i}"${f.on ? " checked" : ""}> <b>${esc(nameOf(f.plan.code))}</b></label> · ${esc(f.name)}${f.plan.sheet && /90/.test(f.plan.sheet) ? ` (sheet "${esc(f.plan.sheet)}")` : ""} · ${f.plan.pos.map(p => esc(p.n)).join(", ")} · ${x.hours} hours a day, ${x.hourly} hourly${f.had ? ' · <span class="warn">replaces the saved plan</span>' : ""}</li>`; })()).join("")}</ul>
+        return `<li><label><input type="checkbox" data-cspfile="${i}"${f.on ? " checked" : ""}> <b>${esc(nameOf(f.plan.code))}</b></label> · ${esc(f.name)}${f.plan.sheet && /90/.test(f.plan.sheet) ? ` (sheet "${esc(f.plan.sheet)}")` : ""}${f.mine ? " (no store number in it, so it goes to this store)" : ""} · ${f.plan.pos.map(p => esc(p.n)).join(", ")} · ${x.hours} hours a day, ${x.hourly} hourly${f.had ? ' · <span class="warn">replaces the saved plan</span>' : ""}</li>`; })()).join("")}</ul>
       <p class="csp-note">Each file's one day becomes all seven days; change any day afterwards.${payOK() ? " Pay rate, salary and benefits are saved where only admins with pay access can see them." : " You don't have pay access, so pay rates in the files are skipped."}</p>
       <div class="cspm-row"><button class="btn" data-cspcancel>Cancel</button><button class="btn primary" data-cspsavefiles ${ok.length ? "" : "disabled"}>Save ${ok.length} plan${ok.length === 1 ? "" : "s"}</button></div>`;
   }
@@ -229,7 +251,7 @@
   async function save(code, P, pay) {
     if (P.capNew !== undefined) { P.cap = P.capNew > 0 ? Object.assign({ h: P.capNew }, stamp()) : null; delete P.capNew; }
     await FS.setDoc(FS.doc(FS.db, "cs_plans", code), toDoc(Object.assign({}, P, { code }), stamp()));
-    if (pay && payOK()) { await FS.setDoc(FS.doc(FS.db, "cs_plan_pay", code), payDoc(code, pay)); PAY[code] = payDoc(code, pay); }
+    if (pay && payOK() && csAdmin()) { await FS.setDoc(FS.doc(FS.db, "cs_plan_pay", code), payDoc(code, pay)); PAY[code] = payDoc(code, pay); }
     PLAN[code] = toPlan(toDoc(Object.assign({}, P, { code }), stamp()));
   }
   const err = e => root.fsErrorText ? root.fsErrorText(e) : (e && e.message) || String(e);
@@ -265,15 +287,27 @@
     if (t.matches("[data-cspstore]")) { if (ED.dirty && !confirmLeave()) { t.value = ED.code; return; } return pick(t.value); }
     if (t.matches("[data-cspsal]")) { ED.P.pos[+t.dataset.cspsal].s = t.checked; return touch(); }
     if (t.matches("[data-cspfile]")) { ED.files[+t.dataset.cspfile].on = t.checked; return draw(); }
-    if (t.matches("[data-cspfiles]")) {
-      const F = [...t.files]; if (!F.length) return;
-      const X = root.lmLib ? await root.lmLib("XLSX") : root.XLSX; if (!X) { if (root.toast) toast("The spreadsheet reader didn't load. Try again."); return; }
-      const out = [];
-      for (const f of F) { let plan = null; try { plan = fromBook(X, X.read(await f.arrayBuffer(), { type: "array" }), f.name); } catch (x) { console.warn("plan file", x); }
-        if (plan && plan.code) await load(plan.code).catch(() => null);
-        out.push({ name: f.name, plan, on: !!(plan && plan.code), had: !!(plan && plan.code && PLAN[plan.code]) }); }
-      ED.files = out; draw();
-    }
+    if (t.matches("[data-cspfiles]")) return readFiles(t.files, "");
+  }
+  // Labor module workbooks -> the list to check before saving. only: one store's code (its page), so another store's file is set aside
+  async function readFiles(list, only) {
+    const F = [...list].filter(f => /\.xlsx?$/i.test(f.name)); if (!F.length) { if (root.toast) toast("Those aren't Excel files. Use the stores' labor modules (.xlsx)."); return; }
+    const X = root.lmLib ? await root.lmLib("XLSX") : root.XLSX; if (!X) { if (root.toast) toast("The spreadsheet reader didn't load. Try again."); return; }
+    const out = [];
+    for (const f of F) { let plan = null; try { plan = fromBook(X, X.read(await f.arrayBuffer(), { type: "array" }), f.name); } catch (x) { console.warn("plan file", x); }
+      if (plan && plan.code) await load(plan.code).catch(() => null);
+      const mine = !!(only && plan && !plan.code); if (mine) plan.code = only;   // dropped on a store's box: a file with no store number is that store's
+      const other = !!(only && plan && plan.code !== only);
+      out.push({ name: f.name, plan, other, mine, on: !!(plan && plan.code) && !other, had: !!(plan && plan.code && PLAN[plan.code]) }); }
+    ED.files = out; draw();
+  }
+  // files dropped or picked on a store's box (code) or in Settings ("")
+  async function openFiles(list, code) {
+    if (code ? !canLimit(code) : !csAdmin()) { if (root.toast) toast(code ? "Only this store's District Manager, Director or a C-store admin can load its plan." : "Only admins for C-stores can load plans."); return; }
+    const inModal = !!document.getElementById("cspModal");
+    if (inModal && ED.dirty && !confirmLeave()) return;
+    css(); ED.dirty = false; ED.one = !!code; if (code) ED.code = code; if (!inModal) ED.P = null;
+    await readFiles(list, code);
   }
   function input(e) {
     const t = e.target;
@@ -286,9 +320,15 @@
       const b = e.target.closest && e.target.closest("[data-csplanday]"); if (b) { e.preventDefault(); SEL[b.dataset.code] = +b.dataset.csplanday; const s = b.closest("[data-csplan]"); if (s) html(s.dataset.csplan).then(h => { s.innerHTML = h; }); return; }
       const ed = e.target.closest && e.target.closest("[data-csplanedit]"); if (ed) { e.preventDefault(); e.stopPropagation(); open(ed.dataset.csplanedit); }
     });
+    document.addEventListener("change", e => { const t = e.target; if (t.matches && t.matches("[data-csptile]") && t.files.length) openFiles(t.files, t.dataset.csptile); });
+    // drag labor modules onto a store's plan box or into Settings
+    const zone = e => e.target.closest && e.target.closest("[data-cspdrop]"), files = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+    document.addEventListener("dragover", e => { const z = zone(e); if (!z || !files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; z.classList.add("csp-over"); });
+    document.addEventListener("dragleave", e => { const z = zone(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove("csp-over"); });
+    document.addEventListener("drop", e => { const z = zone(e); if (!z || !files(e)) return; e.preventDefault(); z.classList.remove("csp-over"); openFiles(e.dataTransfer.files, z.dataset.cspdrop); });
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { badge, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);
