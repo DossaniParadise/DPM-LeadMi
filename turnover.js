@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 12;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 13;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -124,13 +124,14 @@
   }
   function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger Kings") : ""; }
 
-  /* Hourly people's punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report:
-     { store: { from, to, n, wk } }. Salaried punches (pay "s") are left out, as the coverage plan's weekly limit leaves them out (csplan.js). */
+  /* Punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report: { store: { from, to, n, wk, sal } }.
+     wk: hourly people; sal: salaried (pay "s"). People above the store are in neither. csplan.js counts both against the weekly limit plus the manager's hours. */
   function csHours(docs, to) {
-    const end = add(to, -new Date(to + "T12:00:00Z").getUTCDay()), from = add(end, -41), sum = {};   // end: the last Sunday on or before the report's last day
+    const end = add(to, -new Date(to + "T12:00:00Z").getUTCDay()), from = add(end, -41), sum = {}, sal = {};   // end: the last Sunday on or before the report's last day
     docs.forEach(d => Object.entries((d && d.punches) || {}).forEach(([md, x]) => { const date = d.year + "-" + md; if (!x || date < from || date > end) return;
-      x.split(";").forEach(p => { const [, , , h, role, pay] = p.split(","); if (pay !== "s" && role !== "M" && +h > 0) sum[d.store] = (sum[d.store] || 0) + +h; }); }));
-    return Object.fromEntries(Object.entries(sum).map(([c, h]) => [c, { from, to: end, n: 6, wk: Math.round(h / 6 * 10) / 10 }]));
+      x.split(";").forEach(p => { const [, , , h, role, pay] = p.split(","); if (!(+h > 0) || role === "M") return; const k = pay === "s" ? sal : sum; k[d.store] = (k[d.store] || 0) + +h; }); }));   // M: above the store, in neither
+    const wk = h => Math.round((h || 0) / 6 * 10) / 10;
+    return Object.fromEntries(Object.entries(sum).map(([c, h]) => [c, { from, to: end, n: 6, wk: wk(h), sal: wk(sal[c]) }]));
   }
   async function loadCs() {
     const me = run, X = root.LMCSales, P = (await X.whole()).cstorePunches; if (!P || !P.to) return null;
@@ -168,7 +169,7 @@
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
   const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
   const lead = code => { csStart(); return (CS && (CS.lead || {})[code]) || null; };   // for shiftlead.js
-  const hrsOf = code => { csStart(); return (CS && (CS.hrs || {})[code]) || null; };   // for csplan.js: hourly hours worked a week
+  const hrsOf = code => { csStart(); return (CS && (CS.hrs || {})[code]) || null; };   // for csplan.js: hours worked a week, hourly and salaried
   const teamOf = code => { csStart(); return (CS && (CS.team || {})[code]) || null; };   // for csteam.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
   // Several stores together: everyone who left ÷ how many people those stores usually have.
