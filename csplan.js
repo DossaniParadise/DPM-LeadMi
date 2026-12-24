@@ -103,7 +103,7 @@
   /* ---------- showing it ---------- */
   const SEL = {};   // the weekday each store's grid is showing
   const tone = (plan, had) => had == null ? "" : had < plan - OFF ? "lo" : had > plan + OFF ? "hi" : plan || had >= OFF ? "ok" : "";
-  const shade = n => /\bgm\b/i.test(n) ? "gm" : /agm/i.test(n) ? "agm" : "";
+  const shade = n => /kitchen|deli|cook/i.test(n) ? "kit" : /\bgm\b/i.test(n) ? "gm" : /agm/i.test(n) ? "agm" : "";   // the kitchen is open only while someone is on it
   function view(code, P, A, pay) {
     const d = SEL[code] != null ? SEL[code] : today(), D = dayOf(P, d), had = A ? A.by[d] : null, G = P.days[d] || [];
     const week = weekOf(P), V = vsCap(P);
@@ -147,7 +147,7 @@
     s.textContent = `.csp-tile summary .btn{margin-left:8px}.csp-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 8px}.csp-note{color:var(--muted,#64748b);font-size:.82rem}
       .csp-days button{min-width:44px}.csp-wrap{overflow:auto}.csp{border-collapse:collapse;font-size:.8rem;min-width:420px}.csp th,.csp td{border:1px solid #c9ced8;padding:2px 8px;text-align:center;white-space:nowrap}
       .csp thead th{background:#f3f5f9;font-weight:700;vertical-align:bottom;max-width:110px;white-space:normal}.csp thead th .s{display:block;font-weight:500;font-size:.7rem;color:var(--muted,#64748b)}
-      .csp td.hr{text-align:left;color:#334;background:#fafbfc}.csp td.on{background:#e6ecf7;font-weight:700}.csp td.on.gm{background:#fff36b}.csp td.on.agm{background:#7fd0f5}.csp th.gm{background:#fff8b0}.csp th.agm{background:#c6ebfb}
+      .csp td.hr{text-align:left;color:#334;background:#fafbfc}.csp td.on{background:#e6ecf7;font-weight:700}.csp td.on.gm{background:#fff36b}.csp td.on.agm{background:#7fd0f5}.csp th.gm{background:#fff8b0}.csp td.on.kit{background:#ffc98a}.csp th.kit{background:#ffe3c2}.csp th.agm{background:#c6ebfb}
       .csp .tot{font-weight:800;background:#f3f5f9}.csp .had{font-weight:700}.csp .had.lo{background:#fbd5d5;color:#9b1c1c}.csp .had.hi{background:#ffe7bf;color:#8a4b00}.csp .had.ok{color:#15803d}
       .csp tfoot td{font-weight:800;background:#f3f5f9}.csp-sum,.csp-pay{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:8px;font-size:.86rem}.csp-pay{color:#14532d}.csp-src{color:var(--muted,#64748b);font-size:.76rem;margin-top:6px}
       .cspm{position:fixed;inset:0;background:rgba(15,18,40,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
