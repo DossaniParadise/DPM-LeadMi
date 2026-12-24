@@ -131,7 +131,7 @@
     return mo < 1 ? "new" : mo >= 12 ? (mo / 12).toFixed(1) + " years" : plural(+mo.toFixed(0), "month");
   }
   function panel(n) {
-    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${sales().slot("panel", [n.num])}`; }
+    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${root.LMCForecast ? root.LMCForecast.slot(n.num) : ""}${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), L = people(n.num), byJob = jobsIn(L);
     if (root.LeadMiStaffing && root.LeadMiStaffing.css) root.LeadMiStaffing.css();
     const tile = (name, sub, pill, pay) => `<div class="stf-tile"><div class="nm"><span>${esc(nice(name))}</span></div><div class="sub">${sub ? `<span>${esc(sub)}</span>` : ""}${pay || ""}${pill || ""}</div></div>`;
