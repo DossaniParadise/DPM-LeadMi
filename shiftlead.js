@@ -172,7 +172,7 @@
   }
   // hours with no manager in an average week at several C-stores together, for their cards in Coverage
   function hoursPill(stores) {
-    const L = stores.map(s => ({ name: s.name, x: cover(s.num) })).filter(y => y.x), gap = L.reduce((t, y) => t + y.x.gap, 0), maybe = L.reduce((t, y) => t + y.x.maybe, 0); red = L.some(y => y.x.red); if (!L.length) return "";
+    const L = stores.map(s => ({ name: s.name, x: cover(s.num) })).filter(y => y.x), gap = L.reduce((t, y) => t + y.x.gap, 0), maybe = L.reduce((t, y) => t + y.x.maybe, 0), red = L.some(y => y.x.red); if (!L.length) return "";
     const tip = [`An average week, ${day(L[0].x.from)} to ${day(L[0].x.to)}. Hours when crew were on the clock and no manager was.`].concat(L.length > 1 ? L.filter(y => y.x.gap).sort((a, b) => b.x.gap - a.x.gap).slice(0, 8).map(y => `• ${y.name}: ${y.x.gap}`) : [], L.every(y => y.x.few) ? [FEW] : []).join("\n");
     return (gap ? badge(`${gap.toLocaleString("en-US")} hrs a week no manager`, red ? "bad" : "na", tip) : maybe ? "" : badge("✓ Always a manager", "ok", tip)) + (maybe ? badge(`${maybe.toLocaleString("en-US")} hrs a week can't tell`, "na", "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.") : "");
   }

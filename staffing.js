@@ -901,7 +901,7 @@
     const sum = f => list.reduce((a, s) => a + f(s), 0);
     return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => agmHeld(s) ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
   }
-  // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
+  // Salaried managers with no punches in 3 or more of the latest 6 weeks (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
   const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
@@ -1704,6 +1704,8 @@
     const H = r.heat, mode = state.heatMode; if (!H) return '<div class="stf-empty">No full week of punches yet.</div>';
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
     let max = 0; grid.forEach(row => row.forEach(v => { if (v > max) max = v; }));
+    if (mode === "gap") max = Math.max(max, ...H.n);   // full red is every week, so one day in 6 weeks stays pale
+    const usual = (d, h) => H.gap[d][h] >= 2 && H.gap[d][h] >= H.n[d] / 4;   // one day isn't a pattern
     let hm = `<div class="stf-heat"><div></div>${Array.from({ length: 24 }, (_, h) => `<div class="hd">${h % 3 === 0 ? hourLabel(h) : ""}</div>`).join("")}`;
     [1, 2, 3, 4, 5, 6, 0].forEach(d => {
       hm += `<div class="rl">${DOW[d]}</div>`;
@@ -1712,20 +1714,20 @@
         const tip = `${DOW[d]} ${hourLabel(h)}m–${hourLabel((h + 1) % 24)}m · avg ${m.toFixed(1)} managers, ${c.toFixed(1)} crew on the clock${g ? ` · no manager on ${g} of ${H.n[d]} ${DOW[d]}s` : ""}`;
         const txt = mode === "gap" ? (v ? v : "") : v >= 0.05 ? (v >= 10 ? Math.round(v) : v.toFixed(1)) : "";
         const dark = mode === "gap" ? v / (max || 1) > 0.5 : v / (max || 1) > 0.5;
-        hm += `<div class="c ${mode !== "gap" && g ? "gap" : ""}" title="${esc(tip)}" style="background:${heatColor(v, max, mode)};color:${dark ? "#fff" : "var(--ink-2,#334155)"}">${txt}</div>`;
+        hm += `<div class="c ${mode !== "gap" && usual(d, h) ? "gap" : ""}" title="${esc(tip)}" style="background:${heatColor(v, max, mode)};color:${dark ? "#fff" : "var(--ink-2,#334155)"}">${txt}</div>`;
       }
     });
     hm += `</div>`;
     const byHour = {}; Object.entries(r.gapByDowHour).forEach(([k, n]) => { const h = k.split("|")[1]; byHour[h] = (byHour[h] || 0) + n; });
-    const worst = Object.entries(byHour).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(([h, n]) => `${hourLabel(+h)}m (${n} day${n === 1 ? "" : "s"})`);
-    return `${global.LMShiftLead ? LMShiftLead.table(fmNumOf(r.num)) : ""}<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.hFrom ? fmtDay(res.hFrom) + " – " + fmtDay(res.hTo) : "day"}</span></h4>
+    const worst = Object.entries(byHour).filter(x => x[1] > 1).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(([h, n]) => `${hourLabel(+h)}m (${n} day${n === 1 ? "" : "s"})`);
+    return `${global.LMShiftLead ? LMShiftLead.table(fmNumOf(r.num)) : ""}<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average${res.hFrom ? ", " + fmtDay(res.hFrom) + " – " + fmtDay(res.hTo) : " per day"}</span></h4>
           <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
         <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
         <div class="stf-sec stf-legend">
           ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
-            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
+            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>Often no manager: 2 or more of that weekday, and at least a quarter of them</span>`}
         </div>
-        <div class="stf-sec"><h4><span>Where coverage breaks${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more${r.gapWk ? " a week" : ""} can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs${r.gapWk ? " a week" : ""}</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}
+        <div class="stf-sec"><h4><span>Hours with no manager${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more${r.gapWk ? " a week" : ""} can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs${r.gapWk ? " a week" : ""}</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.gapHours ? "No hour of the day was without a manager more than once." : r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}
 </div>
 `;
   }
