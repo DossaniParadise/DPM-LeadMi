@@ -4,7 +4,7 @@
      Fix in Paycom   punches from the last 30 days with a clock-in or clock-out missing
      Your team       who works there, by job, how long they've been with us, and comments on them (comments.js)
      Turnover        how many people left, and the average for our C-stores
-     Sales           the same as a District Manager sees for one store (cstore-sales.js): last week against last year, transactions by hour and day, and 8 weeks
+     Traffic         the same as a District Manager sees for one store (cstore-sales.js): last week against last year, transactions by hour and day, and 8 weeks
    Left to District Managers, Directors and admins: the clock-in badge, auto-filled times, shifts without a manager, experience by shift,
    Coverage. firestore.rules also keeps the punches and turnover records from a store's login.
    To give Burger King GMs a page like this, add their kind to KINDS and a page for it: on() is the only switch the rest of the app asks. */
@@ -59,6 +59,7 @@
       .gmv ul{list-style:none;margin:0;padding:0}.gmv li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 14px;padding:7px 0;border-top:1px solid var(--line)}.gmv summary{cursor:pointer;padding:8px 0;font-weight:700}
       .gmv-two{display:grid;grid-template-columns:1fr 1fr;gap:22px 32px;align-items:start}.gmv-s,.gmv>div{min-width:0}.gmv-week{display:flex;flex-wrap:wrap;gap:14px 36px}.gmv-week strong{display:block;font-size:1.6rem;color:var(--navy);font-variant-numeric:tabular-nums}
       .gmv-team{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px 32px;align-items:start}.gmv .csf{margin:0}.gmv .csf-c .s{display:none}.gmv .csf-t{font-size:1rem;color:var(--navy)}
+      .gmv .htbl{overflow-x:auto}.gmv .cs-weeks{width:100%;border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}.gmv .cs-weeks :is(th,td){padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.gmv .cs-weeks .l{text-align:left}.gmv .cs-weeks th{font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
       @media(max-width:700px){.gmv{padding:14px}.gmv-two{grid-template-columns:1fr}}`;
     document.head.appendChild(s);
   }
@@ -68,7 +69,7 @@
       ${root.LMCForecast ? root.LMCForecast.slot(r.code, true) : ""}
       ${root.LMCsPlan ? root.LMCsPlan.slot(r.code) : ""}
       <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div>
-      ${root.LMCSales ? part("Sales last week", root.LMCSales.slot("panel", [r.code])) : ""}
+      ${root.LMCSales ? part("Traffic last week", root.LMCSales.slot("panel", [r.code])) : ""}
       ${team(jobs, r.managers, code, idOf)}</div>`;
   }
   // org.js calls this once the page is on screen
