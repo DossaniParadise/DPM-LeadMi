@@ -60,13 +60,7 @@ test("Burger King: each job is held to its own cutoff, and nothing is said until
   assert.equal(of({ tm: null, shift: 30 }), null);   // too much of the store can't be judged
   delete global.LM;
 });
-test("a C-store's own changeover times, and experience on one of its shifts; managers and newer stores left out", () => {
-  const days = {}, put = (iso, s) => { days[iso] = days[iso] ? days[iso] + ";" + s : s; }, far = {};
-  for (let i = 0; i < 42; i++) { const d = new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(5, 10); put(d, `old${i % 3},362,845,8,T,h`); put(d, `new${i % 2},842,1322,8,T,h`); put(d, "boss,840,1320,8,G,s"); far[d] = `far${i % 6},362,845,8,T,h`; }
-  const docs = [{ store: "PQS01", year: "2025", punches: { "01-05": "old0,360,840,8,T,h;old1,360,840,8,T,h;old2,360,840,8,T,h" } }, { store: "PQS01", year: "2026", punches: days }, { store: "PQS17", year: "2026", punches: far }];
-  const o = { PQS01: "2025-01-01", PQS17: "2026-11-01" }, R = S.csFind(docs, "2026-12-12", o, null), r = R.PQS01;
-  assert.deepEqual([r.hi.name, r.hi.s, r.lo.name, r.lo.s], ["mornings", 1, "evenings", 0.01]); assert.deepEqual([r.hi.from, r.hi.to], [360, 840]);
-  assert.deepEqual(Object.keys(R), ["PQS01"]); assert.equal(r.cut.shift, null);
-  assert.deepEqual(S.csFind(docs.slice(0, 2), "2026-12-12", { PQS01: "2025-01-01" }, null).PQS01.cut, r.cut);   // people at a store too new to judge don't move the cutoff
-  assert.deepEqual(S.csFind(docs, "2026-12-12", { PQS01: "2026-11-20" }, null), {});
+test("a C-store's own changeover times come from when its people clock in and out", () => {
+  const L = []; for (let i = 0; i < 42; i++) L.push({ a: 362, b: 845 }, { a: 842, b: 1322 });
+  assert.deepEqual(S.changes(L).slice(0, 2), [360, 840]);
 });

@@ -266,10 +266,13 @@
        ideal(v): hours worked vs BK Ideal (0.05 = 5% over). Red past 3% over (too much labor) or past 10% under
                  (short on hours); green in between.
        ly(v):    sales vs last year. Green when level or up, red when down.
-     Both return "ok", "bad", or "" with nothing to judge. */
-  const IDEAL_OVER = 3, IDEAL_UNDER = 10, pctOf = v => v == null || !isFinite(v) ? null : Math.round(v * 100);
+     Both return "ok", "bad", or "" with nothing to judge.
+       idealGrade(v): good, medium or poor for the cards (dmcard.js). Medium is up to 5 points past the green range. */
+  const IDEAL_OVER = 3, IDEAL_UNDER = 10, IDEAL_MEDIUM = 5, pctOf = v => v == null || !isFinite(v) ? null : Math.round(v * 100);
   root.LMTone = {
     ideal: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "bad" : "ok"; },
+    idealGrade: v => { const p = pctOf(v); return p > IDEAL_OVER + IDEAL_MEDIUM || p < -IDEAL_UNDER - IDEAL_MEDIUM ? "poor" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "medium" : "good"; },
+    gradeRule: `Medium is up to ${IDEAL_MEDIUM} points past that.`,
     ly: v => { const p = pctOf(v); return p == null ? "" : p < 0 ? "bad" : "ok"; },
     idealRule: `Green is from ${IDEAL_UNDER}% under to ${IDEAL_OVER}% over.`,
     // what the number means, in words
