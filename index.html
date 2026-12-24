@@ -2915,6 +2915,13 @@ window.LEADMI_VERSION = "203";
   el.title = "If this number is lower than the latest one IT gave you, refresh the page (Ctrl+Shift+R on Windows, Cmd+Shift+R on Mac).\n\n" + files.join("\n");
   const hd = document.getElementById("verHead");
   if (hd) { hd.textContent = "v" + window.LEADMI_VERSION; hd.title = el.title; }
+  // IT Support only: click the number for a slideshow of how LeadMi changed (versions.js, loaded on that click)
+  const own = () => !!SESSION && !SESSION._sim && SESSION.email === OWNER_EMAIL;
+  [el, hd].forEach(b => { if (!b) return;
+    b.addEventListener("mouseenter", () => { b.style.cursor = own() ? "pointer" : "default"; });
+    b.addEventListener("click", () => { if (!own()) return; if (window.LMVersions) return LMVersions.open();
+      const s = document.createElement("script"); s.src = "versions.js?v=20261227a"; s.onload = () => LMVersions.open(); s.onerror = () => { s.remove(); toast("Couldn't load the slideshow"); }; document.head.appendChild(s); });
+  });
 })();
 /* A tab left open keeps running the version it was opened with. Every 10 minutes, and when someone comes back to the tab, look at
    the live page's version number (the web server, not the database) and offer a refresh when it's newer. LeadMi never reloads by itself. */
