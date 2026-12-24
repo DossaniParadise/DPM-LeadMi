@@ -427,7 +427,7 @@
   /* ============================================================
      LIVE BENCH PLAN
      Built from live data (FindMi GM/AGM, LM.people / punches for everyone else),
-     with code, comments, mentor, section and promotions saved to Firestore "bench".
+     with code, mentor, section and promotions saved to Firestore "bench". Comments: comments.js.
      ============================================================ */
   const CODES = ["R", "R1", "R2", "MIT", "N", "M", "AR"];
   const CODE_PILL = { R: "ok", R1: "ok", R2: "info", MIT: "train", N: "na", M: "na", AR: "bad" };
@@ -700,7 +700,7 @@
   }
   function startBench() {
     if (BENCH.unsub || BENCH.local) return;
-    if (global.LMGm && LMGm.on()) return;   // a C-store GM's page has no comments or high potential, and firestore.rules keeps these from them
+    if (global.LMGm && LMGm.on()) return;   // a C-store GM's page has no codes or high potential, and firestore.rules keeps these from them
     // nothing is downloaded before sign-in (crew phones on the sign-in page never need the bench)
     if (global.LeadMiReadScope && global.LeadMiReadScope() === undefined) {
       if (!BENCH.waiting) { BENCH.waiting = true; global.addEventListener("leadmi-scope", function go() { if (global.LeadMiReadScope() === undefined) return; global.removeEventListener("leadmi-scope", go); BENCH.waiting = false; startBench(); }); }
@@ -765,7 +765,7 @@
       await b.commit(); await global.FSync.markDeleted("bench", mv.map(m => m.from));
     } catch (e) { console.warn("C-store bench", e); } finally { csMoving = false; }
   }
-  global.addEventListener("leadmi-data", realignBench); global.addEventListener("leadmi-data", realignCs);
+  global.addEventListener("leadmi-data", realignBench); global.addEventListener("leadmi-data", realignCs); global.addEventListener("leadmi-comments", redrawSoon);
   let goalT = 0; global.addEventListener("leadmi-goals", () => { clearTimeout(goalT); goalT = setTimeout(() => { redrawSoon(); benchChanged(); }, 300); });   // LeadMi's people counts arrived: redraw, and let the closer-to-home list rebuild
   // Other tabs (People & Certs) read and write the same bench docs, e.g. the high potential flag, through window.LMBench.
   function benchChanged() { try { global.dispatchEvent(new Event("leadmi-bench")); } catch (e) {} }
@@ -1249,15 +1249,16 @@
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
     const csTags = p => (global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "") + (global.LMCsTeam ? LMCsTeam.clockPill(s, p) : "") + (global.LMAuto ? LMAuto.csPill(s.num, p.hr.l, p.hr.f) : "") + habits("csPerson", s.num, p.hr.l, p.hr.f);
+    const who = p => ({ eid: p.eid, name: p.name, store: s.num, gm: s.gm.includes(p) });   // comments.js
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && s.cs ? (global.LMCsTeam ? LMCsTeam.shiftTag(s.num, p) : "") : !copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
+      const said = LMComments.last(who(p)), d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && s.cs ? (global.LMCsTeam ? LMCsTeam.shiftTag(s.num, p) : "") : !copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${s.cs ? "C-store " : ""}${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", s.cs ? (copy ? "" : csTags(p)) : [!copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join(""), copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || p.role || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!s.cs && !copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
-        ${d.comments ? `<div class="mt" title="${esc(d.comments)}">${esc(d.comments)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
+        ${said ? `<div class="mt" title="${esc(said)}">${esc(said)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
     // What-ifs: a faded, dashed name in the box someone was dragged to. Not a tile, so it's never counted, saved or dragged.
     const wi = whatIfs(s.num);
@@ -1303,7 +1304,7 @@
           <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || (hrD && hrD.n) || "")}"${!d.hired && hrD && hrD.n ? ' class="from-hr"' : ""}>` : hireCell(p, M.trackFrom)}</div></div>
         ${edit && !d.hired ? (hrD && hrD.n ? `<div class="stf-note"><span tabindex="0" data-tip="${esc(LMHR.tip(hrD))}">From HR report</span>. Type over it to correct it here; clear it to go back to the HR date.</div>` : p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : "") : ""}
         <span class="lbl">Mentor</span>${val("mentor", `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor">`)}
-        <span class="lbl">Comments</span>${val("comments", `<textarea rows="3" data-bf="comments" data-eid="${esc(p.eid)}" placeholder="Comments">${esc(d.comments || "")}</textarea>`)}
+        <span class="lbl">Comments</span>${LMComments.box(who(p))}
         ${d.at ? `<div class="stf-note" style="margin-top:8px">Last edit: ${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}
       </div>`;
     };
@@ -1360,7 +1361,7 @@
     bindSheet(el, csModel(at.num));
   }
   // true while someone is typing on or dragging a card, so a redraw doesn't take it out of their hands; it's drawn when they finish
-  const csHold = el => { const hold = !!el.querySelector(".cs-board") && (DRAG.on || !!(typing(el) && document.activeElement.closest(".stf-drawer"))); if (hold) pendingRender = true; return hold; };
+  const csHold = el => { const hold = !!el.querySelector(".cs-board, .cm") && (DRAG.on || !!(typing(el) && document.activeElement.closest(".stf-drawer, .cm"))); if (hold) pendingRender = true; return hold; };
   // How many are ready, at risk and to consider at these C-stores: a District Manager's card (dmcard.js) and a store's own
   function csCounts(codes) {
     csPrep(); const L = codes.map(csModel), sum = f => L.reduce((a, s) => a + f(s), 0), ready = s => s.counts.R + s.counts.R1, risk = s => s.counts.AR, up = s => csUp(s).length, outOf = s => global.LMCsTeam ? LMCsTeam.clocks([s]).filter(r => r.kind === "out") : [], off = L.flatMap(outOf);
@@ -1430,7 +1431,7 @@
           const p = s.people.find(pp => samePerson(pp.name, x.name));
           if (!p) { unmatched.push(x.name + " (" + s.name + ")"); continue; }
           const d = {}; if (x.code && CODES.includes(x.code) && !p.doc.code) d.code = x.code;
-          if (x.comments && !p.doc.comments) d.comments = x.comments;
+          if (x.comments && !LMComments.list({ eid: p.eid, name: p.name }).length) d.comments = x.comments;
           if (x.mentor && !p.doc.mentor) d.mentor = x.mentor;
           if (x.hired instanceof Date && !p.doc.hired) d.hired = isoDay(x.hired.getTime());
           if (t.hipo.includes(x)) { d.section = "hipo"; d.hipo = true; }

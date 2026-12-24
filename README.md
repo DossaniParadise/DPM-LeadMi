@@ -17,7 +17,7 @@ One-time setup:
 
 **Older sign-in:** `CODE_SIGNIN_ON` near the sign-in code in `index.html` still switches back to email + role password, but that sign-in only works while the database rules are open. Publish open rules first if you ever need it.
 
-**Who can edit:** everyone is view only except Overwatch admins. An admin ticks individual people as editors in Settings → **People & access** (saved in `config/app` as `editors`). An editor can change certificates, talent notes and bench plans for the stores they can see.
+**Who can edit:** everyone is view only except Overwatch admins. An admin ticks individual people as editors in Settings → **People & access** (saved in `config/app` as `editors`). An editor can change certificates, talent notes and bench plans for the stores they can see. Comments don't need the tick: GMs, District Managers and Directors read every comment on people at their own stores and can add one on anyone there but themselves (`comments.js`).
 
 | Who | Sees | Can change |
 |---|---|---|
@@ -169,6 +169,7 @@ Home is the center of the ZIP code in the HR report and stores use their FindMi 
 | `employees` | roster, certificates (shared with TrainMi), no talent, notes, phones, emails or Paycom codes |
 | `employee_contacts/{employees id}` | phone, work email and personal email, admins only. Settings → People & access → **Delete phones, emails and Paycom codes** empties it, gives records named after a Paycom code (`ee_…`) a new id, and sets `config/privacy.contactsOff`, after which nothing saves them again |
 | `talent_manager`, `talent_coach`, `talent_director`, `talent_admin` | potential, readiness and notes, keyed by the person's `employees` id. Each is named for the lowest role that may read it: about crew and AGMs, about GMs, about District Managers, about Directors and the VP. An admin's browser moves a record when the person changes store or position (`moveTalent` in `index.html`) |
+| `comments/{id}` | one comment on a person, both divisions: `{ eid, store, name, gm, text, by, byName, at, updatedAt }`. `eid` is their Bench Plan id, `gm` means it's about the store's own GM (their login reads it but can't write one), `by` is the writer's sign-in email. A deleted one stays as an empty `{ gone: true }`. An all-stores admin's browser moves the old `comments` field on `bench` here, and moves comments when someone changes store |
 | `labor_days/{store}_{YYYY-MM}` | that store's punches for that month |
 | `labor_payroll/{from}_{to}` | one pay period's hours and pay rates (admins only). `m: 1` = under 18 and `b` = break time are kept for later; no page uses them yet |
 | `labor_pay_store/{from}_{to}_{store}`, `labor_hr_store/{store}`, `labor_cost_store/{store}` | what everyone who isn't an admin reads, one store per document: payroll hours without rates, start dates without salaries or home ZIPs, and the store's blended cost per hour for each pay period. An admin's browser writes them when it opens LeadMi and something changed (`syncStoreCopies` in `labor.js`) |
