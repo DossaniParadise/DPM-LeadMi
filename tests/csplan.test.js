@@ -15,10 +15,10 @@ test("reads a labor module: positions, hours, the GM as salaried, pay apart", ()
   assert.strictEqual(p.rate, 9.5); assert.strictEqual(p.salary, 1000); assert.strictEqual(p.benefits, 100);
   assert.strictEqual(P.codeOf("PQS7.xlsx"), "PQS07"); assert.strictEqual(P.codeOf("x", "Pittsburg  PQS # 15"), "PQS15");
 });
-test("a day's hours, hourly hours without salaried, the week against its limit", () => {
+test("a day's hours, hourly hours without salaried, the week against its limit with the manager on both sides", () => {
   const p = P.parse(rows), plan = { pos: p.pos, days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, p.grid])), cap: { h: 200 } };
   const d = P.dayOf(plan, 1); assert.strictEqual(d.hours, 8 + 24 + 10); assert.strictEqual(d.hourly, 32);
-  assert.deepStrictEqual(P.vsCap(plan), { cap: 200, plan: 224, over: 24 });
+  assert.deepStrictEqual(P.vsCap(plan), { h: 200, sal: 70, cap: 270, plan: 294, over: 24 });   // the salaried GM on both sides
   const back = P.toPlan(P.toDoc(Object.assign({ code: "PQS07" }, plan))); assert.deepStrictEqual(back.days[3], p.grid); assert.deepStrictEqual(back.cap, { h: 200 });
 });
 test("day tabs: Mon–Thu, Fri, Sat, Sun; a saved plan whose Mon–Thu differ is flagged", () => {
@@ -30,4 +30,23 @@ test("day tabs: Mon–Thu, Fri, Sat, Sun; a saved plan whose Mon–Thu differ is
 test("hours badge: under, at (within 2%) or over the limit", () => {
   assert.deepStrictEqual(P.side(300, 300), { k: "at", d: 0 }); assert.deepStrictEqual(P.side(305, 300), { k: "at", d: 0 });
   assert.deepStrictEqual(P.side(320, 300), { k: "over", d: 20 }); assert.deepStrictEqual(P.side(280, 300), { k: "under", d: 20 });
+});
+test("salaried seats follow the manager hours: Sunday off, Saturday 5, a later file can't bring them back", () => {
+  const p = P.parse(rows), plan = { code: "PQS07", pos: p.pos, days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, p.grid])) };
+  const was = global.LMCStore; global.LMCStore = { mgrHours: () => [0, 10, 10, 10, 10, 10, 5] };
+  try {
+    const f = P.fit(plan, "PQS07"), gm = d => f.days[d][2], sum = g => g.reduce((a, b) => a + b, 0);
+    assert.strictEqual(sum(gm(0)), 0); assert.strictEqual(sum(gm(6)), 5); assert.strictEqual(sum(gm(1)), 10);
+    assert.deepStrictEqual(gm(6).map((v, h) => v ? h : -1).filter(h => h >= 0), [6, 7, 8, 9, 10]);   // the first 5 hours of the 6am shift
+    assert.deepStrictEqual(f.days[0][1], p.grid[1]);   // hourly seats untouched
+    assert.strictEqual(P.dayOf(f, 0).hours, 8 + 24);
+    assert.strictEqual(P.mgrWords("PQS07"), "Salaried hours follow the manager hours in Settings → Stores: Mon–Fri 10, Sat 5, Sun off.");
+    global.LMCStore = { mgrHours: () => null };   // around the clock: the plan as it is
+    assert.strictEqual(P.fit(plan, "PQS07"), plan);
+  } finally { global.LMCStore = was; }
+});
+test("a plan with no salaried seat adds nothing to the limit", () => {
+  const p = P.parse(rows), pos = p.pos.map(x => Object.assign({}, x, { s: false }));
+  const V = P.vsCap({ pos, days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, p.grid])), cap: { h: 300 } });
+  assert.deepStrictEqual(V, { h: 300, sal: 0, cap: 300, plan: 294, over: -6 });
 });
