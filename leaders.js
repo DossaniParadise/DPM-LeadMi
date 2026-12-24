@@ -42,7 +42,7 @@
     lead: ["shifts", "no manager", "bad", "District Managers with several stores that keep running a shift with no GM, AGM or shift manager:"],
     gm: ["seats", "without GMs", "bad", "District Managers with no GM at several stores:"],
     hire: ["hire", "short-staffed", "bad", `District Managers whose stores need ${SHORT} or more people each, on average:`],
-    uneven: ["shifts", "uneven", "warn", "District Managers with several stores where people with a year or more with us mostly work one shift:"],
+    uneven: ["shifts", "uneven", "warn", "District Managers with several stores where our longest-serving people mostly work one shift:"],
   };
   // n: a Director or the company (a node from org.js). bench(num): { gmOpen, short, uneven } for a Burger King, from Bench Plan. open: the opened card, a little bigger.
   function rows(n, bench, open) {

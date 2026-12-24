@@ -23,6 +23,9 @@ service cloud.firestore {
     function admin()     { return signedIn() && claims().lmRole == 'admin' && !switchedOff(); }
     function allAdmin()  { return admin() && (owner() || claims().lmScope == 'all'); }     // admin for every store
     function adminOf(n)  { return allAdmin() || (admin() && n in claims().lmStores); }     // admin for store n
+    // Settings → People & access → Salaries: config/pay { admins: false } hides what people earn from every admin but the owner. Only the owner changes it.
+    function payDoc()    { return /databases/$(database)/documents/config/pay; }
+    function payOn()     { return owner() || !exists(payDoc()) || get(payDoc()).data.get('admins', true) != false; }
     function everyStore(){ return (signedIn() && claims().lmRole in ['support', 'viewer']) || allAdmin(); }
     function myStore(n)  { return signedIn() && n in claims().lmStores && (claims().lmRole != 'admin' || !switchedOff()); }
     // ticked by an admin in Settings → People & access
@@ -104,7 +107,8 @@ service cloud.firestore {
     // Who is an admin, and for which stores: { on: { email: true | false }, scope: { email: "all" | "bk" | "cstore" } }.
     // Only an all-stores admin changes it. Nobody can switch themselves off, and it can't be deleted.
     match /config/admins          { allow read: if signedIn(); allow create, update: if allAdmin() && request.resource.data.on is map && request.resource.data.on.get(claims().lmEmail, true) == true; }
-    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if allAdmin() && !(doc in ['admins', 'labor_guide', 'tuners', 'crew_avg']); }
+    match /config/pay             { allow read: if signedIn(); allow create, update: if allAdmin() && owner() && request.resource.data.admins is bool; }
+    match /config/{doc}           { allow read: if signedIn() && !(doc in ['auth', 'findmi_snapshot']); allow write: if allAdmin() && !(doc in ['admins', 'pay', 'labor_guide', 'tuners', 'crew_avg']); }
     // Labor-guide tuning. labor_guide holds the company default at the top and each store's own tune under
     // stores.{store number}; the latest save for a store wins. An all-stores admin may write all of it. An admin limited
     // to some stores (their token carries lmStores) may change only their own stores' entries and nothing at the top.
@@ -129,7 +133,7 @@ service cloud.firestore {
     function homeReader(n) { return adminOf(n) || (signedIn() && claims().lmRole in ['coach', 'director'] && n != '' && n in claims().lmStores); }
     match /labor_home_store/{id} { allow read: if homeReader(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
     // One store's pay rates, salaries and home ZIPs, for the admin of that store. Copied out of the documents below.
-    match /labor_admin_store/{id} { allow read: if adminOf(resource.data.store); allow write: if allAdmin(); }
+    match /labor_admin_store/{id} { allow read: if adminOf(resource.data.store) && (allAdmin() || payOn()); allow write: if allAdmin(); }
     // Labor, every store in one document, with pay: all-stores admins only
     match /labor_payroll/{id}    { allow read, write: if allAdmin(); }      // hourly rates
     match /labor_hr/{id}         { allow read, write: if allAdmin(); }      // start dates, salaries, home ZIPs, old rates

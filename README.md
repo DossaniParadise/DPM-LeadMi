@@ -22,7 +22,7 @@ One-time setup:
 | Who | Sees | Can change |
 |---|---|---|
 | Admin for all stores (itsupport@, or anyone set to it in Settings → **People & access** → Admins) | every store | everything: FindMi sync, settings, labor imports, the admin list |
-| Admin for the Burger Kings (claudia@) or the c-stores (rahim@) | those stores | certificates, talent, bench plans and staffing guide there, with pay rates and home ZIPs; no uploads, sync or settings |
+| Admin for the Burger Kings (claudia@) or the c-stores (rahim@) | those stores | certificates, talent, bench plans and staffing guide there, with pay (unless switched off) and home ZIPs; no uploads, sync or settings |
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
@@ -31,6 +31,8 @@ One-time setup:
 Talent and notes are only shown for people below your own level.
 
 **Admins list:** ticks are saved at once in `config/admins` as `{ on: { email: true | false }, scope: { email: "all" | "bk" | "cstore" } }`. `scope` is which stores someone is admin for, by FindMi's store type: the server signs it into the token (`lmScope`) with the store numbers (`lmStores`), and a token whose scope no longer matches the list is refused. C-stores and car washes go by a code (`PQS05`, `STS`, `PCW01`), because both are numbered from 1; `cstore` covers both. The sign-in server gives the role, `firestore.rules` refuses an unticked admin right away even if their token still says admin, and their open page reloads into their FindMi role. FindMi's own `admins` list doesn't make anyone a LeadMi admin. A tick only counts while FindMi still lists the person (itsupport@, rahim@ and claudia@ don't depend on FindMi). itsupport@ can't be unticked, and nobody can untick themselves.
+
+**Salaries:** only admins ever see what someone earns, each for their own stores, and Burger King and C-store cards show it the same way: an hourly rate, or "salary" with the yearly amount on hover. Settings → **People & access** → **Salaries** switches it off for every admin except itsupport@, who is also the only one who can change it. It's saved at once in `config/pay` as `{ admins: true | false }` (no document means on), and other admins' open pages reload. While it's off, an admin for some stores doesn't download pay at all, and because home ZIPs come in the same record, they get the saved closer-to-home list instead of miles on each person. An admin for every store has it hidden on screen only: their browser still needs pay rates to work out labor cost and save each store's copies.
 
 **Company addresses only:** the server sends codes to, and renews access for, `@dossaniparadise.com` addresses and no others, whatever FindMi lists.
 
@@ -81,11 +83,12 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - C-stores: minutes by hour for the latest 35 days are worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`lead`, no names). Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/shiftlead.test.js`.
 
-**Days and nights** (`shifts.js`): Bench Plan splits each Burger King hire count by shift ("Hire 5 team members: 4 for nights, 1 for days"), warns when the total is full but one shift is short by about 2 or more, and warns when people with a year or more with us mostly work one shift. Person tiles say "Usually days", "Usually nights" or "Days and nights" (5 or more shifts; three quarters of their hours on one side of 4 PM). It comes from the latest 6 weeks of punches, so it's when people have worked, not when they're available.
+**Days and nights** (`shifts.js`): Bench Plan splits each Burger King hire count by shift ("Hire 5 team members: 4 for nights, 1 for days"), warns when the total is full but one shift is short by about 2 or more, and warns when our longest-serving people mostly work one shift. Person tiles say "Usually days", "Usually nights" or "Days and nights" (5 or more shifts; three quarters of their hours on one side of 4 PM). It comes from the latest 6 weeks of punches, so it's when people have worked, not when they're available.
 - The split always adds up to Bench Plan's gap. Need by shift comes from the average week's labor hours by clock hour, less the manager hours the company runs on each shift. Someone who works both counts part in each. One person too close to call is "for either".
 - The company's averages by shift are saved by an all-stores admin's browser in `config/hours_avg` (`sh`: averages only, no names), so everyone sees the same split.
-- Experience is lopsided when one shift's share of hours by people with a year or more is at least 25 points below the other's and no more than half of it. GMs, AGMs and auto-filled clock times aren't counted.
-- C-stores have no hiring goals yet, so they get only the experience note. Shift times come from when each store's people clock in and out. It's worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`shift`, no names), so there are no extra reads. "A year" there means a first punch a year or more ago.
+- Experience is lopsided when one shift's share of hours by longest-serving people is at least 25 points below the other's and no more than half of it. GMs, AGMs and auto-filled clock times aren't counted.
+- Longest-serving is a percentile, not a number of months: the top 25% (`EXP_PCT`) by time with us among our people in the same job in the same business, so Burger King team members, Burger King shift managers, C-store team members and C-store shift managers are four groups. It needs 5 people in a group. The Burger King cutoffs are worked out by an all-stores admin's browser and saved in `config/promo_cutoff` (`exp`, months only); the C-store ones go with each store's note.
+- C-stores have no hiring goals yet, so they get only the experience note. Shift times come from when each store's people clock in and out. It's worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`shift`, no names), so there are no extra reads. Time with us there counts from someone's first punch.
 - No split or note for a store with under 14 days of punches, or where most people's usual shift isn't known.
 - Tests: `node --test tests/shifts.test.js`.
 
@@ -147,7 +150,7 @@ Home is the center of the ZIP code in the HR report and stores use their FindMi 
 | `labor_people/{eid}` | everyone seen in punches: store, role, first/last seen, active/inactive, events |
 | `labor_imports/{timestamp}` | import log |
 | `labor_home_store/{store}` | who could work closer to home, one store per document (see above): its admins, District Manager and Director only |
-| `labor_admin_store/{store}` | one store's pay rates, salaries and home ZIPs, for an admin limited to some stores; written by an all-stores admin's browser with the copies above |
+| `labor_admin_store/{store}` | one store's pay rates, salaries and home ZIPs, for an admin limited to some stores (a C-store's has `cs: true`, salaries and hourly rates, no ZIPs), unless Settings hides salaries; written by an all-stores admin's browser with the copies above |
 | `labor_hr/roster` | one-time HR report: name, store, department, hire and seniority dates, annual salary for salaried staff and 5-digit home ZIP (shown to admins only; `r` is the hourly rate, shown only on C-store cards; BK's comes from RTI payroll). `rh` = rehire date and `co` = payroll company are kept for later |
 | `labor_hr/cs_extra_{code}_{YYYY}` | from Paycom's Time Detail Report, kept for later, admins of all stores only: `rows["MM-DD"]` is `key,in,employee approved,supervisor approved,home store` joined by `;`. Approvals are days after the shift, blank when not approved. The home store is only there when it isn't the store worked at. Same person keys as the punches; no approver names or Paycom codes |
 | `labor_hr/addr_ok` | home addresses 45+ miles from the store that an admin confirmed: ZIP, store, who and when |

@@ -148,7 +148,7 @@
     }
   }
   const auto = code => { csStart(); return (CS && CS.auto[code]) || null; };
-  const shift = code => { csStart(); return (CS && (CS.shift || {})[code]) || null; };
+  const shift = code => { csStart(); const r = CS && (CS.shift || {})[code]; return r && r.cut ? r : null; };   // no cut: saved before experience went by percentile
   const clockOf = code => { csStart(); return (CS && (CS.clock || {})[code]) || null; };   // for habits.js
   const lead = code => { csStart(); return (CS && (CS.lead || {})[code]) || null; };   // for shiftlead.js
   function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-stores", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
