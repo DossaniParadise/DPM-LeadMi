@@ -268,6 +268,12 @@ window.lmWait = (() => {
   .org-panel { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--red, #e8091b); border-radius: 12px; box-shadow: var(--shadow-sm); padding: 12px 14px; scroll-margin-top: 90px; }
   .org-panel:has(> .stf-panel), .org-panel:has(> .stf-detail) { border: 0; padding: 0; background: none; box-shadow: none; }
   .org-panel > .stf-panel { margin-top: 0; }
+  /* an opened C-store: coverage plan left, people right (cstore.js) */
+  .stf .cs-split { display: grid; grid-template-columns: fit-content(62%) minmax(300px, 1fr); gap: 12px; padding: 12px 14px; align-items: start; background: var(--bg, #eaecf2); }
+  .stf .cs-split .csp-tile { margin: 0; }
+  .stf .cs-split .cs-people .stf-board { padding: 0; background: none; }
+  .stf .cs-split .cs-people .stf-board .stf-bk { grid-column: span 12; }
+  @media (max-width: 1000px) { .stf .cs-split { grid-template-columns: minmax(0, 1fr); padding: 10px; } }
   .org-ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .org-ph .ttl { font-size: 1.1rem; font-weight: 800; }
   .org-ph .grow { flex: 1; }
@@ -2875,7 +2881,7 @@ function syncEmployeeWatch() {
 <script src="settings.js?v=20261226a"></script>
 <script src="labor.js?v=20261225i"></script>
 <script src="uploads.js?v=20261225i"></script>
-<script src="cstore.js?v=20261226u"></script>
+<script src="cstore.js?v=20261226v"></script>
 <script src="saleswhen.js?v=20261226t"></script>
 <script src="cstore-sales.js?v=20261226t"></script>
 <script src="comments.js?v=20261226b"></script>
