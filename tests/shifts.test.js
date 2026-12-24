@@ -5,12 +5,12 @@ const D = n => new Date(Date.UTC(2026, 10, n)).toISOString().slice(0, 10);   // 
 const at = (n, h, m) => D(n + Math.floor(h / 24)) + "T" + String(h % 24).padStart(2, "0") + ":" + String(m || 0).padStart(2, "0");
 const shift = (empId, n, a, b, role, m) => ({ store: "1", date: D(n), empId, role: role || "Crew", inAt: at(n, a, m), outAt: at(n, b, m) });
 const run = (e, days, a, b, role, m) => days.map(n => shift(e, n, a, b, role, m));
-const wk = [2, 3, 4, 5, 6, 7], C = P => S.collect(P, x => x, null);
+const wk = [2, 3, 4, 5, 6, 7], wk8 = [...wk, 8, 9], C = P => S.collect(P, x => x, null);
 
 test("days, nights or both, by hours before and after 4 PM, and a night past midnight stays with its business day", () => {
-  const c = C([...run("day", wk, 8, 16), ...run("night", wk, 17, 25), ...run("both", wk, 12, 20), ...run("few", [2, 3], 8, 16)]).by["1"].who;
+  const c = C([...run("day", wk8, 8, 16), ...run("night", wk8, 17, 25), ...run("both", wk8, 12, 20), ...run("few", wk, 8, 16)]).by["1"].who;
   assert.deepEqual(["day", "night", "both", "few"].map(e => S.usual(c[e])), ["days", "nights", "both", ""]);
-  assert.equal(c.night.d, 0); assert.equal(c.night.n, 6 * 480);
+  assert.equal(c.night.d, 0); assert.equal(c.night.n, 8 * 480);
 });
 test("someone whose clock times look auto-filled gets no label", () => {
   const c = S.collect(run("x", wk, 8, 16), x => x, () => true); assert.equal(S.usual(c.by["1"].who.x), "");
@@ -50,7 +50,7 @@ test("longest-serving is the top quarter of a job, and a job with under 5 people
   assert.deepEqual(S.cutoffs(null), { tm: null, shift: null });
 });
 test("Burger King: each job is held to its own cutoff, and nothing is said until the cutoffs are known", () => {
-  const days = Array.from({ length: 18 }, (_, i) => i + 1), P = [], tm = [], shift = [];
+  const days = Array.from({ length: 30 }, (_, i) => i + 1), P = [], tm = [], shift = [];
   [["a", 8, 16, 20], ["b", 8, 16, 20], ["c", 17, 25, 14], ["d", 17, 25, 14]].forEach(([e, a, b, m]) => { P.push(...run(e, days, a, b)); tm.push({ eid: e, m }); });
   P.push(...run("s", days, 17, 25, "Mgmt Hrly")); shift.push({ eid: "s", m: 20 });
   global.LM = { punches: P }; const s = { num: "1", tm, shift }, of = cut => S.exper(s, p => p.m, cut);

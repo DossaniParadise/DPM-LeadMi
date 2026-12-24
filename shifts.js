@@ -16,8 +16,9 @@
    Left out: people whose clock times look auto-filled (autofill.js), and stores with too few punches to say. */
 (function (root) {
   "use strict";
-  const DAYS = 42, CUT = 16 * 60, FEW = 5, SIDE = 0.75, KNOWN = 0.6;
+  const DAYS = 42, CUT = 16 * 60, FEW = 8, SIDE = 0.75, KNOWN = 0.6;
   const EXP_PCT = 75, EXP_MIN = 5;   // longest-serving: past this percentile of their own job and business, when at least this many people are in it
+  const LEAST = 28;   // days with punches a store needs before it says anything about its shifts
   const EXP = { gap: 0.25, half: 0.5, hours: 40, csHours: 28, people: 2, known: 0.8 };   // when experience counts as "mostly on one shift"
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -139,6 +140,7 @@
     const long = k => has[k].m >= cut[has[k].job], judged = (k, c) => cut[has[k].job] != null && age(c) >= cut[has[k].job];
     Object.entries(who).forEach(([k, L]) => { const fake = !!(auto && auto(L)); L.forEach(x => { const s = st[x.store] || (st[x.store] = { all: 0, bad: 0, L: [] }); s.all++; if (fake || x.a == null || x.b == null) s.bad++; else if (!x.boss) s.L.push(Object.assign({ k }, x)); }); });
     Object.entries(st).forEach(([c, s]) => {
+      if (new Set(s.L.map(x => x.date)).size < LEAST) return;
       if (!s.L.length || s.bad >= s.all / 2) return;
       const [m, e, n] = changes(s.L), P = [{ name: "mornings", from: m, to: e, h: 0, x: 0 }, { name: "evenings", from: e, to: n, h: 0, x: 0 }, { name: "overnights", from: n, to: m + 1440, h: 0, x: 0 }];
       const J = s.L.filter(x => judged(x.k, c)); if (J.length < EXP.known * s.L.length || new Set(J.filter(x => long(x.k)).map(x => x.k)).size < EXP.people) return;
@@ -174,7 +176,7 @@
   const mine = () => { const C = data(); if (!C) return null; if (memo.co === undefined) memo.co = company(C); return memo.co; };   // only right in a browser that loaded every store (home.js saves it)
   // The experience part alone: { hi, lo, cut }, or null. s, tenure and cut as in store() below.
   function exper(s, tenure, cut) {
-    if (!cut) return null; const C = data(), S = C && C.by[s.num]; if (!S || S.days < 14 || s.noPunch) return null;
+    if (!cut) return null; const C = data(), S = C && C.by[s.num]; if (!S || S.days < LEAST || s.noPunch) return null;
     const wk = (gapDays(C.from, C.to) + 1) / 7;
     const P = [{ name: "days", h: 0, x: 0 }, { name: "nights", h: 0, x: 0 }]; let old = 0, all = 0, known = 0;
     ["shift", "tm"].forEach(job => s[job].forEach(p => { const w = S.who[p.eid]; if (!w || w.auto) return; const m = tenure(p), t = w.d + w.n; all += t; if (m == null || cut[job] == null) return; known += t; P[0].h += w.d; P[1].h += w.n; if (m >= cut[job]) { old++; P[0].x += w.d; P[1].x += w.n; } }));
@@ -184,7 +186,7 @@
   // s: a benchModel store; tenure(person): months with us, or null; cut: cutoffs() over every Burger King, or null until it's known. -> { tm, shift, exp, when }, each null when there's nothing to say
   function store(s, tenure, cut) {
     const C = data(), S = C && C.by[s.num], out = { tm: null, shift: null, exp: null, when: C ? `${day(C.from)} to ${day(C.to)}` : "" };
-    if (!S || S.days < 14 || s.noPunch) return out;
+    if (!S || S.days < LEAST || s.noPunch) return out;
     const wk = (gapDays(C.from, C.to) + 1) / 7, goal = root.LMPeopleGoal && !s.T.counting ? root.LMPeopleGoal(s.num) : null, co = root.LMShiftCo ? root.LMShiftCo() : null;
     const sal = S.sal.map(x => x / 60 / wk), F = root.LMFloat;
     s.gm.concat(s.agm).forEach(p => { const w = S.who[p.eid]; if (w) { sal[0] += w.d / 60 / wk; sal[1] += w.n / 60 / wk; } });   // an AGM paid by the hour covers manager hours too
