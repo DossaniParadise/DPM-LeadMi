@@ -65,3 +65,30 @@ test("the clock-in badge goes by 6 weeks, and one good week brings it back", () 
   assert.deepEqual([H.grade(now), now.bad, now.of, now.week.bad, now.week.of], ["fair", 6, 84, 6, 14]); assert.equal(H.grade(often), "poor");   // a bad latest week alone isn't poor
   assert.equal(H.grade(f(i => i % 5 === 0, 21)), "");   // 3 weeks is too few
 });
+const setTo = (r, sched) => Object.assign(r, { sched });
+test("set manager hours: judged by hours worked on those weekdays, and nothing outside them alerts", () => {
+  const week = [0, 10, 10, 10, 10, 10, 5], wd = i => new Date(D[i] + "T12:00:00Z").getUTCDay();
+  const g = (len, skip) => D.flatMap((d, i) => wd(i) === 0 || (skip || []).includes(i) ? [] : [p(d, "m", "Mgmt Hrly", 303 + i % 9, 303 + i % 9 + (wd(i) === 6 ? 5 : len) * 60)]), r = (len, skip, away) => setTo(bk(g(len, skip), away), week);
+  const ok = r(10); assert.equal(S.flagged(ok).length, 0); assert.deepEqual([S.byShift(ok)[0].weeks[0].of, S.byShift(ok)[0].weeks[0].none.length], [6, 0]); assert.deepEqual([S.sum(ok, D[35], D[41]).gap, S.sum(ok, D[35], D[41]).open], [0, 55]);
+  assert.equal(S.flagged(r(8)).length, 0); const low = r(7); assert.deepEqual([S.flagged(low)[0].all.none.length, S.flagged(low)[0].all.of], [30, 36]); assert.equal(S.sum(low, D[35], D[41]).gap, 15);   // 80% is enough, 70% isn't
+  assert.equal(S.flagged(r(10, [0, 1, 2, 3, 4, 5])).length, 0);   // a week off isn't a pattern
+  const off = [0, 7, 14, 21, 28, 35, 1, 8, 15]; assert.equal(S.flagged(r(10, off)).length, 1); assert.equal(S.flagged(r(10, off, () => true)).length, 0);   // 9 of 36 days; can't tell with no punches
+  assert.equal(S.flagged(r(10, [0, 7, 14, 21, 1, 8, 15, 22, 2, 9])).length, 0);   // a clean latest week clears it
+  assert.ok(S.flagged(bk(g(10))).length > 0);   // the same store around the clock
+});
+test("two managers at once count once, and hours after midnight go to their own day", () => {
+  const two = setTo(bk(D.flatMap((d, i) => [p(d, "m", "Mgmt Hrly", 303 + i % 9, 603), p(d, "n", "Mgmt Hrly", 303 + i % 7, 603)])), [0, 10, 0, 0, 0, 0, 0]); assert.equal(S.byShift(two)[0].weeks[0].none.length, 1);
+  const late = setTo(bk(D.flatMap((d, i) => [p(d, "m", "Mgmt Hrly", 1080, 1740 + i % 9)])), [0, 10, 0, 0, 0, 0, 0]); assert.equal(S.byShift(late)[0].weeks[0].none.length, 0);
+});
+test("when the GM usually starts comes from their own punches", () => {
+  const r = cs(i => "s,100,300,3,S,h"); assert.equal(r.gm.sat != null && r.gm.wk >= 361 && r.gm.wk <= 370, true); assert.deepEqual(S.unpack(r).gm, r.gm);
+});
+test("manager hours are set per Director, or per District Manager with no Director", () => {
+  const C = require("../cstore.js"), M = { directors: { d1: { name: "Dee Sample" } }, areaCoaches: { c1: { name: "Al Sample", assignedDirectorId: "d1" }, c2: { name: "Bea Sample" } },
+    restaurants: { a: { storeNumber: "5", storeName: "Paradise Quick Stop 05", division: "cstore", assignedAreaCoachId: "c1" }, b: { storeNumber: "6", storeName: "Paradise Quick Stop 06", division: "cstore", assignedAreaCoachId: "c2" } } };
+  C.build(M); globalThis.config = { cstoreMgrHours: { d1: [0, 10, 10, 10, 10, 10, 5] } };
+  try { assert.deepEqual([C.mgrHours("PQS05"), C.mgrHours("PQS06")], [[0, 10, 10, 10, 10, 10, 5], null]); assert.deepEqual(C.mgrLeads().map(x => [x.name, x.stores.length, !!x.hours]), [["Bea Sample", 1, false], ["Dee Sample", 1, true]]); }
+  finally { delete globalThis.config; }
+  globalThis.config = { cstoreMgrHours: { d1: [0, 10, 10, 10, 10, 10, 5], PQS05: [], PQS06: [0, 8, 8, 8, 8, 8, 0] } };   // one store's own beats its leader's
+  try { assert.deepEqual([C.mgrHours("PQS05"), C.mgrHours("PQS06")], [null, [0, 8, 8, 8, 8, 8, 0]]); } finally { delete globalThis.config; }
+});
