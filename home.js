@@ -920,7 +920,7 @@
   const attr = t => esc(t).replace(/"/g, "&quot;");
   const toLookAt = a => a.c !== "ok" && !a.hol && !a.slow;   // what the "heads up" counts count: a holiday or a slow day is news, not a problem to fix
   // vs BK Ideal and vs last year are colored by LMTone (org.js), the same everywhere
-  const idealPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ideal(v)}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
+  const idealPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ideal(v)}" data-rank="ideal"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
   const lyPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ly(v)}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
   const toned = (cls, t) => `<b class="c-${cls || "na"}">${t}</b>`;
   function needWhy(N) {   // the working, one plain point a line (shown on hover or tap)
@@ -1644,7 +1644,7 @@
       };
       return `<div class="foot"><span class="tmtip"${tipA(T.today)}>Today <b>${usdK(a.today)}</b></span><span><span class="tmtip"${tipA(T.hrs)}>${nf0.format(a.hrs)} hrs</span></span></div>
         <div class="foot"><span>This week <b>${usdK(a.week)}</b></span><span>${a.ly ? lyPct(a.cmp / a.ly - 1, T.ly, " vs LY") : ""}</span></div>
-        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip"${tipA(T.short)}>${a.short} short</b>` : `<span class="c-ok tmtip"${tipA(T.short)}>✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="An average week's sales call for ${a.ppl} team members and shift managers.\nLoad the roster to compare with who you have.">${a.ppl} people needed</span>` : ""}</span><span>${idealPct(a.lv, T.lv, " vs Ideal")}</span></div>`;
+        <div class="foot"><span>${a.hasHave ? (a.short ? `<b class="c-bad tmtip" data-rank="short" data-rankv="${a.short}"${tipA(T.short)}>${a.short} short</b>` : `<span class="c-ok tmtip" data-rank="short" data-rankv="0"${tipA(T.short)}>✓ Staffed</span>`) : a.hasNeed ? `<span class="tmtip" tabindex="0" data-tip="An average week's sales call for ${a.ppl} team members and shift managers.\nLoad the roster to compare with who you have.">${a.ppl} people needed</span>` : ""}</span><span>${idealPct(a.lv, T.lv, " vs Ideal")}</span></div>`;
     };
     const panel = n => {
       const p = pics[n.num];
