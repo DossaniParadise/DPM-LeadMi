@@ -9,7 +9,7 @@ const read = rows => S.csDailyDocs([HEAD].concat(rows), C.codeByName);
 
 test("stores are matched by number or FindMi name, and strangers are named", () => {
   assert.deepEqual(["PQS #05 - Hope", "PQS #5-Hope", "PQS #05 Hope", "Scarborough Travel Stop", "PQS #55 - X", "Burger King Hope", ""].map(C.codeByName), ["PQS05", "PQS05", "PQS05", "STS", "", "", ""]);
-  const r = read([row("PQS #05 - Hope", "2026-01-02", 1000), row("Burger King Hope", "2026-01-02", 5)]);
+  const r = read([row("PQS #05 - Hope", "2026-01-02", 1000), row("Burger King Hope", "2026-01-02", 5), row("Nashville Store", "2026-01-02", 7)]);
   assert.deepEqual([r.stores, r.strangers], [["PQS05"], ["Burger King Hope"]]);
   assert.deepEqual([C.find("PQS05").storeNumber, C.find("PQS05").ll], ["#05", [33.1, -94.2]]);
 });

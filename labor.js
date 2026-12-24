@@ -94,8 +94,6 @@
   .imp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
   .lbr { display: flex; gap: 8px; flex-wrap: wrap; font-size: .7rem; color: var(--ink-2); margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
   .lbr b { font-variant-numeric: tabular-nums; }
-  .modal.full { max-width: none; width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: none; }
-  .modal.full .mb { flex: 1 1 auto; }
   .hrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 0 18px; font-size: .74rem; }
   .hrgrid .r { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr) minmax(0, .8fr); gap: 6px; align-items: baseline; padding: 2px 4px; border-bottom: 1px solid var(--line); line-height: 1.25; }
   .hrgrid .r > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,7 +115,7 @@
   .fixr.h { font-size: .68rem; font-weight: 800; color: var(--muted); padding: 2px 0; } .fixr .why { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); } .fixr .why:empty { display: none; }
   .fixr .who { display: inline; background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; } .fixr .who:hover { text-decoration: underline; }
   /* the buttons sit outside the card's border, so a screenshot of the card leaves them out */
-  .fixok .hrdm { grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); } .fixok section { margin-right: 124px; } .fixok .fixr { position: relative; } .fixok .fixr.zip { grid-template-columns: minmax(0, 1.12fr) minmax(0, .8fr) minmax(0, 1.28fr); }
+  .fixok .hrdm { grid-template-columns: repeat(auto-fill, minmax(min(100%, 580px), 1fr)); } .fixok section { margin-right: 124px; } .fixok .fixr { position: relative; } .fixok .fixr.zip { grid-template-columns: minmax(0, 1.12fr) minmax(0, .8fr) minmax(0, 1.28fr); }
   .fixok .okb { position: absolute; left: calc(100% + 22px); top: 50%; transform: translateY(-50%); white-space: nowrap; }
   .fixsaid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; font-size: .85rem; color: var(--ok, #047857); }
   @media (max-width: 700px) { .fixok section { margin-right: 0; } .fixok .okb { position: static; transform: none; grid-column: 1 / -1; justify-self: start; margin: 4px 0 2px; min-height: 36px; } }
@@ -996,7 +994,7 @@
   }
   window.renderSpellPane = renderSpellPane;
   window.LMFix = { board: fixBoard, rows: hrMismatchRows };
-  ["leadmi-data", "leadmi-scope"].forEach(ev => window.addEventListener(ev, () => { const p = $("setPaneSpell"), m = $("setModal"); if (p && p.classList.contains("on") && m && m.classList.contains("active")) renderSpellPane(); }));
+  ["leadmi-data", "leadmi-scope"].forEach(ev => window.addEventListener(ev, () => { if (LMSettings.showing("spell")) renderSpellPane(); }));
   async function applyImport() {
     if (!plan) return;
     if (!fsReady()) { toast("Database not connected"); return; }

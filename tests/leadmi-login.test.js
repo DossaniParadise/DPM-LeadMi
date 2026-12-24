@@ -83,7 +83,7 @@ test("Settings → Admins ticks decide who is an admin", async () => {
 test("each admin gets the stores set for them", async () => {
   const kept = MASTER.restaurants, t = handler._t;
   MASTER.restaurants = Object.assign({}, kept, { c1: { division: "cstore", storeName: "Paradise Quick Stop #01", storeNumber: "#01" }, c2: { division: "cstore", storeName: "Paradise Quick Stop #02", storeNumber: "#02" },
-    c3: { division: "cstore", storeName: "Scarborough Travel Stop", storeNumber: "STS" }, w1: { division: "carwash", storeName: "Paradise Car Wash", storeNumber: "#01" }, s1: { division: "subway", storeName: "Subway", storeNumber: "22411" } });
+    c3: { division: "cstore", storeName: "Scarborough Travel Stop", storeNumber: "STS" }, gone: { division: "cstore", storeName: "Nashville Store", storeNumber: "NVS" }, w1: { division: "carwash", storeName: "Paradise Car Wash", storeNumber: "#01" }, s1: { division: "subway", storeName: "Subway", storeNumber: "22411" } });
   assert.equal(t.adminScope("Claudia@dossaniparadise.com"), "bk"); assert.equal(t.adminScope("rahim@dossaniparadise.com", {}), "cstore");
   assert.equal(t.adminScope("rahim@dossaniparadise.com", { "rahim@dossaniparadise.com": "all" }), "all");
   assert.equal(t.adminScope("itsupport@dossaniparadise.com", { "itsupport@dossaniparadise.com": "bk" }), "all", "can't be limited");
