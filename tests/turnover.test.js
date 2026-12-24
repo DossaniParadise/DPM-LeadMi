@@ -33,10 +33,11 @@ test("C-store punches: the store is where they worked last, moving isn't leaving
   const L = T.csPeople([d("PQS05", { "01-05": "a,1,2,8,T,h;m,1,2,8,M,s", "04-01": "b,1,2,8,T,h", "07-01": "b,1,2,8,T,h", "08-01": "g,1,2,8,G,s" }), d("PQS06", { "06-01": "a,1,2,8,T,h" })]);
   assert.deepEqual(L.map(x => [x.store, x.first, x.last, x.sal]), [["PQS06", "2026-01-05", "2026-06-01", false], ["PQS05", "2026-04-01", "2026-07-01", false], ["PQS05", "2026-08-01", "2026-08-01", true]]);
 });
-test("red or green only when a store is clearly off its own kind", () => {
-  const s = left => ({ left, avg: 10, days: 100 }), pace = 0.004;   // 4 people usual
-  assert.deepEqual([1, 2, 4, 6, 7].map(n => T.tone(s(n), pace)), ["ok", "ok", "na", "na", "bad"]);
-  assert.equal(T.tone(s(9), null), "na");
+test("good is up to 5 over the average for the same time, or under it; medium up to 8; poor is more", () => {
+  const at = r => T.tone1(r, .36);
+  assert.deepEqual([.10, .36, .41, .411, .44, .441].map(r => at(r)), ["ok", "ok", "ok", "warn", "warn", "bad"]);
+  const pace = .004; assert.deepEqual([100, 200].map(days => T.tone({ rate: .5, days }, pace)), ["bad", "ok"]);                 // each against its own period
+  assert.equal(T.tone({ rate: .9, days: 100 }, null), "na");
 });
 test("C-stores: a day off counts like a punch, and missing clock times are listed, but not from the report's last day", () => {
   const L = T.csPeople([{ store: "PQS05", year: "2026", punches: { "01-05": "a,1,2,8,T,h" } }, { store: "PQS05", year: "2026", off: { "03-01": "a,8,XX,T,h", "03-02": "m,8,XX,M,s" } }, null]);

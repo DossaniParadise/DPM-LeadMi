@@ -199,12 +199,13 @@
         ${sibs.length > 1 ? `<div class="org-chips" role="list">${sibs.map(n => `<button type="button" role="listitem" class="org-chip${n.num === p.store ? " on" : ""}" data-orgp="${enc(n)}" aria-current="${n.num === p.store}"><b>${esc(n.name)}</b>${csOnly(n) ? "" : ` <span class="org-num">#${esc(n.num)}</span>`}${o.chip ? `<span class="org-chipst">${o.chip(n) || ""}</span>` : ""}</button>`).join("")}</div>` : ""}
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
-    const f = A.focus;
+    const f = A.focus, cards = A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("");
+    const sorts = f.kind === "dm" || cards.includes('class="dmc');   // cardsort.js: a District Manager's stores, and any row of cards with dmcard.js's lines
     return `${toggle()}${upBtn(A)}<div class="chart org">
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
         ${o.focus ? o.focus(f) : ""}</div>
-      <div class="stem"></div><div class="roots-wrap"><div class="roots"${f.kind === "dm" ? ` data-sortable="${esc(f.name)}"` : ""}>${A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("") || '<div class="empty">Nothing here.</div>'}</div></div>
+      <div class="stem"></div><div class="roots-wrap"><div class="roots"${sorts ? ` data-sortable="${f.kind}:${esc(f.name)}"` : ""}>${cards || '<div class="empty">Nothing here.</div>'}</div></div>
       ${o.below || ""}</div>`;
   }
   // The Sales tab reads Traffic while only C-stores are on screen: they go by transactions, not dollars.
@@ -228,6 +229,8 @@
       t.addEventListener("click", goT);
       if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(e); } });
     });
+    const top = root.LMSort && el.querySelector(".org > .focus");   // the big card's lines sort the row under it
+    if (top) { top.addEventListener("click", e => root.LMSort.click(e)); top.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && root.LMSort.click(e)) e.preventDefault(); }); }
     if (root.LMSort) root.LMSort.dress(el);
   }
   // after opening a store, make sure its action items are on screen
@@ -279,7 +282,7 @@
   root.LMTone = {
     ideal: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "bad" : "ok"; },
     idealGrade: v => { const p = pctOf(v); return p > IDEAL_OVER + IDEAL_MEDIUM || p < -IDEAL_UNDER - IDEAL_MEDIUM ? "poor" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "medium" : "good"; },
-    gradeRule: `Medium is up to ${IDEAL_MEDIUM} points past that.`,
+    gradeRule: `Medium is up to ${IDEAL_MEDIUM} points past that, poor is further.`,
     ly: v => { const p = pctOf(v); return p == null ? "" : p < 0 ? "bad" : "ok"; },
     idealRule: `Green is from ${IDEAL_UNDER}% under to ${IDEAL_OVER}% over.`,
     // what the number means, in words
