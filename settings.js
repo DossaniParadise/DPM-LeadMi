@@ -31,7 +31,8 @@
   // Labor formulas open in windows of their own
   const TOOLS = [
     { group: "Labor formulas", key: "tune", label: "Tune people formula", open: () => root.LMOpenTuner && LMOpenTuner() },
-    { group: "Labor formulas", key: "cstune", label: "Tune C-store labor", open: () => root.LMCLabor && LMCLabor.open() }
+    { group: "Labor formulas", key: "cstune", label: "Tune C-store labor", open: () => root.LMCLabor && LMCLabor.open() },
+    { group: "Labor formulas", key: "csplans", label: "C-store coverage plans", open: () => root.LMCsPlan && LMCsPlan.open() }
   ];
   const GROUPS = [...new Set(PANES.concat(TOOLS).map(x => x.group))].map(g => [g, PANES.concat(TOOLS).filter(x => x.group === g)]);
   let now = "access";

@@ -474,3 +474,29 @@ test("salaries switched off: no pay for an admin for some stores, and only the o
   for (const db of [DO(), gm(), support(), as("viewer")]) await assertFails(getDoc(doc(db, "labor_admin_store", "101")));
   await assertSucceeds(setDoc(sw(own), { admins: true })); await assertSucceeds(pay(bk()));
 });
+
+test("C-store coverage plans: the store's people read them, its GM arranges people, its Director or DM sets the hours limit", async () => {
+  const csgm = () => as("manager", ["PQS05"]), csdm = () => as("coach", ["", "PQS05", "PQS06"]), csdo = () => as("director", ["", "PQS05", "PQS06", "PQS07"]), other = () => as("manager", ["PQS09"]);
+  const csa = () => as("admin", ["PQS05", "PQS06"], { lmScope: "cstore", lmEmail: "cs@x.com" });
+  const plan = (o) => Object.assign({ code: "PQS05", pos: [{ n: "Cashier 1", s: false }], days: { "1": ["111111111111111111111111"] }, cap: { h: 280, at: 1, by: "dm@x.com" } }, o);
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "cs_plans", "PQS05"), plan()));
+  for (const db of [csgm(), csdm(), csdo(), csa(), admin(), support()]) await assertSucceeds(getDoc(doc(db, "cs_plans", "PQS05")));
+  for (const db of [other(), bk(), nobody()]) await assertFails(getDoc(doc(db, "cs_plans", "PQS05")));
+  // the GM moves people but keeps the limit
+  await assertSucceeds(setDoc(doc(csgm(), "cs_plans", "PQS05"), plan({ days: { "1": ["222222222222222222222222"] } })));
+  await assertFails(setDoc(doc(csgm(), "cs_plans", "PQS05"), plan({ cap: { h: 400, at: 2, by: "gm@x.com" } })));
+  await assertFails(setDoc(doc(csgm(), "cs_plans", "PQS05"), plan({ cap: null })));
+  await assertFails(setDoc(doc(other(), "cs_plans", "PQS05"), plan()));
+  // Director, DM and admins for C-stores set it, for their own stores only
+  for (const db of [csdm(), csdo(), csa(), admin()]) await assertSucceeds(setDoc(doc(db, "cs_plans", "PQS05"), plan({ cap: { h: 300, at: 3, by: "x" } })));
+  await assertFails(setDoc(doc(csdm(), "cs_plans", "PQS09"), plan({ code: "PQS09" })));
+  await assertFails(setDoc(doc(bk(), "cs_plans", "PQS05"), plan()));
+  await assertFails(setDoc(doc(csdm(), "cs_plans", "PQS06"), plan()));   // the record must name its own store
+  await assertFails(setDoc(doc(admin(), "cs_plans", "PQS05"), plan({ rate: 12 })));   // no pay in a plan
+  await assertFails(deleteDoc(doc(csgm(), "cs_plans", "PQS05"))); await assertSucceeds(deleteDoc(doc(csa(), "cs_plans", "PQS05")));
+  // pay: admins of the store with pay access only
+  await assertSucceeds(setDoc(doc(csa(), "cs_plan_pay", "PQS05"), { code: "PQS05", rate: 12 }));
+  for (const db of [csa(), admin()]) await assertSucceeds(getDoc(doc(db, "cs_plan_pay", "PQS05")));
+  for (const db of [csgm(), csdm(), csdo(), support(), bk()]) await assertFails(getDoc(doc(db, "cs_plan_pay", "PQS05")));
+  await assertFails(setDoc(doc(csdm(), "cs_plan_pay", "PQS05"), { code: "PQS05", rate: 99 }));
+});

@@ -63,6 +63,7 @@
     css();
     return `<div class="stf-panel accent gmv"><div><h3>${esc(r.name)}</h3>${r.dm ? sub("District Manager: " + esc(r.dm)) : ""}</div>
       ${root.LMCForecast ? root.LMCForecast.slot(r.code, true) : ""}
+      ${root.LMCsPlan ? root.LMCsPlan.slot(r.code) : ""}
       <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div>
       ${root.LMCSales ? part("Sales last week", root.LMCSales.slot("panel", [r.code])) : ""}
       ${team(jobs, r.managers)}</div>`;
