@@ -1,11 +1,12 @@
 /* LeadMi: how the app changed, one version at a time. Only IT Support (OWNER_EMAIL) gets it, by clicking the version number.
    index.html loads this file on that click, so nobody else downloads it.
    Nothing about a version is in this file or this repository, which is public. It sits in Firestore, where firestore.rules lets only the owner read it:
-     versions/index      { list: [{ v, date, title, problem, fix, bubble, pic, box }] }   problem "" = the pull request didn't say why
-     versions/{number}   { img }   one picture as a data URL, of a made-up company
-   bubble: nothing on screen changed, so a speech bubble says what did, over the picture before it. pic: the version whose picture shows.
-   box: where that picture differs from the version just before it, [left, top, width, height] in % of the picture.
-   "Add versions" takes a file { list, pics: { number: data URL } } and saves it. */
+     versions/index      { list: [{ v, date, title, problem, fix, bubble, pic, also, box }] }   problem "" = the pull request didn't say why
+     versions/{picture}  { img }   one picture as a data URL, of a made-up company
+   bubble: nothing on screen changed, so a speech bubble says what did, over the picture before it. pic: the picture that shows, by its id below.
+   also: the change was on another screen. Playing stays on pic with the bubble; paused, this picture of that screen shows instead.
+   box: where the paused picture differs from the version just before it, [left, top, width, height] in % of the picture.
+   "Add versions" takes a file { list, pics: { picture: data URL } } and saves it. */
 (function (root) {
   "use strict";
   const FLIP = 600, READ = 2200;   // ms on a picture while playing, and on a speech bubble
@@ -57,19 +58,19 @@
 
   const picture = v => shots[v] || (shots[v] = FS.getDoc(ref(v)).then(s => { const im = new Image(); im.src = s.exists() ? s.data().img : ""; return im.decode().then(() => im.src); }).catch(e => { delete shots[v]; throw e; }));
   async function show(i) {
-    at = i; const x = list[i], mine = ++asked, stage = el.querySelector(".stage");
+    at = i; const x = list[i], mine = ++asked, away = x.also && !el.classList.contains("play"), stage = el.querySelector(".stage");
     el.querySelector("[type=range]").value = i; el.querySelector(".n").textContent = `${i + 1} of ${list.length}`;
     el.querySelector("[data-do=back]").disabled = i === 0; el.querySelector("[data-do=next]").disabled = i === list.length - 1;
     el.querySelector(".story").innerHTML = `<h3>${esc(x.title)}</h3><div class="when">Version ${x.v} · ${esc(fmtDate(x.date))}</div><div class="more"><h4>Here was the problem</h4>${x.problem ? `<p>${esc(x.problem)}</p>`
       : `<p class="hint">The change notes don't say. Do you remember?</p><textarea aria-label="What was the problem?"></textarea><button class="btn xs" data-do="why">Save</button>`}<h4 class="f">Here's how we fixed it</h4><p>${esc(x.fix)}</p></div>`;
-    let src = ""; try { src = await picture(x.pic); } catch (e) { console.warn("version picture", e); }
+    let src = ""; try { src = await picture(away ? x.also : x.pic); } catch (e) { console.warn("version picture", e); }
     if (mine !== asked) return;
     const was = stage.querySelector("img.new"), old = was && was.src !== src ? `<img src="${esc(was.src)}" alt="">` : "";
-    stage.innerHTML = `<div class="page">${old}${src ? `<img class="${old ? "new" : "new still"}" src="${esc(src)}" alt="LeadMi version ${x.v}">` : `<div class="empty">Couldn't load this picture.</div>`}${(x.box || []).map(b => `<div class="spot" style="left:${+b[0]}%;top:${+b[1]}%;width:${+b[2]}%;height:${+b[3]}%"></div>`).join("")}${x.bubble ? `<div class="say">${esc(x.bubble)}</div>` : ""}<div class="corner turn"><b>v${x.v}</b></div></div>`;
+    stage.innerHTML = `<div class="page">${old}${src ? `<img class="${old ? "new" : "new still"}" src="${esc(src)}" alt="LeadMi version ${x.v}">` : `<div class="empty">Couldn't load this picture.</div>`}${(x.box || []).map(b => `<div class="spot" style="left:${+b[0]}%;top:${+b[1]}%;width:${+b[2]}%;height:${+b[3]}%"></div>`).join("")}${x.bubble && !away ? `<div class="say">${esc(x.bubble)}</div>` : ""}<div class="corner turn"><b>v${x.v}</b></div></div>`;
     if (list[i + 1]) picture(list[i + 1].pic).catch(() => {});
   }
   const step = d => { stop(); if (list[at + d]) show(at + d); };
-  function stop() { clearTimeout(timer); timer = null; el.classList.remove("play"); el.querySelector(".go").textContent = "Play"; }
+  function stop() { const was = timer; clearTimeout(timer); timer = null; el.classList.remove("play"); el.querySelector(".go").textContent = "Play"; if (was && list[at].also) show(at); }
   function play() {
     if (!list.length) return;
     el.classList.add("play"); el.querySelector(".go").textContent = "Pause";
