@@ -1,59 +1,21 @@
 # After each merge to main: pictures the new version with a made-up company and saves it for the slideshow behind the version badge,
-# which only itsupport@ can open (versions.js, tools/versions/picture.js, api/versions.js).
-# The pictures are made in one job and saved in another, so the job that installs Playwright can't get the token that saves.
+# which only itsupport@ can open (tools/versions/save.js, api/versions.js, versions.js). A version a missed run left out is caught up by the next.
+# One short job, to use few Actions minutes. Its token can only read this repository and add to the slideshow.
 name: Version slideshow
 on:
   push: { branches: [main] }
-permissions: {}
-concurrency:
-  group: "versions-${{ github.sha }}"
+permissions: { contents: read, pull-requests: read, id-token: write }
+concurrency: { group: version-slideshow }   # one at a time; when merges pile up, the last run covers them all
 jobs:
-  picture:
+  slideshow:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: { contents: read, pull-requests: read }
-    outputs: { made: "${{ steps.pic.outputs.made }}" }
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - id: pic
+      - run: |
+          npm install --silent --no-save --ignore-scripts --prefix "$RUNNER_TEMP/npm" playwright@1.63.0
+          NODE_PATH="$RUNNER_TEMP/npm/node_modules" node tools/versions/save.js
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          CHROME: /usr/bin/google-chrome   # already on GitHub's machines, so no minutes go on installing one
-        run: |
-          ver() { grep -oE 'LEADMI_VERSION = "[0-9]+"' | grep -oE '[0-9]+'; }
-          new=$(ver < index.html); old=$(git show "$BEFORE:index.html" | ver)
-          if [ "$new" = "$old" ]; then echo "Still v$new: nothing to picture."; exit 0; fi
-          mkdir -p "$RUNNER_TEMP/before" "$RUNNER_TEMP/npm"
-          git archive "$BEFORE" | tar -x -C "$RUNNER_TEMP/before"
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$new" > "$RUNNER_TEMP/pr.json"
-          npm install --silent --no-save --prefix "$RUNNER_TEMP/npm" playwright@1.63.0
-          NODE_PATH="$RUNNER_TEMP/npm/node_modules" node tools/versions/picture.js "$RUNNER_TEMP/before" . "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/version.json"
-          echo "made=yes" >> "$GITHUB_OUTPUT"
-      - if: steps.pic.outputs.made
-        uses: actions/upload-artifact@v4
-        with:
-          name: version
-          path: "${{ runner.temp }}/version.json"
-          retention-days: 1
-  save:
-    needs: picture
-    if: needs.picture.outputs.made
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions: { id-token: write }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: version }
-      - name: Save it
-        run: |
-          # Vercel puts out the merged version at the same time, so the first tries may meet the one before
-          for i in 1 2 3 4 5; do
-            token=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=leadmi-versions" | jq -r .value)
-            if curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data-binary @version.json https://dpm-leadmi.vercel.app/api/versions; then exit 0; fi
-            sleep 45
-          done
-          exit 1
+          CHROME: /usr/bin/google-chrome   # already on GitHub's machines

@@ -209,7 +209,7 @@ Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selecte
 
 ## Version slideshow
 
-itsupport@ can click the version badge for a slideshow of how LeadMi changed (`versions.js`, downloaded only on that click). Pictures and notes are in the Firestore collection `versions`, which only itsupport@ can read; none of it is in this repository. After each merge to `main`, `.github/workflows/versions.yml` pictures the new version with a made-up company (`tools/versions/`) and sends it to `api/versions.js`, which checks GitHub's own signature that it came from that workflow. No keys to set up. The words are the pull request's `Problem:` and `Fix:` lines.
+itsupport@ can click the version badge for a slideshow of how LeadMi changed (`versions.js`, downloaded only on that click). Pictures and notes are in the Firestore collection `versions`, which only itsupport@ can read; none of it is in this repository. After each merge to `main`, `.github/workflows/versions.yml` pictures the new version with a made-up company (`tools/versions/`) and sends it to `api/versions.js`, which checks GitHub's own signature that it came from that workflow. A version a missed run left out is caught up by the next run. No keys to set up. The words are the pull request's `Problem:` and `Fix:` lines.
 
 ## Database rules
 

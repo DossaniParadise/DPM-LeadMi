@@ -1,4 +1,4 @@
-/* Pictures a new version of LeadMi with the made-up company in company.js, for the slideshow in versions.js. .github/workflows/versions.yml runs it after each merge.
+/* Pictures a new version of LeadMi with the made-up company in company.js, for the slideshow in versions.js. save.js runs it after each merge; by hand:
    node tools/versions/picture.js <LeadMi before> <LeadMi after> <pull request .json> <out .json>
    Bench Plan's top screen changed: that picture, with boxes round what changed. Another screen did: a speech bubble, plus a picture of the screen
    that changed most, from its first change down. None did: the speech bubble alone. The words are the pull request's own "Problem:" and "Fix:" lines. */

@@ -1,9 +1,11 @@
 /* LeadMi: saves a new version for the slideshow (versions.js), where only itsupport@ can read it.
  *
- *   POST { entry, pics } with "Authorization: Bearer <token>", from .github/workflows/versions.yml after a merge to main.
+ *   POST { entry, pics }   saves a version
+ *   POST { have: true }     -> { have: [58, 66, …] }, the version numbers already saved, so a missed one can be caught up
+ *   Both with "Authorization: Bearer <token>", from .github/workflows/versions.yml after a merge to main.
  *
  * There is no password to keep or leak: GitHub signs the token for that one run, and this checks that it came from this repository's own
- * versions.yml on main. Nobody else can get one. It can only write to the Firestore collection "versions", never read anything back.
+ * versions.yml on main. Nobody else can get one. It can only add to the Firestore collection "versions", and hands back nothing but those numbers.
  * The service account is the one leadmi-login.js already uses, so there is nothing to set up. */
 "use strict";
 const crypto = require("crypto"), { serviceAccount, accessToken } = require("./leadmi-login.js")._t;
@@ -33,17 +35,24 @@ function clean(b) {
   return { x, pics };
 }
 const enc = v => typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : v && typeof v === "object" ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, y]) => [k, enc(y)])) } } : { stringValue: v };
+const docUrl = (sa, id) => `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/versions/${id}`;
 async function patch(sa, id, d, mask) {   // mask: change only these fields, so the other versions in the list stay
-  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/versions/${id}?${mask.map(m => "updateMask.fieldPaths=" + encodeURIComponent(m)).join("&")}`, { method: "PATCH", headers: { Authorization: "Bearer " + await accessToken(sa), "Content-Type": "application/json" }, body: JSON.stringify({ fields: enc(d).mapValue.fields }) });
+  const r = await fetch(`${docUrl(sa, id)}?${mask.map(m => "updateMask.fieldPaths=" + encodeURIComponent(m)).join("&")}`, { method: "PATCH", headers: { Authorization: "Bearer " + await accessToken(sa), "Content-Type": "application/json" }, body: JSON.stringify({ fields: enc(d).mapValue.fields }) });
   if (!r.ok) throw new Error(`Couldn't save versions/${id} (${r.status})`);
+}
+async function saved(sa) {
+  const r = await fetch(docUrl(sa, "index"), { headers: { Authorization: "Bearer " + await accessToken(sa) } }); if (r.status === 404) return [];
+  if (!r.ok) throw new Error("Couldn't read versions/index (" + r.status + ")");
+  const l = ((await r.json()).fields || {}).list; return Object.keys((l && l.mapValue && l.mapValue.fields) || {}).map(Number);
 }
 module.exports = async (req, res) => {
   const say = (code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
   if (req.method !== "POST") return say(405, { error: "POST only" });
   try {
     if (!(await fromMain(String((req.headers || {}).authorization || "").replace(/^Bearer /, "")))) return say(401, { error: "Not LeadMi's own merge" });
-    const c = clean(typeof req.body === "string" ? JSON.parse(req.body) : req.body); if (!c) return say(400, { error: "Not a version" });
+    const b = typeof req.body === "string" ? JSON.parse(req.body) : req.body, c = clean(b), asks = !!b && b.have === true; if (!c && !asks) return say(400, { error: "Not a version" });
     const sa = serviceAccount(); if (!sa) return say(503, { error: "The server isn't set up" });
+    if (asks) return say(200, { have: await saved(sa) });
     for (const [id, img] of Object.entries(c.pics)) await patch(sa, id, { img, updatedAt: Date.now() }, ["img", "updatedAt"]);   // pictures first: the list never names one that isn't there
     await patch(sa, "index", { list: { [c.x.v]: c.x }, updatedAt: Date.now() }, ["updatedAt", ...Object.keys(c.x).map(k => `list.\`${c.x.v}\`.${k}`)]);
     say(200, { ok: true, v: c.x.v });

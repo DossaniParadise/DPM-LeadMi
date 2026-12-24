@@ -2,16 +2,17 @@
 const test = require("node:test"), assert = require("node:assert"), crypto = require("crypto"), Module = require("module");
 const A = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }), B = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 process.env.LEADMI_SERVICE_ACCOUNT = JSON.stringify({ project_id: "demo", client_email: "sa@demo", private_key: A.privateKey.export({ type: "pkcs8", format: "pem" }) });
-let writes = [];
+let writes = [], INDEX = null, said = "";
 global.fetch = async (url, o = {}) => { const j = b => ({ ok: true, status: 200, json: async () => b });
   if (/jwks/.test(url)) return j({ keys: [{ ...A.publicKey.export({ format: "jwk" }), kid: "k1" }] });
   if (/oauth2/.test(url)) return j({ access_token: "t" });
+  if (!o.method) return INDEX ? j(INDEX) : { ok: false, status: 404 };
   writes.push({ url: decodeURIComponent(url), body: JSON.parse(o.body) }); return j({}); };
 const api = require("../api/versions.js"), b64 = x => Buffer.from(JSON.stringify(x)).toString("base64url"), now = Math.floor(Date.now() / 1000);
 const OK = { iss: "https://token.actions.githubusercontent.com", aud: "leadmi-versions", exp: now + 300, nbf: now - 5, repository_id: "1503561220", ref: "refs/heads/main", event_name: "push", workflow_ref: "DossaniParadise/DPM-LeadMi/.github/workflows/versions.yml@refs/heads/main" };
 const sign = (c, key = A, head = { alg: "RS256", kid: "k1" }) => { const s = b64(head) + "." + b64(c); return s + "." + crypto.createSign("RSA-SHA256").update(s).sign(key.privateKey).toString("base64url"); };
 const PIC = "data:image/webp;base64,AAAA", BODY = { entry: { v: 300, date: "2027-01-02", title: "T", problem: "P", fix: "F", box: [[1, 2, 3.5, 4]] }, pics: { 300: PIC } };
-const call = async (token, body = BODY, method = "POST") => { writes = []; const res = { setHeader() {}, end(b) { this.body = b; } }; await api({ method, headers: { authorization: "Bearer " + token }, body }, res); return res.statusCode; };
+const call = async (token, body = BODY, method = "POST") => { writes = []; const res = { setHeader() {}, end(b) { this.body = b; } }; said = ""; await api({ method, headers: { authorization: "Bearer " + token }, body }, res); said = res.body; return res.statusCode; };
 
 test("only this repository's own merge to main can save", async () => {
   assert.equal(await call(sign(OK)), 200);
@@ -27,6 +28,12 @@ test("it writes only to versions, only this version's fields, pictures first", a
   assert.equal(f.box.arrayValue.values[0].mapValue.fields.width.doubleValue, 3.5);
   assert.match(writes[2].url, /list\.`300`\.problem/); assert.doesNotMatch(writes[2].url, /fieldPaths=list(&|$)/);
   await call(sign(OK), { entry: { ...BODY.entry, problem: "" }, pics: BODY.pics }); assert.doesNotMatch(writes[1].url, /problem/, "a reason typed in LeadMi stays");
+});
+test("which versions are saved: numbers only, and only for our own merge", async () => {
+  assert.equal(await call(sign({ ...OK, ref: "refs/heads/x" }), { have: true }), 401);
+  assert.equal(await call(sign(OK), { have: true }), 200); assert.deepEqual(JSON.parse(said), { have: [] });
+  INDEX = { fields: { list: { mapValue: { fields: { 58: { mapValue: { fields: { problem: { stringValue: "private" } } } }, 66: {} } } } } };
+  await call(sign(OK), { have: true }); assert.deepEqual(JSON.parse(said), { have: [58, 66] }); assert.equal(writes.length, 0); INDEX = null;
 });
 test("anything that isn't a version is refused", async () => {
   for (const b of [null, {}, { entry: { v: "300" }, pics: BODY.pics }, { entry: BODY.entry, pics: { index: PIC } }, { entry: BODY.entry, pics: { 300: "https://x/y.png" } }, { entry: BODY.entry, pics: { "300s": PIC } }, { entry: BODY.entry, pics: { 300: PIC + "A".repeat(800000) } }]) { assert.equal(await call(sign(OK), b), 400); assert.equal(writes.length, 0); }
