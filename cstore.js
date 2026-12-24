@@ -140,11 +140,12 @@
   const leads = (f, ...a) => root.LMShiftLead ? root.LMShiftLead[f](...a) : "";   // shifts with no manager (shiftlead.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
-  // A District Manager's C-stores together: turnover, clock-ins, and stores with experience on one shift. A Director's or the company's card says how the District Managers are doing (leaders.js).
-  const T = () => root.LMTurnover, badges = (n, open) => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.rows(n, null, open) : "") : root.LMDmCard ? dmRows(n, open) : "";
-  function dmRows(n, open) {
-    const R = root.LMDmCard.shared(n, T() ? T().shift : () => null), c = onBench() ? root.LeadMiStaffing.csCounts(codes(n)) : {};
-    R.turn.push(c.risk || null); return root.LMDmCard.html(R, [c.ready, c.promo], open);
+  // C-stores together, on a District Manager's, a Director's or the company's card (dmcard.js)
+  const badges = (n, open) => root.LMDmCard ? cardRows(n, open) : "";
+  function cardRows(n, open) {
+    const c = n.kind === "dm" && onBench() ? root.LeadMiStaffing.csCounts(codes(n)) : {}, R = root.LMDmCard.shared(n);
+    if (onBench()) R.out = root.LeadMiStaffing.csOut(n);   // on Bench Plan, like Burger King's
+    return root.LMDmCard.html(R, [c.risk, c.ready, c.promo], open);
   }
   const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
   const row = b => /class="dmc/.test(b) ? b : `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
@@ -167,7 +168,7 @@
     SF.css(); const S = SF.csSheet(n.num);
     const src = "People, jobs and time with the company come from the HR report.";
     return `<div class="stf-panel accent">
-      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${leads("pill", n.num, true)} ${autoStore(n.num)} ${openStore(n.num)} ${root.LMShift ? root.LMShift.csPill(n.num) : ""}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
+      <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${leads("pill", n.num, true)} ${autoStore(n.num)} ${openStore(n.num)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts">${S.actions}<span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span></div></div>
       ${S.board}${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }

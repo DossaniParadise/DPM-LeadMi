@@ -1,12 +1,19 @@
-/* What a District Manager's card leaves out. Run: node --test tests/dmcard.test.js */
+/* What a District Manager's or Director's card says. Made-up people. Run: node --test tests/dmcard.test.js */
 const test = require("node:test"), assert = require("node:assert");
-const D = require("../dmcard.js"), p = (text, tone) => ({ text, tone, tip: "" });
+const D = require("../dmcard.js");
 const words = h => h.replace(/<[^>]+>/g, "|").split("|").map(x => x.trim()).filter(Boolean);
-const rows = { turn: [p("17%", "ok")], hire: [p("13 people", "bad"), null], clock: [p("2 fair stores", "")], shifts: [p("1 store uneven", "warn")] };
 
-test("only what needs action, in the same order every time", () => assert.deepEqual(words(D.html(rows, [p("2 closer to home", "")])), ["Hire", "13 people", "Shifts", "1 store uneven", "2 closer to home"]));
-test("the opened District Manager shows all of it", () => assert.deepEqual(words(D.html(rows, [], true)), ["Hire", "13 people", "Clock-ins", "2 fair stores", "Turnover", "17%", "Shifts", "1 store uneven"]));
-test("says so when nothing needs action, and nothing at all without data", () => {
-  assert.deepEqual(words(D.html({ turn: [p("17%", "ok")] })), ["✓ Nothing needs action"]); assert.equal(D.html({ turn: [null] }), "");
+test("every line shows, in the same order, good ones and ones with no data too", () => assert.deepEqual(
+  words(D.html({ shifts: { grade: "medium", note: "1 no manager" }, turn: null, clock: { grade: "good" }, hire: { grade: "poor", note: "22 people" } }, [{ text: "2 closer to home" }, null])),
+  ["Hire", "Poor", "22 people", "Clock-ins", "Good", "Turnover", "No data yet", "Shifts", "Medium", "1 no manager", "2 closer to home"]));
+test("by stores: none is good, one is medium, 2 or more and a quarter of them is poor", () =>
+  assert.deepEqual([[0, 6], [1, 2], [2, 8], [2, 9], [3, 10]].map(x => D.byStores(...x)), ["good", "medium", "poor", "medium", "poor"]));
+test("hiring: 3 or more a store on average is poor", () => assert.deepEqual([[0, 6], [15, 6], [18, 6]].map(x => D.byHire(...x)), ["good", "medium", "poor"]));
+test("text from other files is escaped", () => assert.match(D.html({ hire: { grade: "poor", note: "<b>" } }), /&lt;b&gt;/));
+
+test("shifts: uneven experience only matters where it's asked for, and never makes a line poor", () => {
+  global.LMShiftLead = { group: () => ({ grade: "good", tip: "" }) }; global.LMShift = { group: () => ({ note: "2 uneven", tip: "x" }) };
+  assert.equal(D.shared({}).shifts.grade, "good");                      // C-stores
+  assert.deepEqual([D.shared({}, () => 1).shifts.grade, D.shared({}, () => 1).shifts.note], ["medium", "2 uneven"]);
+  delete global.LMShiftLead; delete global.LMShift;
 });
-test("text from other files is escaped", () => assert.match(D.html({ hire: [p("<b>", "bad")] }), /&lt;b&gt;/));
