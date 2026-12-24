@@ -212,7 +212,7 @@
     if (!el) return;
     const hd = document.querySelector("body > header, header");   // the Up button sticks just under the app header
     if (hd) document.documentElement.style.setProperty("--lm-hdr", (getComputedStyle(hd).position === "sticky" ? Math.round(hd.getBoundingClientRect().height) : 0) + "px");
-    if (root.LMCSales) root.LMCSales.fill(el);
+    if (root.LMCSales) root.LMCSales.fill(el); if (root.LMCForecast) root.LMCForecast.fill(el);
     el.querySelectorAll("[data-orgshow]").forEach(b => b.addEventListener("click", () => { setShow(b.dataset.orgshow); const t = G.tab(), fn = listeners[t]; if (fn) fn(place());
       const again = [...document.querySelectorAll(`[data-orgshow="${show}"]`)].find(x => x.offsetParent); if (again) again.focus({ preventScroll: true }); }));
     el.querySelectorAll("[data-orgp]").forEach(t => {
