@@ -187,6 +187,10 @@ test("stores follow FindMi and the Settings aliases", () => {
   assert.deepEqual(st("bk2@dossaniparadise.com", "manager", { "0900": "102" }), ["0900", "102", "900"]);
   assert.deepEqual(st("cee@dossaniparadise.com", "coach"), ["101", "102", ""]);
   assert.deepEqual(st("dee@dossaniparadise.com", "coach"), ["103", ""]);
+  const M = Object.assign({}, MASTER, { restaurants: Object.assign({}, MASTER.restaurants, { c5: { email: "PQS5@dossaniparadise.com", division: "cstore", storeName: "Paradise Quick Stop #05", storeNumber: "#05" }, x: { email: "odd@dossaniparadise.com", division: "cstore", storeName: "No number" } }) });
+  assert.equal(handler._t.roleFor(M, "pqs5@dossaniparadise.com"), "manager");
+  assert.deepEqual(handler._t.storesFor(M, "pqs5@dossaniparadise.com", "manager", { "0900": "5" }), ["PQS05"], "a C-store's GM gets that one code");
+  assert.equal(handler._t.roleFor(M, "odd@dossaniparadise.com"), null, "a C-store without a code can't sign in");
   for (const r of ["admin", "support", "viewer"]) assert.equal(st("itsupport@dossaniparadise.com", r), null);
 });
 

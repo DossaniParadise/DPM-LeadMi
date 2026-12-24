@@ -16,7 +16,7 @@
    Each kind of store is compared only with its own kind. */
 (function (root) {
   "use strict";
-  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 9;   // V: raise it when the math changes, so C-stores are worked out again
+  const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 10;   // V: raise it when the math changes, so C-stores are worked out again
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -72,11 +72,18 @@
     return out;
   }
   const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m % 1440 < 720 ? "AM" : "PM"}`;
+  const niceName = s => { const [l, f] = s.split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
+  const missed = x => x.a == null ? `out at ${clock(x.b)}, no clock-in` : `in at ${clock(x.a)}, no clock-out`;
+  // For a GM's page: { to, open: [{ name, when, what }], turnover: this store's numbers or null, pace: our C-stores' average }, or null when it hasn't been worked out
+  async function fixes(code) {
+    const A = await average(); if (!A.csAt) return null;
+    const d = await root.LMCSales.readDoc(code + "_fix", A.csAt + "." + A.csV); if (!d) return null;
+    return { to: d.to, open: (d.open || []).map(x => ({ name: niceName(x.name), when: day(x.date), what: missed(x) })), turnover: d.turnover || null, pace: d.pace || null };
+  }
   // District Managers, Directors and admins see it, so they can get the times fixed.
   function openPill(code) {
     csStart(); const L = CS && (CS.open || {})[code]; if (!L || !L.length || !(root.LMClock && root.LMClock.canSee())) return "";
-    const nice = s => { const [l, f] = s.split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
-    const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${nice(x.name)}, ${day(x.date)}: ${x.a == null ? `out at ${clock(x.b)}, no clock-in` : `in at ${clock(x.a)}, no clock-out`}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
+    const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${niceName(x.name)}, ${day(x.date)}: ${missed(x)}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
     return `<span class="pill warn tmtip lm-open" data-rank="open" data-rank0 style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
   // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
@@ -132,6 +139,7 @@
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
       Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, lead: lead[c] || null, updatedAt: Date.now() }));
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_fix"), { store: c, cs: true, to: P.to, open: open[c] || [], turnover: r.by[c] || null, pace, updatedAt: Date.now() }));   // all a store's own login may read of this
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
       return { by: r.by, pace, auto, open, shift, clock, lead };
@@ -179,6 +187,6 @@
     root.addEventListener("leadmi-cs-sales", () => { run++; AVG = avgAsked = CS = null; csAsked = false; });   // C-store files were just loaded
     root.addEventListener("leadmi-scope", () => { run++; AVG = avgAsked = B = CS = null; csAsked = false; });   // someone else signed in, or their stores changed
   }
-  root.LMTurnover = { calc, csPeople, csOpen, openPill, tone, pill, bk, cs, together, group, high, auto, shift, clock: clockOf, lead };
+  root.LMTurnover = { calc, csPeople, csOpen, fixes, openPill, tone, pill, bk, cs, together, group, high, auto, shift, clock: clockOf, lead };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMTurnover;
 })(typeof window !== "undefined" ? window : globalThis);

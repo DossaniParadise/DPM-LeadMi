@@ -700,6 +700,7 @@
   }
   function startBench() {
     if (BENCH.unsub || BENCH.local) return;
+    if (global.LMGm && LMGm.on()) return;   // a C-store GM's page has no comments or high potential, and firestore.rules keeps these from them
     // nothing is downloaded before sign-in (crew phones on the sign-in page never need the bench)
     if (global.LeadMiReadScope && global.LeadMiReadScope() === undefined) {
       if (!BENCH.waiting) { BENCH.waiting = true; global.addEventListener("leadmi-scope", function go() { if (global.LeadMiReadScope() === undefined) return; global.removeEventListener("leadmi-scope", go); BENCH.waiting = false; startBench(); }); }
@@ -1391,6 +1392,7 @@
       ${found ? list(found.slice(0, 60), "Search") : ""}`;
   }
   function renderCsBench(el, LM) {
+    if (global.LMGm && LMGm.on()) { LMOrg.on("staffing", () => rerenderLast()); LMOrg.csView(el); return; }   // a C-store GM's one page
     promoPrep(benchModel(LM));
     LMOrg.on("staffing", () => { state.bpick = ""; rerenderLast(); });
     el.innerHTML = `${csTop()}<div data-csv style="display:flex;flex-direction:column;gap:12px"></div>`;

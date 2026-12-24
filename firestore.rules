@@ -90,11 +90,14 @@ service cloud.firestore {
       return signedIn() && claims().lmRole in ['manager', 'coach', 'director'] && d.moveUpNo is bool && d.moveUpBy == claims().lmEmail && d.moveUpAt is number;
     }
     function moveUpKeys() { return ['moveUpNo', 'moveUpBy', 'moveUpName', 'moveUpAt', 'updatedAt']; }
+    // Comments, codes and flags on C-store people are for their District Manager and up: a C-store's own login never reads or writes them.
+    // C-stores go by a code (PQS05), Burger Kings by a number.
+    function csGm() { return claims().lmRole == 'manager' && claims().lmStores.join(',').matches('.*[A-Z].*'); }
     match /bench/{id} {
-      allow read:   if (everyStore() || myStore(resource.data.fmStore));
-      allow create: if (everyStore() || myStore(request.resource.data.fmStore)) && (editor() || (hipoFlag() && request.resource.data.keys().hasOnly(hipoKeys().concat(['fmStore', 'name', 'role'])))
+      allow read:   if everyStore() || (myStore(resource.data.fmStore) && !csGm());
+      allow create: if !csGm() && (everyStore() || myStore(request.resource.data.fmStore)) && (editor() || (hipoFlag() && request.resource.data.keys().hasOnly(hipoKeys().concat(['fmStore', 'name', 'role'])))
                     || (moveUpFlag() && request.resource.data.keys().hasOnly(moveUpKeys().concat(['fmStore', 'name', 'role']))));
-      allow update: if (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore)))
+      allow update: if !csGm() && (everyStore() || (myStore(resource.data.fmStore) && myStore(request.resource.data.fmStore)))
                     && (editor() || (hipoFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(hipoKeys()))
                         || (moveUpFlag() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(moveUpKeys())));
       allow delete: if (everyStore() || myStore(resource.data.fmStore)) && editor();
@@ -141,7 +144,10 @@ service cloud.firestore {
 
     // Sales and BK Labor Variance: the id starts with the store number
     match /sales_hourly/{id}    { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
-    match /sales_daily/{id}     { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
+    // C-store punches and what's worked out from them (who looks auto-filled, how well people clock in) are for District Managers and up.
+    // A store's own login gets sales and {code}_fix: the clock times it has to fix and its turnover numbers.
+    function gmBlocked(id)      { return claims().lmRole == 'manager' && id.matches('.*_(punches|turnover)'); }
+    match /sales_daily/{id}     { allow read: if everyStore() || (myStore(id.split('_')[0]) && !gmBlocked(id)); allow write: if allAdmin(); }
     match /labor_variance/{id}  { allow read: if everyStore() || myStore(id.split('_')[0]); allow write: if allAdmin(); }
     match /sales_imports/{id}   { allow read, write: if allAdmin(); }
 

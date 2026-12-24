@@ -313,6 +313,7 @@ window.lmWait = (() => {
   .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
   .admin-only, .all-admin-only { display: none !important; } body.is-admin .admin-only, body.is-all-admin .all-admin-only { display: inline-flex !important; }
   .no-stores { display: none; } body.nothing-yet .no-stores { display: block; }
+  body.one-page #tabs, body.one-page .search-wrap, body.one-page #staffingView .lm-thead { display: none !important; }
   body.nothing-yet #peopleView, body.nothing-yet #laborView, body.nothing-yet #staffingView, body.nothing-yet #homeView, body.nothing-yet #tabs, body.nothing-yet #viewAsBtn, body.nothing-yet .search-wrap { display: none !important; }
   /* View as (admins): banner + framed app while viewing as someone else */
   .va-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
@@ -1943,8 +1944,12 @@ function resolveSession(email, cred) {
     const num = numOf(st);
     return { email: lc, role: "manager", name: storeShort(st), scope: "stores", refId: "store_" + num, stores: new Set([num]) };
   }
+  const cs = window.LMCStore && LMCStore.byEmail(lc);
+  if (cs) return cred.code ? csManager(cs, lc) : { error: "Sign in with an emailed code." };
   return { error: "We couldn't find that email in FindMi. Check it's the email on file." };
 }
+// A C-store's GM signs in with the store's email and sees that one store, on one short page (gmview.js)
+function csManager(r, email) { return { email, role: "manager", name: r.name, scope: "stores", refId: "store_" + r.code, stores: new Set([r.code]) }; }
 function pruneTree() {
   if (!tree || seesAll()) return;
   const ok = s => SESSION.stores.has(s.num);
@@ -1978,7 +1983,9 @@ function viewAsSession(kind, id) {
     return { email: em(c), role: "coach", name: c.name, scope: "stores", refId: "fm_" + id, _sim: true, stores: new Set(rests.filter(r => coachIds(r).includes(id)).map(numOf).filter(Boolean)) };
   }
   if (kind === "manager") {
-    const r = (M.restaurants || {})[id]; if (!r) return null; const num = numOf(r);
+    const r = (M.restaurants || {})[id]; if (!r) return null;
+    if (window.LMCStore && LMCStore.isCStore(r)) { const c = LMCStore.find(LMCStore.codeOf(r)); return c && (!only || only.has(c.code)) ? Object.assign(csManager(c, em(r)), { _sim: true }) : null; }
+    const num = numOf(r);
     return { email: em(r), role: "manager", name: storeShort(r), scope: "stores", refId: "store_" + num, _sim: true, stores: new Set([num]) };
   }
   return null;
@@ -1999,6 +2006,10 @@ function viewAsRoster() {
     const full = String(r.storeName || "").replace(/\s+/g, " ").trim() || storeShort(r);
     const sub = [full, gm && gm.name ? cleanName(gm.name) : "", dm ? "DM " + dm : ""].filter(Boolean).join(" · ");
     list.push({ kind: "manager", id, main: "Manager · #" + (n ? n.padStart(5, "0") : "?"), sub, k: "3" + (n || "").padStart(6, "0") });
+  });
+  if (window.LMCStore) Object.entries(M.restaurants || {}).filter(([, r]) => LMCStore.isCStore(r)).forEach(([id, r]) => {
+    const c = LMCStore.find(LMCStore.codeOf(r)); if (!c) return;
+    const gm = c.managers.find(m => /^gm$|general/i.test(m.title)); list.push({ kind: "manager", id, main: "Manager · " + c.name, sub: [gm ? cleanName(gm.name) : "", c.dm ? "DM " + c.dm : ""].filter(Boolean).join(" · "), k: "9999999" + c.code });
   });
   return list.filter(r => may(r.kind, r.id)).sort((a, b) => a.k.localeCompare(b.k, undefined, { numeric: true }));
 }
@@ -2036,7 +2047,8 @@ function renderSimBanner() {
 // Sales: GMs and up see it for their own stores (the database only hands them those stores' sales).
 // Tuning stays inside it for admins and ticked Directors (home.js tunePurview).
 const SALES_ROLES = ["admin", "support", "viewer", "director", "coach", "manager"];
-function seesSales() { return !!SESSION && SALES_ROLES.includes(SESSION.role); }
+const onePage = () => !!(window.LMGm && LMGm.on());   // a C-store GM has no tabs, just one page (gmview.js)
+function seesSales() { return !!SESSION && SALES_ROLES.includes(SESSION.role) && !onePage(); }
 const TAB_ALLOWED = { home: seesSales };
 function syncAdminTabs() {
   Object.entries(TAB_ALLOWED).forEach(([t, ok]) => {
@@ -2049,7 +2061,7 @@ function syncAdminTabs() {
 function applySession(sess) {
   SESSION = sess;
   if (CODE_MODE) startConfig();
-  document.body.classList.toggle("is-admin", isAdmin()); document.body.classList.toggle("is-all-admin", isAllAdmin()); syncAdminTabs();
+  document.body.classList.toggle("is-admin", isAdmin()); document.body.classList.toggle("is-all-admin", isAllAdmin()); document.body.classList.toggle("one-page", onePage()); syncAdminTabs();
   $("whoChip").innerHTML = `${esc(sess.name)}<small>${esc(ROLE_NAME[sess.role] || sess.role)}${adminStores() ? " · " + esc(SCOPE_NAME[adminScope()]) : ""}</small>`;
   buildTree();
   document.body.classList.toggle("nothing-yet", adminScope() === "cstore" && !Object.keys(storeIndex).length && !(window.LMCStore && LMCStore.rows().length));
@@ -2611,6 +2623,7 @@ window.LMPlace = { get: () => PLACE, read: readPlace, apply: applyPlace };
 let placeReady = false;   // a tab has been shown to this person, so its place is theirs to keep (not an empty view after a refresh)
 function lastTab() {
   let t = ""; try { t = (JSON.parse(sessionStorage.getItem(PLACE_KEY)) || {}).tab || ""; } catch (e) {}
+  if (onePage()) return "staffing";
   return t === "people" || t === "staffing" || (TAB_ALLOWED[t] && TAB_ALLOWED[t]()) ? t : "staffing";
 }
 function forgetPlace() { PLACE = {}; placeReady = false; try { sessionStorage.removeItem(PLACE_KEY); } catch (e) {} }
@@ -2736,6 +2749,7 @@ function loginDirectory() {
   Object.values(M.directors || {}).forEach(d => add("director", d.name, d.email));
   Object.values(M.areaCoaches || {}).forEach(c => add("coach", c.name, c.email));
   Object.values(M.restaurants || {}).filter(isRestaurant).forEach(r => add("manager", storeShort(r), r.email, { store: r, k: (digits(r.storeNumber) || "").padStart(6, "0") }));
+  if (window.LMCStore) LMCStore.all().forEach(r => add("manager", r.name, r.email, { store: r, k: "zz" + r.code }));   // C-stores after the Burger Kings
   return list.sort((a, b) => (a.k || a.name).localeCompare(b.k || b.name, undefined, { numeric: true }));
 }
 let loginList = [];
@@ -3051,7 +3065,7 @@ window.signOut = function () {
   CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } if (payStop) { payStop(); payStop = null; } PAY_ON = null; payAsk = null; ADMIN_TICKS = {}; ADMIN_SCOPE_SAVED = {};
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
-  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin", "is-all-admin", "nothing-yet"); syncAdminTabs(); $("whoChip").innerHTML = "";
+  SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin", "is-all-admin", "nothing-yet", "one-page"); syncAdminTabs(); $("whoChip").innerHTML = "";
   if (unlocked) setLock(true);
   if (findmi) buildTree();
   selectedId = null; focusId = null; clearSearch();
@@ -3302,20 +3316,21 @@ function syncEmployeeWatch() {
 <script src="fsync.js?v=20261224a"></script>
 <script src="labor.js?v=20261224y"></script>
 <script src="uploads.js?v=20261224c"></script>
-<script src="cstore.js?v=20261225c"></script>
+<script src="cstore.js?v=20261225f"></script>
 <script src="saleswhen.js?v=20261224a"></script>
-<script src="cstore-sales.js?v=20261225c"></script>
-<script src="cstore-labor.js?v=20261224v"></script>
-<script src="cstore-forecast.js?v=20261224v"></script>
+<script src="cstore-sales.js?v=20261225e"></script>
+<script src="gmview.js?v=20261225e"></script>
+<script src="cstore-labor.js?v=20261224zb"></script>
+<script src="cstore-forecast.js?v=20261225e"></script>
 <script src="cardsort.js?v=20261225c" onerror="this.remove()"></script>
-<script src="org.js?v=20261225d"></script>
-<script src="staffing.js?v=20261225d" onerror="this.remove()"></script>
+<script src="org.js?v=20261225f"></script>
+<script src="staffing.js?v=20261225f" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261224y" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224y" onerror="this.remove()"></script>
 <script src="shiftlead.js?v=20261225c" onerror="this.remove()"></script>
 <script src="habits.js?v=20261225c" onerror="this.remove()"></script>
-<script src="turnover.js?v=20261225c" onerror="this.remove()"></script>
+<script src="turnover.js?v=20261225d" onerror="this.remove()"></script>
 <script src="dmcard.js?v=20261224t" onerror="this.remove()"></script>
 <script src="leaders.js?v=20261224z" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261224y" onerror="this.remove()"></script>
@@ -3325,7 +3340,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "177";
+window.LEADMI_VERSION = "180";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

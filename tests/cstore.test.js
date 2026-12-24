@@ -22,6 +22,7 @@ test("each person sees only their own", () => {
   assert.deepEqual(codes({ role: "director", scope: "stores", refId: "fm_d2" }), []);
   assert.deepEqual(codes({ role: "coach", scope: "stores", refId: "fm_b" }), ["STS", "PCW01"]);
   assert.deepEqual(codes({ role: "manager", scope: "stores", refId: "store_101" }), []);
+  assert.deepEqual(codes({ role: "manager", scope: "stores", refId: "store_PQS05", stores: new Set(["PQS05"]) }), ["PQS05"]);
   assert.equal(codes({ role: "admin", scope: "stores", adminScope: "cstore" }).length, 4);
   assert.deepEqual(codes({ role: "admin", scope: "stores", adminScope: "bk" }), []);
   assert.deepEqual(codes(null), []);

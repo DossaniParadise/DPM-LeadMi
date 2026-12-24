@@ -26,7 +26,7 @@ One-time setup:
 | Support / Viewer (FindMi Support Staff, or a `support`/`viewer` tier admin) | every store | nothing |
 | Director | their stores | nothing, unless ticked as an editor |
 | District Manager | their stores | nothing, unless ticked as an editor |
-| General Manager (store email) | their store | nothing, unless ticked as an editor |
+| General Manager (store email) | their store. At a C-store, one short page (`gmview.js`) | nothing, unless ticked as an editor (a C-store's page has nothing to edit) |
 
 Talent and notes are only shown for people below your own level.
 
@@ -50,9 +50,12 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **C-stores** (`cstore.js`): C-stores and car washes, in the same tree as the Burger Kings, under the Director and District Manager FindMi gives them. Their people and jobs come from the HR report, since they have no RTI punches; goals and hours say "No data yet" until C-store formulas are set. Their sales come from the C-store daily file and show on the Sales tab only (`cstore-sales.js`: transactions, money orders sold and inside sales for the last full week, the same week last year, eight weeks per store; lottery has no count in CStorePro, so its dollars are saved but not shown). Settings → Sales history takes that file too, and stops a file whose stores belong to the other business. Every week after that takes one report, CStorePro's Sales and Services Activity (Day report - Summary, by date, all stores), dropped just as it downloads: its Grocery column is TXBL + NonTXBL. The lottery and money order reports are optional, and leaving them out keeps what's saved. Several files can go in one drop with one Apply. One workbook can hold daily sales on one sheet and traffic by hour on another. An opened C-store uses Bench Plan's own boxes, cards and drawer (`csModel` and `csSheet` in `staffing.js`), without goals or open seats. Click someone for their code, mentor, comments and hire date, or drag them into High Potential. That's saved in `bench/cs_{code}_{name}`, by name because the copies Directors and District Managers read have no employee number; when someone changes C-store, an all-stores admin's browser moves it to the new store. "Consider Promoting?" uses C-stores' own cutoffs in `config/promo_cutoff` (`cstore`), and a job needs 10 people for one. They stay out of `storeIndex` and `LM.stores`, so no BK goal, average, forecast or total counts them. An all-stores admin's browser saves each C-store's people to `labor_hr_store/{code}` (names, jobs and dates; no pay or home ZIPs) for its Director and District Manager. C-store store logins can't sign in yet. Anyone with both kinds of stores gets an **All / Fast food / C-store** toggle on the tree (`org.js`): fast food is Burger King and Subway. It narrows what every tab's tree shows and adds up, never how a store is worked out.
 
+**A C-store GM's page** (`gmview.js`): one page and no tabs: the next 7 days' transactions, punches to fix in Paycom, turnover, the store's sales as a District Manager sees them (last week, the transactions chart, 8 weeks), and the team. No suggested hours. Admins can see it with View as. Clock-in badges, auto-filled times, shifts without a manager, Coverage, are for District Managers and up, and `firestore.rules` keeps the punches and `_turnover` records from store logins. The list to fix and the turnover numbers are saved apart, in `sales_daily/{code}_fix`. Burger King GMs keep the tabs; `KINDS` in the file is the switch.
+- Tests: `node --test tests/gmview.test.js`.
+
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
-**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab: transactions, and hours from the C-store labor rule. The formula and how it was tested are at the top of the file.
+**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab, in transactions. It suggests no hours: C-stores have no staffing rule yet. The formula and how it was tested are at the top of the file.
 - Needs daily transaction counts from the last 28 days (Sales → Import).
 - Weather comes from `api/weather.js` on the Vercel project `dpm-leadmi`, which reads NOAA's public forecast. It is asked for a date only, never a store. Without it, the forecast uses counts alone and says so.
 - Ice and snow only show a warning; they don't change the numbers.
