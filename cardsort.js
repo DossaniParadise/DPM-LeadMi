@@ -11,8 +11,11 @@
   const PICK = "[data-rank], .pill, .tmtip, .foot > span, .lbr > span, .meter > .pct";
 
   // "Inside sales last week $19,837" -> { key: "inside sales last week", v: 19837 }; null without a number
-  function read(text) {
-    const s = String(text || "").replace(/[−–]/g, "-").replace(/\s+/g, " ").trim();
+  // bold: the part of the text in bold, when that's the number ("2 years ago $30.2k")
+  function read(text, bold) {
+    const tidy = x => String(x || "").replace(/[−–]/g, "-").replace(/\s+/g, " ").trim(), all = tidy(text), b = tidy(bold);
+    if (b && b !== all && all.includes(b)) { const n = read(b), at = all.lastIndexOf(b), w = read("0 " + all.slice(0, at) + " " + all.slice(at + b.length)); return n && { key: w.key === "#" ? n.key : w.key, v: n.v }; }
+    const s = all;
     const m = s.match(/([+-]?)(\$?)(\d[\d,]*(?:\.\d+)?)(?:([KMB])\b)?(?:\/(\d[\d,]*(?:\.\d+)?))?(%?)/i); if (!m) return null;
     const num = x => +x.replace(/,/g, "");
     let v = num(m[3]) * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[4] || "").toUpperCase()] || 1); if (m[5]) { if (!num(m[5])) return null; v /= num(m[5]); }
@@ -22,6 +25,7 @@
   // cards: [{ v, i }], v null without the number, i the usual place. dir: -1 highest first, 1 lowest first, 0 the usual order
   const order = (cards, dir) => cards.slice().sort((a, b) => !dir ? a.i - b.i : (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * dir) || a.i - b.i);
 
+  const bold = el => { const B = el.querySelectorAll("b"); return B.length === 1 ? B[0].textContent : ""; };
   // the numbers on a card -> [{ el, key, v, zero }]
   function metrics(card) {
     const L = [...card.querySelectorAll(PICK)].filter(el => {
@@ -34,7 +38,7 @@
     });
     const out = [];
     L.forEach(el => {
-      const d = el.dataset, r = d.rank && d.rankv != null ? { v: d.rankv === "" ? null : +d.rankv } : read(el.textContent); if (!r || r.v == null) return;
+      const d = el.dataset, r = d.rank && d.rankv != null ? { v: d.rankv === "" ? null : +d.rankv } : read(el.textContent, bold(el)); if (!r || r.v == null) return;
       let key = d.rank || r.key;
       if (/^v /.test(key)) { const foot = el.closest(".foot"), lead = foot && out.find(x => foot.contains(x.el)); if (lead) key = lead.key + " " + key; }   // "+3% vs LY" belongs to the number beside it
       if (!out.some(x => x.key === key)) out.push({ el, key, v: r.v, zero: "rank0" in d });

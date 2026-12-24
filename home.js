@@ -267,7 +267,7 @@
     return M && String(M.at) === last ? String((M.m || {})[m] || M.base || "0") : last;
   }
   // Bench Plan and the forecasts ask for the same documents at the same moment: the second one waits for the first's read.
-  const reading = {};
+  const reading = {}, lost = new Set();   // lost: records that couldn't be read, so a week never passes them off as no sales
   function cachedDoc(col, id, st) {
     const k = col + "/" + id + "|" + st;
     return reading[k] || (reading[k] = readDoc(col, id, st).finally(() => { delete reading[k]; }));
@@ -278,8 +278,8 @@
     try {
       const s = await FS.getDoc(FS.doc(FS.db, col, id)), data = s.exists() ? s.data() : null;
       if (st) idbPut(key, { at: st, data });
-      return data;
-    } catch (e) { return hit ? hit.data : null; }
+      lost.delete(col + "/" + id); return data;
+    } catch (e) { if (!hit) lost.add(col + "/" + id); return hit ? hit.data : null; }
   }
   const hourlyDoc = id => cachedDoc("sales_hourly", id, monthStamp("hourly", id.split("_")[1]));
   // BK Labor Variance days for a store (last ~4 months loaded), as a Map iso -> {p,s,sh,ch,ih,ah,sd,cd,id,ad}
@@ -597,6 +597,13 @@
   .home table.hst tr.hgrp:hover td, .home table.hst tr.hgrp:focus-visible td { background: #e2e5f7; } .home table.hst tr.hgrp:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
   .home table.hst .car { display: inline-block; width: 1.1em; } .home table.hst tr.hgrp .hmuted { font-weight: 600; margin-left: 4px; }
   .home .hmuted { color: var(--muted); }
+  .home .hplan > .seg { margin-bottom: 10px; }
+  .home .wbars { display: flex; gap: 10px; } .home .wbd { flex: 1; min-width: 0; } .home .wbp { height: 170px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line-2); }
+  .home .wbp i { flex: 0 1 34px; border-radius: 4px 4px 0 0; box-sizing: border-box; } .home .wbl { text-align: center; font-size: .74rem; margin-top: 5px; } .home .wbl b, .home .wbl span { display: block; white-space: nowrap; } .home .wbl span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .home i.ly { background: #aab2ea; } .home i.ty { background: var(--navy); } .home i.fc { background: repeating-linear-gradient(135deg, var(--navy) 0 2px, var(--surface) 2px 6px); border: 1.5px solid var(--navy); } .home .wbp i[style="height:0.0%"] { border: 0; }
+  .home .wbkey { display: flex; gap: 14px; font-size: .74rem; color: var(--ink-2); margin-bottom: 8px; } .home .wbkey i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; box-sizing: border-box; }
+  @media (max-width: 620px) { .home .wbars { gap: 4px; } .home .wbp { height: 130px; } .home .wbl { font-size: .66rem; } }
+  .home table.hdayt td { vertical-align: top; } .home table.hdayt td div.hmuted { font-size: .7rem; } .home table.hst tr.htot td { border-top: 2px solid var(--line-2); border-bottom: 0; }
   .home .hnote { font-size: .74rem; color: var(--muted); line-height: 1.5; }
   .home .hhtab { width: 100%; border-collapse: collapse; font-size: .74rem; margin-top: 8px; font-variant-numeric: tabular-nums; }
   .home .hhtab td, .home .hhtab th { padding: 3px 4px; text-align: center; border-bottom: 1px solid var(--line); }
@@ -993,6 +1000,10 @@
       </details></div>`;
   }
   function weekCard(p, N, NW) {
+    const LY = p.week.map(x => tot(p.S, addDays(x.iso, -364)));
+    return weekCardOf(p, N, NW, LY);
+  }
+  function weekCardOf(p, N, NW, LY) {
     const W = p.week, tot = W.reduce((a, x) => a + x.val, 0), hrs = W.reduce((a, x) => a + x.hours, 0);
     const cell = (x, v) => x.closed ? `<td class="hmuted">Closed</td>` : `<td>${v}</td>`;
     const day = x => `<th${x.iso === p.today ? ' class="htoday"' : ""}>${DOWS[dowOf(x.iso)]} ${x.iso.slice(8).replace(/^0/, "")}${x.holiday ? `<div class="hmuted" style="font-weight:500">${esc(x.holiday)}</div>` : ""}</th>`;
@@ -1000,6 +1011,7 @@
     let h = `<div class="hcard hweek"><h3>This week<span class="hr">${dlab(p.wk, { month: "short", day: "numeric" })} – ${dlab(addDays(p.wk, 6), { month: "short", day: "numeric" })}</span></h3>
       <div class="htbl"><table class="hhtab hwk"><tr><th></th>${W.map(day).join("")}<th>Week</th></tr>
       <tr><th>Sales</th>${W.map(x => cell(x, `<span title="${attr(x.actual ? "Actual sales from the last import." : x.f ? `Forecast: ${x.f.method}.` : "")}">${usdK(x.val)}</span>${x.actual ? '<div class="hmuted">actual</div>' : ""}`)).join("")}<td><b>${usdK(tot)}</b></td></tr>
+      ${LY.some(Boolean) ? `<tr><th>Last year</th>${LY.map(v => `<td>${v ? usdK(v) : `<span class="hmuted">–</span>`}</td>`).join("")}<td><b>${usdK(LY.reduce((a, v) => a + v, 0))}</b></td></tr>` : ""}
       <tr><th>Labor hrs</th>${W.map(x => cell(x, `<span${x.st ? ` data-tip="${attr(spmhWords(x.st, x.num || p.num))}"` : ""}>${nf0.format(x.hours)}</span>`)).join("")}<td><b>${nf0.format(hrs)}</b></td></tr>
       <tr><th>Peak people</th>${W.map(x => cell(x, x.peak)).join("")}<td>${Math.max(0, ...W.map(x => x.peak))}</td></tr>
       ${W.some(x => x.ideal) ? `<tr><th class="tmtip" tabindex="0" data-tip="BK's Ideal labor hours for that day's sales.\nLeadMi counts only people on the floor during open hours, so it runs lower.">BK Ideal hrs</th>${W.map(x => cell(x, x.ideal ? nf0.format(x.ideal) : "–")).join("")}<td><b>${nf0.format(W.reduce((a, x) => a + (x.ideal || 0), 0))}</b></td></tr>` : ""}</table></div>`;
@@ -1463,6 +1475,20 @@
     const fc = t.closest("[data-tmfc]"); if (fc) { e.preventDefault(); delete TM.k[fc.dataset.tmfc]; tmRender(); return; }
     const v = t.closest("[data-tmview]"); if (v) { TM.view = v.dataset.tmview; tmRender(); }
   }
+  /* The store plan's Daily / Weekly switch: Daily is the day by hour, Weekly is the week by day beside last year.
+     This browser remembers the last pick. rows: [{ iso, v, l, fc }], fc: v is a forecast; v 0 is blank. */
+  const PLAN_KEY = "leadmi_bk_chart";
+  const planView = () => { try { return localStorage.getItem(PLAN_KEY) === "week" ? "week" : "day"; } catch (e) { return "day"; } };
+  const setPlan = v => { try { localStorage.setItem(PLAN_KEY, v); } catch (e) {} };
+  const planSeg = () => `<div class="seg" role="group" aria-label="Plan by day or week">${[["day", "Daily"], ["week", "Weekly"]].map(([v, l]) => `<button type="button" data-plan="${v}" class="${v === planView() ? "on" : ""}" aria-pressed="${v === planView()}">${l}</button>`).join("")}</div>`;
+  function weekBars(rows) {
+    const top = Math.max(1, ...rows.flatMap(d => [d.v, d.l])), any = f => rows.some(f);
+    const bar = (v, cls) => `<i class="${cls}" style="height:${(v / top * 100).toFixed(1)}%"></i>`;
+    const words = d => [`${dlab(d.iso)}${holidayOf(d.iso) ? " (" + holidayOf(d.iso) + ")" : ""}`, d.v ? `${d.fc ? "Forecast" : "Sales"}: ${usd(d.v)}` : "", `Last year, ${dlab(addDays(d.iso, -364), { month: "short", day: "numeric" })}: ${d.l ? usd(d.l) : "none"}`].filter(Boolean).join("\n");
+    const key = (cls, l) => `<span><i class="${cls}"></i>${l}</span>`;
+    return `<div class="wbkey">${any(d => d.l) ? key("ly", "Last year") : ""}${any(d => d.v && !d.fc) ? key("ty", "Sales") : ""}${any(d => d.v && d.fc) ? key("fc", "Forecast") : ""}</div>
+      <div class="wbars">${rows.map(d => `<div class="wbd" tabindex="0" role="img" aria-label="${attr(words(d).replace(/\n/g, ". "))}" data-tip="${attr(words(d))}"><div class="wbp">${bar(d.l, "ly")}${bar(d.v, d.fc ? "fc" : "ty")}</div><div class="wbl"><b>${DOWS[dowOf(d.iso)]} ${+d.iso.slice(8)}</b><span>${d.v ? usdK(d.v) : "–"}</span></div></div>`).join("")}</div>`;
+  }
   async function openTuner(first) {
     if (root.LM && !root.LM.ready) return toast("Still loading punches and people. Try again in a moment.");
     await loadCrewCo(); await loadHoursCo();
@@ -1493,8 +1519,8 @@
       ${p.lv && p.lv.long ? (() => { const w = p.lv.long, V = idealVerdict(w); return `<button class="hvt ${V.cls}" data-go="ideal"><div class="hk">Last ${w.n} weeks vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(w.pct))}</div><div class="hs">${esc(V.head)} · ~${usd(Math.abs(w.dd))} a week</div></button>`; })() : `<button class="hvt ${labCls}" data-go="labor"><div class="hk">Labor vs guide${L ? " · average day" : ""}</div><div class="hv">${L ? (L.hours - L.sugHours >= 0 ? "+" : "") + nf0.format(L.hours - L.sugHours) + " hrs" : "–"}</div><div class="hs">${L ? `${nf0.format(L.hours)} worked vs ${nf0.format(L.sugHours)} suggested, ${labSpan(L)}` : "Load time punches to compare"}</div></button>`}
     </div>`;
     h += `<div class="hgrid2"><div>
-      <div class="hcard"><h3>${f.iso === p.today ? "Today's plan" : dlab(f.iso, { weekday: "long", month: "short", day: "numeric" }) + " plan"}<span class="hr">bars = forecast sales · line = suggested people</span></h3>${f.closed ? `<div class="hnote">Likely closed: ${esc(f.method)}.</div>` : f.shape ? chart(p, ui.day) + hourTable(p, ui.day) : `<div class="hnote">Not enough hourly history yet for this day.</div>`}
-        ${f.closed ? "" : `<div class="hnote" style="margin-top:6px;"><span class="tmtip" tabindex="0" data-tip="${attr(`Forecast ${usd(f.total)}: ${f.method}.${f.trend ? `\nThis store is running ${pctS(f.trend - 1)} vs last year.` : ""}\n${spmhWords(staffPlan(p.num, f.iso, hourly(f)), p.num)}\nA guide, not a schedule.`)}">How this is figured</span></div>`}</div>
+      <div class="hcard hplan">${planSeg()}${planView() === "week" ? `<h3>This week's sales<span class="hr">each day beside the same weekday last year</span></h3>${weekBars(p.week.map(x => ({ iso: x.iso, v: x.val, l: tot(p.S, addDays(x.iso, -364)), fc: !x.actual })))}</div>` : `<h3>${f.iso === p.today ? "Today's plan" : dlab(f.iso, { weekday: "long", month: "short", day: "numeric" }) + " plan"}<span class="hr">bars = forecast sales · line = suggested people</span></h3>${f.closed ? `<div class="hnote">Likely closed: ${esc(f.method)}.</div>` : f.shape ? chart(p, ui.day) + hourTable(p, ui.day) : `<div class="hnote">Not enough hourly history yet for this day.</div>`}
+        ${f.closed ? "" : `<div class="hnote" style="margin-top:6px;"><span class="tmtip" tabindex="0" data-tip="${attr(`Forecast ${usd(f.total)}: ${f.method}.${f.trend ? `\nThis store is running ${pctS(f.trend - 1)} vs last year.` : ""}\n${spmhWords(staffPlan(p.num, f.iso, hourly(f)), p.num)}\nA guide, not a schedule.`)}">How this is figured</span></div>`}</div>`}
       ${weekCard(p, N, NW)}
       ${idealCard(p)}
       <div class="hcard"><h3>Next 7 days</h3><div class="hdays">${p.days.map((d, i) => { const hs = d.closed ? 0 : staffPlan(p.num, d.iso, hourly(d)).hours || 0; return `<div class="hdy ${i === ui.day ? "on" : ""}" data-day="${i}"><div class="hdd">${i ? DOWS[dowOf(d.iso)] + " " + d.iso.slice(8).replace(/^0/, "") : "Today"}</div><div class="hdm">${d.closed ? "Closed" : usdK(d.total)}</div><div class="hdx">${d.closed ? "" : nf0.format(hs) + " hrs"}${d.holiday ? " · " + esc(d.holiday) : d.typical && d.A && !d.closed ? " · " + pctS(d.total / d.typical - 1) : ""}</div></div>`; }).join("")}</div></div>
@@ -1570,7 +1596,7 @@
   }
   let building = 0;
   async function renderHome() {
-    building++; lmWait("sales", true, "Building sales forecasts…");
+    building++; lmWait("sales", true, W().week() ? "Loading sales…" : "Building sales forecasts…");
     try { return await drawHome(); } finally { if (!--building) lmWait("sales", false); }
   }
   async function drawHome() {
@@ -1578,10 +1604,15 @@
     const seq = ++renderSeq;
     if (root.LMOrg && LMOrg.stores().length && LMOrg.atCs()) {   // C-stores: their own sales (cstore-sales.js), and none of BK's forecasts
       LMOrg.on("home", () => renderHome());
-      el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg")); return;
+      el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div class="lm-tools" id="homeTools"></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg"));
+      LMCSales.whole().then(I => { const C = I.cstore || {}; if (seq !== renderSeq || !C.to) return; const latest = LMCSales.lastWeek(C.to), from = LMOrg.at().here.stores.map(s => ((C.stores || {})[s.num] || {}).from).filter(Boolean).sort()[0];
+        if (from) W().show(el, W().bar(W().week() || latest, from, latest)); if ($("homeTools") && !$("homeTools").innerHTML) $("homeTools").remove(); }).catch(() => {}); return;
     }
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();
+    if (seq !== renderSeq) return;
+    const other = W().week(), seen = other && other !== W().thisWeek() && INDEX ? visibleStores() : [];   // another week needs only sales, not punches or people
+    if (seen.length) return drawWeek(el, seen, seq, other);
     await loadCrewCo();   // the company crew average, for anyone who sees only some stores
     await loadHoursCo();  // and the company hours per person and managers per open hour
     if (seq !== renderSeq) return;
@@ -1593,13 +1624,132 @@
     if (ui.store && !nums.includes(ui.store)) ui.store = null;
     const single = nums.length === 1 ? nums[0] : ui.store;
     const opts = nums.length > 1 ? `<select id="homeStore"><option value="">All my stores (${nums.length})</option>${nums.map(n => [n, storeName(n)]).sort((a, b) => a[1].localeCompare(b[1])).map(([n, nm]) => `<option value="${esc(n)}" ${n === single ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select>` : "";
-    el.innerHTML = `<div class="home"><div class="hhead"><h2>${single ? esc(storeName(single)) : "Today"}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${opts}${(() => { const P = tunePurview(); return P === null || P.length ? `<button class="btn primary" data-tuner>Tune</button>` : ""; })()}</div><div id="homeBody"><div class="hcard"><div class="hnote">Building the forecast…</div></div></div></div>`;
+    el.innerHTML = `<div class="home"><div class="hhead"><h2>${single ? esc(storeName(single)) : "Today"}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${opts}${(() => { const P = tunePurview(); return P === null || P.length ? `<button class="btn primary" data-tuner>Tune</button>` : ""; })()}</div><div class="lm-tools" id="homeTools"></div><div id="homeBody"><div class="hcard"><div class="hnote">Building the forecast…</div></div></div></div>`;
+    showWhen((single ? [single] : nums).map(num => ({ num })), null);
     const sel = $("homeStore"); if (sel) sel.addEventListener("change", () => { ui.store = sel.value || null; ui.day = 0; renderHome(); });
     try {
       if (single) { const p = await storePicture(single); if (seq !== renderSeq) return; $("homeBody").innerHTML = p.none ? `<div class="hcard"><div class="hnote">No sales history loaded for this store yet.</div></div>` : storeView(p); ui.lastPic = p; }
       else await multiView(nums, seq);
     } catch (e) { console.warn("home", e); $("homeBody").innerHTML = `<div class="hcard"><div class="hnote">Couldn't build the forecast: ${esc(root.fsErrorText ? fsErrorText(e) : e.message)}</div></div>`; }
   }
+  /* ---------- another week (the controls are in saleswhen.js) ----------
+     A week already sold shows its sales beside the same week last year and two years ago. A week still to come has its
+     own sales blank and the past years filled in. Nothing here is a forecast. Daily totals come from sales_hourly, and
+     from the Labor Variance report for days after it, as in loadStore. */
+  const W = () => root.LMSalesWhen, DAYTOTALS = {};   // "num|month" -> { "2026-12-14": sales }
+  const spanOf = (kind, num) => ((((INDEX || {})[kind] || {}).stores || {})[num]) || null;
+  const firstSale = list => list.map(s => (spanOf(s.cs ? "cstore" : "hourly", s.num) || {}).from).filter(Boolean).sort()[0] || "";
+  const lastSale = nums => nums.map(n => [(spanOf("hourly", n) || {}).to, (spanOf("variance", n) || {}).to]).flat().filter(Boolean).sort().pop() || "";
+  function monthTotals(num, m) {
+    const k = num + "|" + m; return DAYTOTALS[k] || (DAYTOTALS[k] = (async () => {
+      const h = spanOf("hourly", num), v = spanOf("variance", num), out = {}, inside = x => !!x && m <= x.to.slice(0, 7) && (!x.from || m >= x.from.slice(0, 7));
+      const [H, V] = await Promise.all([inside(h) ? hourlyDoc(num + "_" + m) : null, inside(v) && (!h || m >= h.to.slice(0, 7)) ? cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m)) : null]);
+      Object.entries((V && V.days) || {}).forEach(([dd, x]) => { const iso = m + "-" + dd; if (x.s > 0 && (!h || iso > h.to)) out[iso] = +x.s; });
+      Object.entries((H && H.days) || {}).forEach(([dd, x]) => { if (x.t > 0) out[m + "-" + dd] = +x.t; });
+      if (lost.has("sales_hourly/" + num + "_" + m) || lost.has("labor_variance/" + num + "_" + m)) { delete DAYTOTALS[k]; throw new Error("not read"); }
+      return out;
+    })().catch(e => { delete DAYTOTALS[k]; throw e; }));
+  }
+  async function storeWeek(num, mon) {
+    const months = [...new Set([0, -364, -728].flatMap(n => monthsSpan(addDays(mon, n).slice(0, 7), addDays(mon, n + 6).slice(0, 7))))];
+    const T = Object.assign({}, ...await Promise.all(months.map(m => monthTotals(num, m))));
+    return Object.assign(W().compare(iso => T[iso] || 0, mon, holidayOf), { num });
+  }
+  /* One store's extras for another week, by day: hours worked and BK Ideal hours where the Labor Variance report covers it, and for
+     a week to come LeadMi's forecast and suggested labor. The forecast needs last year's sales around it, which loadStore reads 45 days ahead. */
+  async function storeExtras(num, mon) {
+    const X = {}, end = addDays(mon, 6), v = spanOf("variance", num);
+    if (mon > todayIso()) {
+      if (end > addDays(todayIso(), 45)) return X;
+      await loadCrewCo(); const D = await loadStore(num); if (D.none || !D.S.size) return X;
+      const labor = !root.LM || !!root.LM.ready;   // the hours lean on who's on the crew, so not before people are in
+      for (let k = 0; k < 7; k++) { const iso = addDays(mon, k), f = forecastDay(D.S, iso, D.asOf), st = labor && !f.closed && f.shape ? staffPlan(num, iso, hourly(f)) : null;
+        X[iso] = { fc: f.closed ? 0 : f.total || 0, closed: f.closed, hrs: st ? st.hours || 0 : null, peak: st ? Math.max(0, ...st) : null }; }
+      return X;
+    }
+    if (!v) return X;
+    await Promise.all(monthsSpan(mon.slice(0, 7), end.slice(0, 7)).filter(m => m <= v.to.slice(0, 7) && (!v.from || m >= v.from.slice(0, 7))).map(async m => { const d = await cachedDoc("labor_variance", num + "_" + m, monthStamp("variance", m));
+      Object.entries((d && d.days) || {}).forEach(([dd, x]) => { const iso = m + "-" + dd; if (iso >= mon && iso <= end && (x.ah > 0 || x.ih > 0)) X[iso] = { ah: +x.ah || 0, ih: +x.ih || 0 }; }); }));
+    return X;
+  }
+  const CMP_TIP = "Compares days with sales in both years.\nHolidays are left out, because they fall on different weekdays each year.";
+  const blankT = t => `<span class="hmuted">${t || "–"}</span>`, money = v => v > 0 ? usd(v) : blankT();
+  // why a day has no sales: still to come, not loaded, before the store's first sales, or closed. num: "" for several stores together
+  function noSales(num, iso, last) {
+    const h = num && spanOf("hourly", num);
+    if (iso > todayIso()) return blankT(); if (iso > last) return blankT("Not loaded"); if (h && h.from && iso < h.from) return blankT();
+    return blankT(/^(Christmas|Thanksgiving)$/.test(holidayOf(iso)) ? "Closed" : num ? "No sales" : "");
+  }
+  function weekTiles(t, mon, last, X) {
+    const fc = Object.values(X || {}).reduce((a, x) => a + (x.fc || 0), 0);
+    const ahead = mon > todayIso(), c = W().change(t), end = addDays(mon, 6), lyEnd = addDays(end, -364), md = iso => dlab(iso, { month: "short", day: "numeric" });
+    const tile = (k, v, s, cls) => `<div class="hvt ${cls || ""}" style="cursor:default"><div class="hk">${k}</div><div class="hv">${v}</div><div class="hs">${s}</div></div>`;
+    const stores = `${t.n} ${t.n === 1 ? "store" : "stores"}`, had = (n, words) => n < t.n ? `${n} of ${stores}` : words;   // a total from fewer stores says so
+    return `${tile("Sales", t.v ? usdT(t.v) : "–", ahead ? "still to come" : last < end ? (last < mon ? "not loaded yet" : `loaded through ${md(last)}`) : stores)}
+      ${fc ? tile("Forecast", usdT(fc), "LeadMi's guess, not sales") : ""}${ahead ? "" : tile(`<span class="tmtip" tabindex="0" data-tip="${attr(CMP_TIP)}">vs last year</span>`, c == null ? "–" : toned(LMTone.ly(c), pctS(c)), c == null ? "nothing to compare" : t.n > 1 ? `${t.compared} of ${stores}` : `${t.days.filter(d => d.cmpL).length} of 7 days`, LMTone.ly(c))}
+      ${tile("Last year", t.l ? usdT(t.l) : "–", !t.l ? "no sales loaded" : lyEnd > last ? `so far, through ${md(last)}` : had(t.nl, W().span(addDays(mon, -364))))}
+      ${tile("2 years ago", t.l2 ? usdT(t.l2) : "–", t.l2 ? had(t.nl2, W().span(addDays(mon, -728))) : "no sales loaded")}`;
+  }
+  function weekDays(t, mon, num, last, X) {
+    X = X || {}; const has = j => Object.values(X).some(x => x[j] > 0), sumX = j => Object.values(X).reduce((a, x) => a + (x[j] || 0), 0);
+    const more = [has("fc") && ["Forecast", x => x.closed ? blankT("Closed") : usd(x.fc), () => usd(sumX("fc"))], has("hrs") && ["Suggested hrs", x => x.hrs ? nf0.format(x.hrs) : blankT(), () => nf0.format(sumX("hrs"))], has("peak") && ["Peak people", x => x.peak || blankT(), () => Math.max(...Object.values(X).map(x => x.peak || 0))],
+      has("ah") && ["Hours worked", x => x.ah ? nf0.format(x.ah) : blankT(), () => nf0.format(sumX("ah"))], has("ih") && ["BK Ideal hrs", x => x.ih ? nf0.format(x.ih) : blankT(), () => nf0.format(sumX("ih"))], has("ih") && has("ah") && ["vs Ideal", x => x.ih && x.ah ? idealPct(x.ah / x.ih - 1) : blankT(), () => idealPct(sumX("ah") / sumX("ih") - 1)]].filter(Boolean);
+    const heads = more.map(c => `<th>${c[0]}</th>`).join(""), cells = iso => more.map(c => `<td>${X[iso] ? c[1](X[iso]) : blankT()}</td>`).join("");
+    const plan = t.v || t.l || has("fc") ? `<div class="hcard"><h3>The week by day<span class="hr">each day beside the same weekday last year</span></h3>${weekBars(t.days.map(d => ({ iso: d.iso, v: d.v || (X[d.iso] || {}).fc || 0, l: d.l, fc: !d.v })))}${num && mon > todayIso() && !has("fc") ? `<div class="hnote" style="margin-top:8px">Forecasts start about 6 weeks before.</div>` : ""}</div>` : "";
+    const ahead = mon > todayIso(), two = t.l2 > 0, c = W().change(t);
+    const past = (v, iso) => `<td>${v > 0 ? usd(v) : noSales(num, iso, last)}${holidayOf(iso) ? `<div class="hmuted">${esc(holidayOf(iso))}</div>` : ""}</td>`;
+    return `${plan}<div class="hcard"><h3>Day by day<span class="hr">${ahead ? "past years for a week still to come" : "beside the same weekday in past years"}</span></h3>${t.n > 1 && t.l && t.nl < t.n ? `<div class="hnote">Last year has sales for ${t.nl} of these ${t.n} stores.${ahead ? "" : " The change compares only stores and days with both years."}</div>` : ""}<div class="htbl"><table class="hst hdayt"><tr><th>Day</th><th>Sales</th>${ahead ? "" : "<th>vs last year</th>"}<th>Last year</th>${two ? "<th>2 years ago</th>" : ""}${heads}</tr>
+      ${t.days.map(d => { const hol = holidayOf(d.iso) || holidayOf(addDays(d.iso, -364)); return `<tr><td><b>${DOWS[dowOf(d.iso)]}</b> ${dlab(d.iso, { month: "short", day: "numeric" })}${holidayOf(d.iso) ? `<div class="hmuted">${esc(holidayOf(d.iso))}</div>` : ""}</td><td>${d.v > 0 ? usd(d.v) : noSales(num, d.iso, last)}</td>${ahead ? "" : `<td>${d.cmpL ? lyPct(d.cmp / d.cmpL - 1) : hol && d.v && d.l ? `<span class="hmuted" tabindex="0" data-tip="${attr(CMP_TIP)}">holiday</span>` : blankT()}</td>`}${past(d.l, addDays(d.iso, -364))}${two ? past(d.l2, addDays(d.iso, -728)) : ""}${cells(d.iso)}</tr>`; }).join("")}
+      <tr class="htot"><td><b>Week</b></td><td><b>${money(t.v)}</b></td>${ahead ? "" : `<td>${c == null ? blankT() : lyPct(c, CMP_TIP)}</td>`}<td><b>${money(t.l)}</b></td>${two ? `<td><b>${money(t.l2)}</b></td>` : ""}${more.map(c => `<td><b>${c[2]()}</b></td>`).join("")}</tr></table></div></div>`;
+  }
+  function weekStores(L, mon) {
+    const ahead = mon > todayIso(), two = L.some(w => w.l2 > 0);
+    return `<div class="hcard"><h3>Stores<span class="hr">click a store to open it</span></h3><div class="htbl"><table class="hst"><tr><th>Store</th><th>Sales</th>${ahead ? "" : "<th>vs last year</th>"}<th>Last year</th>${two ? "<th>2 years ago</th>" : ""}</tr>
+      ${L.slice().sort((a, b) => b.v - a.v || b.l - a.l || b.l2 - a.l2).map(w => { const c = W().change(w); return `<tr class="row" data-store="${esc(w.num)}"><td><b>${esc(storeName(w.num))}</b></td><td>${money(w.v)}</td>${ahead ? "" : `<td>${c == null ? (w.v && !w.l ? blankT("new") : blankT()) : lyPct(c)}</td>`}<td>${money(w.l)}</td>${two ? `<td>${money(w.l2)}</td>` : ""}</tr>`; }).join("")}</table></div></div>`;
+  }
+  async function drawWeek(el, nums, seq, mon) {
+    const org = !!(root.LMOrg && LMOrg.stores().length && nums.length > 1), have = new Set(nums), P = org ? LMOrg.place() : null, A = org ? LMOrg.at(P) : null;
+    if (org) LMOrg.on("home", () => renderHome());
+    if (!org && ui.store && !have.has(ui.store)) ui.store = null;
+    const one = org ? P.store : nums.length === 1 ? nums[0] : ui.store || "", scope = org ? A.here.stores : (one ? [one] : nums).map(num => ({ num }));
+    const want = org ? [...new Set(A.focus.stores.concat(A.here.stores).map(s => s.num))].filter(n => have.has(n)) : scope.map(s => s.num);
+    const title = org ? (A.here.kind === "all" ? "All stores" : A.here.name) : one ? storeName(one) : "All my stores";
+    const frame = body => { W().hold(el); el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(title)}</h2></div><div class="lm-sum" id="homeSum"></div><div class="lm-tools" id="homeTools"></div>${body}</div>`; if (!org || P.level !== "store" || !body.includes("homeOrg")) showWhen(scope, mon); };
+    if (el.querySelector(".when")) { showWhen(scope, mon); el.querySelectorAll("#homeSum, .focus .fm, .leaf, .hcard").forEach(x => { x.style.opacity = .45; }); }   // the week moves at once, so quick clicks all count; the old numbers dim until the new ones are in
+    const slow = setTimeout(() => { if (seq === renderSeq && !el.querySelector(".when")) frame(`<div class="hcard"><div class="hnote hupd">Loading sales for ${esc(W().span(mon))}…</div></div>`); }, 200);   // quick ones never flash
+    const by = {}, missed = [];
+    for (let i = 0; i < want.length; i += 6) {
+      await Promise.all(want.slice(i, i + 6).map(n => storeWeek(n, mon).then(w => { by[n] = w; }, () => { missed.push(n); })));
+      if (seq !== renderSeq) { clearTimeout(slow); return; }
+    }
+    const X = one && by[one] ? await storeExtras(one, mon).catch(e => { console.warn("week extras", e); return {}; }) : {};
+    clearTimeout(slow); if (seq !== renderSeq) return;
+    const listOf = stores => stores.map(s => by[s.num]).filter(Boolean), t = W().sum(listOf(scope)), last = lastSale(scope.map(s => s.num)), ahead = mon > todayIso();
+    const oops = missed.length ? `<div class="hcard"><div class="hnote"><b class="c-bad">Couldn't load sales for ${missed.length === 1 ? esc(storeName(missed[0])) : missed.length + " stores"}.</b> ${missed.length === want.length ? "" : "The totals leave them out. "}Reload to try again.</div></div>` : "";
+    const days = (w, num) => w ? weekDays(w, mon, num, last, num ? X : null) : "";
+    if (!org) { frame(oops + (t.n ? days(t, one) + (one ? "" : weekStores(listOf(scope), mon)) : "")); $("homeSum").innerHTML = t.n ? weekTiles(t, mon, last, X) : ""; return; }
+    const sums = {}, agg = n => { const k = n.stores.map(s => s.num).join(); return sums[k] || (sums[k] = W().sum(listOf(n.stores))); };
+    const tip = t => t ? ` class="tmtip" tabindex="0" data-tip="${attr(t)}"` : "";
+    const brk = (n, f, head) => n.kind === "store" ? "" : LMOrg.tipLines(n, g => { const a = agg(g); return a.n ? f(a) : null; }, head, "");
+    const body = n => {
+      const a = agg(n), c = W().change(a); if (!a.n) return `<div class="foot"><span class="hmuted">${n.stores.some(s => missed.includes(s.num)) ? "Couldn't load sales" : "No sales history loaded"}</span></div>`;
+      const cmp = c == null ? (a.v && !a.l ? blankT("no sales last year") : "") : lyPct(c, brk(n, b => b.cmpL ? { v: b.cmpL - b.cmp, t: pctS(b.cmp / b.cmpL - 1) } : null, "Vs last year, furthest behind first:") || CMP_TIP, " vs LY");
+      return `<div class="foot"><span${a.v ? tip(brk(n, b => ({ v: b.v, t: usdK(b.v) }), "Sales that week:")) : ""}>Sales <b>${a.v ? usdK(a.v) : "–"}</b></span><span>${ahead ? blankT("still to come") : cmp}</span></div>
+        <div class="foot"><span${a.l ? tip(brk(n, b => b.l ? { v: b.l, t: usdK(b.l) } : null, "The same week last year:")) : ""}>Last year <b>${a.l ? usdK(a.l) : "–"}</b>${a.l && a.nl < a.n ? ` ${blankT(`${a.nl} of ${a.n} stores`)}` : ""}</span><span>${a.l2 ? `2 years ago <b>${usdK(a.l2)}</b>` : ""}</span></div>`;
+    };
+    const panel = n => `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div><div data-whenrow></div>${oops}${by[n.num] ? days(by[n.num], n.num) : missed.includes(n.num) ? "" : `<div class="hnote">No sales history loaded for this store yet.</div>`}`;
+    ui.store = P.store || null; ui.lastPic = null;
+    frame(`<div id="homeOrg"></div>`);
+    $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
+      chip: n => { const a = agg(n), c = W().change(a); return c == null ? "" : `<span class="c-${LMTone.ly(c)}" data-tip="${attr("Vs the same week last year.\n" + CMP_TIP)}">${pctS(c)}</span>`; },
+      below: t.n ? `<div style="margin-top:14px">${oops}${days(t, "")}${weekStores(listOf(scope), mon)}</div>` : oops });
+    if (P.level === "store") showWhen(scope, mon);
+    LMOrg.bind($("homeOrg"));
+    $("homeSum").innerHTML = t.n ? weekTiles(t, mon, last, X) : "";
+  }
+  // the week controls, in the tools row. mon: the week on screen, or null for this week
+  const showWhen = (stores, mon) => W().show($("homeView"), W().bar(mon || W().thisWeek(), firstSale(stores), W().thisWeek()));
+
   /* Sales on the shared ladder (org.js): the same levels, cards and order as Bench Plan, Certifications and Closer stores.
      Each card: this week's sales vs last year, last week vs BK Ideal, and people needed (from storePicture and weekNeed,
      so they match the store's own page). An opened store shows its plan right under the row of stores. */
@@ -1610,6 +1760,7 @@
     el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(A.here.kind === "all" ? "Today" : A.here.name)}</h2><span class="hsub">${dlab(todayIso(), { weekday: "long", month: "long", day: "numeric" })}</span>${tuneBtn}</div>
       <div class="lm-sum" id="homeSum"></div><div class="lm-tools" id="homeTools"></div>
       <div id="homeOrg"><div class="hcard"><div class="hnote hupd">Building forecasts…</div></div></div>${P.level === "store" ? "" : `<details class="hcard hmore" style="margin-top:14px"${ui.more ? " open" : ""}><summary><b>Store table and where to look</b></summary><div id="homeBody" style="margin-top:8px"></div></details>`}</div>`;
+    if (P.level !== "store") showWhen(A.here.stores, null);
     const more = el.querySelector(".hmore"); if (more) more.addEventListener("toggle", () => { ui.more = more.open; });
     // pictures for every store on a card (or in the row above an opened store)
     const want = [...new Set(A.focus.stores.map(x => x.num).concat(P.store ? [P.store] : []))].filter(n => have.has(n)), pics = {};
@@ -1648,7 +1799,7 @@
     };
     const panel = n => {
       const p = pics[n.num];
-      const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div>`;
+      const head = `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(n.name)} <span class="org-num">#${esc(n.num)}</span></span><span class="sub">${esc(n.row.dm)}</span></div><div data-whenrow></div>`;
       if (!p) return head + `<div class="hnote">No sales history loaded for this store yet.</div>`;
       const N = avgNeed(p), V = verdict(N), w = p.lv && p.lv.long, IV = w ? idealVerdict(w) : null, al = alertsFor(p).filter(toLookAt).length;
       return head + LMOrg.actions([
@@ -1660,6 +1811,7 @@
     if (P.store) { ui.store = P.store; ui.day = 0; ui.lastPic = pics[P.store] || null; } else { ui.store = null; ui.lastPic = null; }
     $("homeOrg").innerHTML = LMOrg.chart({ card: body, focus: n => `<div class="fm" style="display:block">${body(n)}</div>`, panel,
       chip: n => { const a = agg(n); return a.n && a.lv != null ? `<span class="c-${LMTone.ideal(a.lv)}" data-tip="${attr(`Last 6 weeks: hours worked vs BK Ideal hours.\n${LMTone.idealWhy(a.lv)}\n${LMTone.idealRule}`)}">${pctS(a.lv)}</span>` : ""; } });
+    if (P.level === "store") showWhen(A.here.stores, null);
     LMOrg.bind($("homeOrg"));
     // the numbers go in the fixed summary row at every level: a store's own, or the sum of the stores at this level
     const toSum = v => { const S = $("homeSum"); if (v && S) { S.replaceChildren(...v.children); v.remove(); } };
@@ -1672,14 +1824,18 @@
     t.setAttribute("aria-expanded", open); const c = t.querySelector(".car"); if (c) c.textContent = open ? "▾" : "▸";
     t.parentNode.querySelectorAll("tr[data-g]").forEach(r => { if (r.dataset.g === dm) r.hidden = !open; });
   }
+  // on the ladder the vitals already sit in the summary row, so a redrawn store doesn't show them twice
+  const dropSum = () => { const S = $("homeSum"), v = $("homeBody").querySelector(".hvitals"); if (S && v) { S.replaceChildren(...v.children); v.remove(); } };
   function onClick(e) {
+    if (W().click(e)) { renderHome(); return; }
+    const pv = e.target.closest("[data-plan]"); if (pv) { setPlan(pv.dataset.plan); if (ui.lastPic) { $("homeBody").innerHTML = storeView(ui.lastPic); dropSum(); const b = $("homeBody").querySelector(`[data-plan="${pv.dataset.plan}"]`); if (b) b.focus({ preventScroll: true }); } return; }
     const t = e.target.closest("tr.hgrp[data-grp]"); if (t) { toggleGrp(t); return; }
     const r = e.target.closest(".row[data-store]"); if (r) { if (root.LMOrg && LMOrg.stores().length) { LMOrg.go({ store: r.dataset.store }); LMOrg.reveal(); return; } ui.store = r.dataset.store; ui.day = 0; renderHome(); root.scrollTo({ top: 0 }); return; }
-    const d = e.target.closest("[data-day]"); if (d && ui.lastPic) { ui.day = +d.dataset.day; $("homeBody").innerHTML = storeView(ui.lastPic); return; }
+    const d = e.target.closest("[data-day]"); if (d && ui.lastPic) { ui.day = +d.dataset.day; setPlan("day"); $("homeBody").innerHTML = storeView(ui.lastPic); dropSum(); return; }
     if (e.target.closest("[data-tuner]")) { openTuner(ui.store); return; }
     const g = e.target.closest("[data-go]"); if (!g) return;
     const go = g.dataset.go, num = ui.lastPic && ui.lastPic.num;
-    if (go === "day0" && ui.lastPic) { ui.day = 0; $("homeBody").innerHTML = storeView(ui.lastPic); }
+    if (go === "day0" && ui.lastPic) { ui.day = 0; setPlan("day"); $("homeBody").innerHTML = storeView(ui.lastPic); dropSum(); }
     else if (go === "labor") { if (num && root.openLaborStore) openLaborStore(num); else if (root.setTab) setTab("labor"); }
     else if (go === "ideal") { const c = $("homeBody").querySelector(".hideal"); if (c) { const d = c.querySelector("details"); if (d) d.open = true; c.scrollIntoView({ behavior: "smooth", block: "center" }); } }
     else if (go === "week" && ui.lastPic) { const c = $("homeBody").querySelector(".hweek"); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
@@ -1689,7 +1845,7 @@
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     const v = $("homeView"); if (v) { v.addEventListener("click", onClick); v.addEventListener("keydown", e => { const t = (e.key === "Enter" || e.key === " ") && e.target.closest("tr.hgrp[data-grp]"); if (t) { e.preventDefault(); toggleGrp(t); } }); }
     // Sales per hour and the minimum people each open hour are set in Tune (Settings → Tune people formula); Settings never writes the tune
-    root.addEventListener("leadmi-sales", () => { INDEX = null; Object.keys(cache).forEach(k => delete cache[k]); Object.keys(vcache).forEach(k => delete vcache[k]); if (homeVisible()) renderHome(); });
+    root.addEventListener("leadmi-sales", () => { INDEX = null; Object.keys(cache).forEach(k => delete cache[k]); Object.keys(DAYTOTALS).forEach(k => delete DAYTOTALS[k]); Object.keys(vcache).forEach(k => delete vcache[k]); if (homeVisible()) renderHome(); });
     let t = 0; root.addEventListener("leadmi-data", () => { clearTimeout(t); t = setTimeout(() => { if (homeVisible()) renderHome(); root.dispatchEvent(new Event("leadmi-goals")); }, 400); });   // punches loaded or changed: goals may be ready now
   }
   root.renderHome = renderHome;
