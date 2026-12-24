@@ -93,6 +93,18 @@ test("a week without lottery or money orders loaded says so instead of showing z
   assert.deepEqual([V.week(wk({}), "2026-12-14").nol, V.week(wk({ lo: 0, li: 0, mc: 0, ma: 0, mf: 0 }), "2026-12-14").nol, V.week({ "2026-12-14": { lo: 1 } }, "2026-12-14").gaps], [7, 0, 7]);
 });
 
+test("money orders compare how many were sold, over stores with both weeks complete", () => {
+  const wk = (mon, mc) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { i: 5, s: "", mc, ma: mc * 100 }]));
+  const D = { A: Object.assign(wk("2026-12-14", 3), wk("2025-12-15", 4)), B: Object.assign(wk("2026-12-14", 9), wk("2025-12-15", 1)), N: wk("2026-12-14", 2) };
+  delete D.B["2025-12-17"].ma;
+  const t = V.together(D, ["A", "B", "N"], "2026-12-14"), one = V.together(D, ["N"], "2026-12-14");
+  assert.deepEqual([t.mc, t.mnow, t.mwas, t.mcompared], [98, 21, 28, 1], "a last year with a day not loaded isn't compared");
+  assert.equal(V.ordersVs(t, " vs LY", true).replace(/<[^>]+>/g, ""), "−25% vs LY");
+  assert.equal(V.ordersVs({ nom: 0, n: 1, mcompared: 1, mnow: 3, mwas: 1 }, " vs LY", true), "1 LY", "too few for a percent");
+  assert.equal(V.ordersVs({ nom: 0, n: 2, mcompared: 1, mnow: 3, mwas: 1 }, " vs LY", true), "3 vs 1 LY");
+  assert.equal(V.ordersVs(one, " vs LY", true), "");
+});
+
 test("Paycom's Time Detail Report becomes punches by store and day, without codes or badge numbers", () => {
   const H = ["EECode", "Lastname", "Firstname", "Pay Class", "Badge", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Home Store Desc", "Dist Department Desc", "Dist Store Desc"];
   const p = (l, a, b, hrs, x) => { const o = Object.assign({ pay: "HOU", code: "", role: "Team Member", store: "Paradise Quick Stop 05" }, x); return ["ZZ99", l, "Pat", o.pay, "77777", a, b, o.code, hrs, "Scarborough Travel Stop", o.role, o.store]; };

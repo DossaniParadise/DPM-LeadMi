@@ -1,7 +1,8 @@
 /* LeadMi: C-store sales on the Sales tab.
    Saved by the sales import (sales.js, csDailyDocs) as sales_daily/{code}_{YYYY}, one record per C-store per year.
    Traffic (transactions) comes first, because C-store labor goes by it; without counts, only the dollars show.
-   Inside sales, lottery and money orders are shown side by side and never added together: which of them count toward labor isn't decided.
+   Money orders show how many were sold, not dollars. CStorePro's lottery report has dollars only, so lottery isn't shown; lottery rung up at a register is
+   already in the transactions. Lottery and money order dollars are still saved.
    A day with no inside sales, or one nobody entered, is a gap, not a slow day. A catch-up day holds the
    missed days before it, so a week with both is whole. A week still missing a day, or holding last week's, isn't compared with last year.
    Each browser keeps the years it has read and reads one again only after an import that changed that year (sales_index.cstore.yearAt). */
@@ -35,11 +36,11 @@
   }
   // several stores' week together, and the change from last year over the stores with both weeks complete
   function together(byCode, codes, mon) {
-    const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0 };
+    const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };
     codes.forEach(c => {
       const w = week(byCode[c], mon); if (w.gaps === 7 && w.tgaps === 7) return;
       const y = week(byCode[c], lastYear(mon)); t.n++; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
-      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; }
+      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } }
       if (!w.tgaps && !y.tgaps) { t.tnow += w.t; t.twas += y.t; t.tcompared++; }
     });
     t.vs = t.was > 0 ? t.now / t.was - 1 : null; t.tvs = t.twas > 0 ? t.tnow / t.twas - 1 : null;
@@ -119,12 +120,12 @@
   /* ---------- showing it ---------- */
   const pct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v * 100)) + "%";
   const vs = (v, words) => v == null ? "" : `<b class="c-${root.LMTone ? root.LMTone.ly(v) : ""}">${pct(v)}</b>${words}`;
-  // a week with only some of its lottery or money orders loaded shows none of it, since a part would look like a drop
-  const lotto = t => t.nol ? "–" : usd(t.lo + t.li), money = t => t.nom ? "–" : usd(t.ma);
-  const extras = t => [!t.nol && `Lottery <b>${lotto(t)}</b>`, !t.nom && `Money orders <b>${money(t)}</b>`].filter(Boolean);
+  // a week with only some of its money orders loaded shows none of them, since a part would look like a drop
+  const orders = t => t.nom ? "–" : nf.format(t.mc);
+  // Money orders against last year. With only a handful last year a percent swings wildly (1 to 3 is +200%), so the two counts are given instead.
+  const FEW = 20;
+  const ordersVs = (t, words, short) => t.nom || !t.mcompared ? "" : t.mwas >= FEW ? vs(t.mnow / t.mwas - 1, words) : t.mcompared === t.n ? `${nf.format(t.mwas)} ${short ? "LY" : "last year"}` : `${nf.format(t.mnow)} vs ${nf.format(t.mwas)} ${short ? "LY" : "last year"}`;
   const missing = n => n ? `${n} ${n === 1 ? "day" : "days"} missing` : "";
-  // On a card: lottery on the left, money orders on the right, then any missing days on a line of their own. Nothing breaks mid-phrase; what doesn't fit moves down whole.
-  const extrasLine = t => { const L = extras(t); return L.length ? `<div class="foot" style="flex-wrap:wrap;row-gap:1px">${L.map(x => `<span>${x}</span>`).join("")}</div>` : ""; };
   const missingLine = (n, what) => n ? `<div class="foot"><span>${n} ${n === 1 ? "day" : "days"} of ${what} missing</span></div>` : "";
   const span = mon => `${day(mon)} to ${day(add(mon, 6))}`;
   const yearsFor = mons => mons.flatMap(m => [m, add(m, 6), lastYear(m), add(lastYear(m), 6)]).map(d => d.slice(0, 4));
@@ -132,7 +133,7 @@
   const tile = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   const avgTile = t => tile("Transactions a day", nf.format(t.day), `average, ${day(t.from)} to ${day(t.to)}`);
   const avgLine = (t, codes) => `<div class="foot"><span class="tmtip" tabindex="0" data-tip="${esc(`An average day, ${day(t.from)} to ${day(t.to)}, not last week's count.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`)}">Transactions a day <b>${nf.format(t.day)}</b></span><span>average</span></div>`;
-  const COVERS = "Counts sales with something other than gas in them. Pay-at-the-pump and gas-only customers aren't counted.";
+  const COVERS = "Counts sales with something other than gas in them. Lottery is included. Pay-at-the-pump and gas-only customers aren't counted.";
   const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], VIEW = "leadmi_cs_chart";
   const view = () => { try { return localStorage.getItem(VIEW) === "week" ? "week" : "day"; } catch (e) { return "day"; } };
@@ -168,18 +169,20 @@
     if (kind === "card") {
       const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
-      const line = (label, tip, v, ch, n) => `<div class="foot" style="flex-wrap:wrap;row-gap:1px"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} last week <b>${v}</b></span><span>${ch == null ? "" : `<span class="tmtip" tabindex="0" data-tip="${esc(`${label} vs the same week last year.` + some(n))}">${vs(ch, " vs LY")}</span>`}</span></div>`;
-      if (t.counted) return line("Transactions", "How many sales were rung up.", nf.format(t.t), t.tvs, t.tcompared) + `<div class="foot"><span>Inside sales <b>${usd(t.i)}</b></span></div>` + extrasLine(t) + missingLine(t.tgaps, "transactions");
-      return (avg ? avgLine(avg, codes) : "") + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), t.vs, t.compared) + extrasLine(t) + missingLine(t.gaps, "sales");
+      const line = (label, tip, v, ch, n) => `<div class="foot" style="flex-wrap:wrap;row-gap:1px"><span class="tmtip" tabindex="0" data-tip="${esc(`${span(mon)}.\n${tip}`)}">${label} <b>${v}</b></span>${ch ? `<span class="tmtip" tabindex="0" data-tip="${esc(`${n ? `${label} vs the same week last year.` + some(n) : "Last year's transactions for this week aren't loaded."}`)}">${ch}</span>` : ""}</div>`;
+      const wk = `<div class="foot"><span>Last week, ${span(mon)}</span></div>`;
+      const rest = (t.nom || !(t.mc || t.mwas) ? "" : line("Money orders", "How many money orders were sold.", orders(t), ordersVs(t, " vs LY", true), t.mcompared)) + line("Inside sales", "TXBL + NonTXBL. Gas isn't counted.", usd(t.i), vs(t.vs, " vs LY"), t.compared);
+      if (t.counted) return wk + line("Transactions", COVERS, nf.format(t.t), vs(t.tvs, " vs LY") || "no LY count yet", t.tcompared) + rest + missingLine(t.tgaps, "transactions");
+      return (avg ? avgLine(avg, codes) : "") + wk + rest + missingLine(t.gaps, "sales");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
     const back = avg ? Array.from({ length: +avg.to.slice(0, 4) - +avg.from.slice(0, 4) + 1 }, (_, k) => String(+avg.from.slice(0, 4) + k)) : [];
     const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
-    const seen = T.some(t => t.counted), change = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
-    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", nf.format(a.t), change(a.tvs, a.tgaps)) : avg ? avgTile(avg) : ""}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}${tile("Lottery", lotto(a), a.nol ? "not loaded for this week" : `online ${usd(a.lo)} · instant ${usd(a.li)}`)}${tile("Money orders", money(a), a.nom ? "not loaded for this week" : `${nf.format(a.mc)} sold · ${usd(a.mf)} in fees`)}</div>
+    const seen = T.some(t => t.counted), change = (v, n, none) => [vs(v, " vs last year") || none, missing(n)].filter(Boolean).join(" · ") || "&nbsp;";   // seen: these weeks have transaction counts
+    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", nf.format(a.t), change(a.tvs, a.tgaps, "no count from last year yet")) : avg ? avgTile(avg) : ""}${tile("Money orders sold", orders(a), a.nom ? "not loaded for this week" : ordersVs(a, " vs last year") || "&nbsp;")}${tile("Inside sales", usd(a.i), change(a.vs, a.gaps))}</div>
       <div class="sub" style="margin:0 0 10px">${span(mon)}. Inside sales are TXBL + NonTXBL. Gas isn't counted.</div>${avg ? chart(avg, wk, codes) : ""}
-      <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Inside sales</th><th>vs last year</th><th>Lottery</th><th>Money orders</th><th>Fees</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.counted ? nf.format(t.t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td>` : ""}<td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td><td>${lotto(t)}</td><td>${money(t)}</td><td>${t.nom ? "–" : usd(t.mf)}</td></tr>`).join("")}</tbody></table></div>`;
+      <div class="tbl-wrap"><table class="t cs-weeks"><thead><tr><th class="l">Week</th>${seen ? "<th>Transactions</th><th>vs last year</th>" : ""}<th>Money orders sold</th><th>vs last year</th><th>Inside sales</th><th>vs last year</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.gaps || (seen && t.tgaps) ? `<div class="sub">${seen ? [t.tgaps && "transactions: " + missing(t.tgaps), t.gaps && "sales: " + missing(t.gaps)].filter(Boolean).join(" · ") : missing(t.gaps)}</div>` : ""}</td>${seen ? `<td>${t.counted ? nf.format(t.t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td>` : ""}<td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td><td>${usd(t.i)}</td><td>${vs(t.vs, "") || "–"}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store sales
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading sales…</span></div></div>`;
@@ -189,6 +192,6 @@
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
   if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
-  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, readDoc: readYear, traffic, typical, slot, fill, week, weekly, chart, together, ordersVs, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);
