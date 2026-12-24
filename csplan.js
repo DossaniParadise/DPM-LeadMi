@@ -162,7 +162,7 @@
     const mix = d === 1 && mixed(P);
     const week = weekOf(P), V = vsCap(P);
     const hadDay = had ? had.reduce((a, b) => a + b, 0) : null, hadWeek = A ? WEEK.reduce((t, k) => t + A.by[k].reduce((a, b) => a + b, 0), 0) : null;
-    const T = root.LMTurnover, W = T && T.hrs ? T.hrs(code) : null, worked = W ? W.wk + (+W.sal || 0) : hadWeek;   // the same hours the card's badge uses
+    const T = root.LMTurnover, W = T && T.hrs ? T.hrs(code) : null, worked = W ? W.wk + (+W.sal || 0) : hadWeek, miss = W ? +W.miss || 0 : 0;   // the same hours the card's badge uses
     const tabs = GROUPS.map(g => `<button type="button" data-csplanday="${g.k}" data-code="${esc(code)}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
     const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null), tip = (D.per[h] || (had && had[h] >= 0.05)) ? tipAt(whoTip(code, gd, h)) : "";
@@ -176,7 +176,7 @@
       <tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td>${had ? `<td class="had">${nf1.format(hadDay)}</td>` : ""}</tr></tfoot></table></div>
       ${mix ? `<p class="csp-note c-warn">Monday to Thursday aren't the same in this saved plan. This shows Monday; the week counts each day as saved. Open Edit to choose which day Mon–Thu uses.</p>` : ""}
-      ${lines([dayRow(d, D), weekRow(week), worked != null ? ["Week, punches", Math.round(worked), "hours worked, an average week"] : null].concat(limitRows(V, worked)))}${money}
+      ${lines([dayRow(d, D), weekRow(week), worked != null ? ["Week, punches", Math.round(worked), "hours worked, an average week"] : null].concat(limitRows(V, worked, miss)))}${money}
       ${P.pos.some(p => p.s) && mgrWords(code) ? `<div class="csp-src">${esc(mgrWords(code))}</div>` : ""}
       ${P.file || P.byName ? `<div class="csp-src">${P.file ? "From " + esc(P.file) : ""}${P.byName ? `${P.file ? ", " : ""}last saved by ${esc(P.byName)}` : ""}${P.at ? " on " + esc(new Date(P.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) : ""}.</div>` : ""}`;
   }
@@ -186,10 +186,10 @@
   const dayRow = (d, D) => [d === 1 ? "Each Mon–Thu day" : gName(d), D.hourly, `hourly hours${D.hours !== D.hourly ? ` · ${D.hours} with salaried` : ""}`];
   const weekRow = w => ["Week, plan", w.hourly, `hourly hours${w.hours !== w.hourly ? ` · ${w.hours} with salaried` : ""}`];
   // the plan against the limit, and (worked: hours punched in an average week, salaried included) the punches against it, as the card's badge says
-  const limitRows = (V, worked) => !V ? [["Limit", "", '<span class="csp-note">No hours limit set yet</span>']] : [
+  const limitRows = (V, worked, miss) => !V ? [["Limit", "", '<span class="csp-note">No hours limit set yet</span>']] : [
     ["Limit", V.cap, `a week${V.sal ? ` · ${V.h} hourly + the manager's ${V.sal}` : ""}`],
     ["Plan vs limit", V.over > 0 ? V.over : V.over < 0 ? -V.over : "", V.over > 0 ? "hours over" : V.over < 0 ? "hours to spare" : "right at it", V.over > 0 ? "c-bad" : ""],
-    worked != null ? (x => ["Punches vs limit", x.d || "", x.k === "at" ? `at it (within ${Math.round(HRS.AT * 100)}%)` : `hours ${x.k}`, x.k === "over" ? "c-bad" : x.k === "under" ? "c-warn" : ""])(side(worked, V.cap)) : null];
+    worked != null ? (x => ["Punches vs limit", x.d || "", (x.k === "at" ? `at it (within ${Math.round(HRS.AT * 100)}%)` : `hours ${x.k}`) + (miss ? ` · <span class="csp-low">⚠ reads low: ${miss} shift${miss === 1 ? "" : "s"} missing a clock time</span>` : ""), x.k === "over" ? "c-bad" : x.k === "under" ? "c-warn" : ""])(side(worked, V.cap)) : null];
   const role = () => S().role || "", csAdmin = () => typeof root.isAdmin === "function" && root.isAdmin() && (typeof root.adminScope !== "function" || root.adminScope() !== "bk");
   const mine = code => !S()._sim && !!code;   // the page only shows people their own stores, and firestore.rules checks the store again on save; "View as" can't save
   // Who sets the weekly limit: admins for C-stores, and anyone an admin ticks in Settings → People & access (config/cs_limits). firestore.rules checks the same.
@@ -225,9 +225,10 @@
       `Limit: ${V.cap} hours${V.sal ? ` (${V.h} hourly + the manager's ${V.sal})` : ""}`,
       `Difference: ${x.k === "at" ? `at the limit (within ${Math.round(HRS.AT * 100)}%)` : `${x.d} ${x.k}`}`].join("\n")
       + (V.sal && !sal ? "\nNo salaried punches in those weeks, so the manager's hours show as not worked." : "") + by
-      + "\nShifts with no clock-out aren't counted. Click to sort the stores by this.";
+      + (W.miss ? `\n⚠ ${W.miss} shift${W.miss === 1 ? "" : "s"} in those weeks ${W.miss === 1 ? "is" : "are"} missing a clock-in or clock-out and ${W.miss === 1 ? "isn't" : "aren't"} counted, so worked hours read low.` : "")
+      + "\nClick to sort the stores by this.";
     // data-rank: cardsort.js sorts the cards by it, most over first; stores with no plan or limit have no badge and go last
-    s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-rank="hours vs limit" data-rankv="${Math.round(all - V.cap)}" data-tip="${esc(tip)}">${esc(text)}</span>`;
+    s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-rank="hours vs limit" data-rankv="${Math.round(all - V.cap)}" data-tip="${esc(tip)}">${esc(text)}${W.miss ? ' <span class="csp-low" aria-label="reads low: shifts missing a clock time">⚠</span>' : ""}</span>`;
     if (root.LMSort && root.LMSort.dress) root.LMSort.dress(s.closest("[data-sortable]"));   // the badge arrives after the cards are drawn
   }
   function badgeFill(s, P) {
@@ -265,7 +266,7 @@
       .csp .tot{font-weight:800;color:var(--ink);background:var(--surface-2)}.csp .had{font-weight:800}
       .csp td.had.lo{background:var(--bad-bg);color:var(--bad)}.csp td.had.hi{background:var(--warn-bg);color:var(--warn)}.csp td.had.ok{color:var(--ok)}
       .csp tfoot td{font-weight:800;color:var(--ink);background:var(--surface-2);border-bottom:0}
-      .csp td[data-tip]{cursor:help}.csp td[data-tip]:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+      .csp td[data-tip]{cursor:help}.csp-low{color:var(--warn);font-weight:700}.pill .csp-low{color:inherit}.csp td[data-tip]:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
       .csp-lines{display:grid;grid-template-columns:10.5em 5.5em minmax(0,1fr);gap:3px 10px;margin-top:10px;font-size:.86rem;color:var(--ink-2);align-items:baseline}
       .csp-lines .n{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}.csp-lines .n.c-bad,.csp-lines .w.c-bad{color:var(--bad)}.csp-lines .n.c-warn,.csp-lines .w.c-warn{color:var(--warn)}.csp-src{color:var(--muted);font-size:.76rem;margin-top:6px}
       .cspm{position:fixed;inset:0;background:rgba(20,16,74,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:3vh 2vw;overflow:auto}
