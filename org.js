@@ -187,7 +187,7 @@
   // true where everything on screen is C-stores: a tab then draws this ladder alone, without its BK numbers on top
   const atCs = () => stores().length > 0 && csOnly(at().here);
   // the whole view for a tab standing on C-stores
-  function csView(el) { const h = chart({}); el.innerHTML = el.closest(".stf") ? h : `<div class="stf">${h}</div>`; bind(el); }   // .stf: Bench Plan's boxes and cards, on every tab
+  function csView(el) { const S = root.LeadMiStaffing; if (S && S.csHold && S.csHold(el)) return; const h = chart({}); el.innerHTML = el.closest(".stf") ? h : `<div class="stf">${h}</div>`; bind(el); if (S && S.csBind) S.csBind(el); }   // .stf: Bench Plan's boxes and cards, on every tab
   function chart(opts) {
     const A = at(), p = A.place, o = withCs(opts);
     const cls = o.leafClass ? " " + o.leafClass : "";

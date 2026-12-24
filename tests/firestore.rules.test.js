@@ -132,6 +132,19 @@ test("high potential: GMs, DMs and Directors flag people below them at their own
   await assertFails(setDoc(doc(dmNE(), "bench", "d101"), { code: "R" }, { merge: true }));                           // still not an editor
 });
 
+test("C-stores: a District Manager reads and flags people at their own C-stores only, and a C-store admin writes notes there", async () => {
+  const cdm = as("coach", ["", "PQS05"], { lmEmail: "cdm@x.com" }), cad = as("admin", ["", "PQS05", "PQS06"], { lmScope: "cstore", lmEmail: "cadmin@x.com" }), who = { name: "A One", role: "Team Member" };
+  const hp = { hipo: true, hipoBy: "cdm@x.com", hipoName: "Someone", hipoAt: Date.now(), hipoLvl: "tm", updatedAt: Date.now() };
+  await assertSucceeds(setDoc(doc(cdm, "bench", "cs_PQS05_a-one"), { fmStore: "PQS05", ...who, ...hp }));
+  await assertSucceeds(getDocs(query(collection(cdm, "bench"), where("fmStore", "in", ["PQS05"]))));
+  await assertFails(setDoc(doc(cdm, "bench", "cs_PQS06_a-one"), { fmStore: "PQS06", ...who, ...hp }));
+  await assertFails(setDoc(doc(cdm, "bench", "cs_PQS05_a-one"), { comments: "x" }, { merge: true }));   // not an editor
+  await assertSucceeds(setDoc(doc(cad, "bench", "cs_PQS06_a-one"), { fmStore: "PQS06", ...who, comments: "x" }));
+  const cgm = as("manager", ["PQS05"], { lmEmail: "cgm@x.com" });   // the store's own login
+  await assertFails(getDoc(doc(cgm, "bench", "cs_PQS05_a-one"))); await assertFails(getDocs(query(collection(cgm, "bench"), where("fmStore", "in", ["PQS05"]))));
+  await assertFails(setDoc(doc(cgm, "bench", "cs_PQS05_a-one"), { ...hp, hipoBy: "cgm@x.com" }, { merge: true })); await assertFails(setDoc(doc(cgm, "bench", "cs_PQS05_b-two"), { fmStore: "PQS05", ...who, ...hp, hipoBy: "cgm@x.com" }));
+  await assertFails(setDoc(doc(cad, "bench", "d101"), { comments: "x" }, { merge: true }));   // not a Burger King
+});
 test("not right now: GMs, DMs and Directors switch a could-move-up flag at their own stores, and change nothing else", async () => {
   const mu = (email, no, o) => Object.assign({ moveUpNo: no, moveUpBy: email, moveUpName: "Someone", moveUpAt: Date.now(), updatedAt: Date.now() }, o);
   const dmNE = () => as("coach", ["", "101", "102"], { lmEmail: "dm2@x.com" });
