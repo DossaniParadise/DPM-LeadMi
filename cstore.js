@@ -144,7 +144,7 @@
   const T = () => root.LMTurnover, badges = (n, open) => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.rows(n, null, open) : "") : root.LMDmCard ? dmRows(n, open) : "";
   function dmRows(n, open) {
     const R = root.LMDmCard.shared(n, T() ? T().shift : () => null), c = onBench() ? root.LeadMiStaffing.csCounts(codes(n)) : {};
-    R.turn.push(c.risk || null); return root.LMDmCard.html(R, [c.ready, c.promo], open);
+    R.out = [c.out || null]; R.turn.push(c.risk || null); return root.LMDmCard.html(R, [c.ready, c.promo], open);
   }
   const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
   const row = b => /class="dmc/.test(b) ? b : `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;

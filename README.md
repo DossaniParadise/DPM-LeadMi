@@ -70,6 +70,7 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - Tests: `node --test tests/turnover.test.js`.
 
 **Auto-filled clock times** (`autofill.js`): HR can have Paycom fill in the same shift every day for certain people. An "Auto-filled?" tag on a person's card, with the reason on hover, marks someone with 8 or more shifts in the latest 6 weeks when at least 9 in 10 start at the same exact minute with both ends on a quarter hour, or (C-stores) have hours but no clock times. The store gets a tag when half its hours or more come from flagged people. District Managers, Directors and admins see it.
+- `csteam.js` uses that same run for three more things Burger King has: each hourly person's usual shift, floaters, and salaried managers not clocking in. They're saved as `team` in the same record (names, stores, hours and days, never pay). Weekdays with no manager hours in Settings, and time off, don't count against a manager; Settings apply when the page is drawn.
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
