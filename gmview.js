@@ -1,6 +1,6 @@
 /* LeadMi: what a store's own GM sees. One short page and no tabs, for C-store GMs; a Burger King GM still gets the tabs.
    It has only what a GM can act on today:
-     Next 7 days     expected transactions and weather (cstore-forecast.js), without suggested hours
+     Next 7 days     expected transactions and weather (cstore-forecast.js)
      Fix in Paycom   punches from the last 30 days with a clock-in or clock-out missing
      Your team       who works there, by job, and how long they've been with us
      Last week       transactions, inside sales and money orders sold, against the same week last year

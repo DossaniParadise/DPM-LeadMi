@@ -55,7 +55,7 @@ The database enforces the store limits (see Database rules). It also enforces tw
 
 **Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
 
-**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab: transactions, and hours from the C-store labor rule. The formula and how it was tested are at the top of the file.
+**C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Sales tab, in transactions. It suggests no hours: C-stores have no staffing rule yet. The formula and how it was tested are at the top of the file.
 - Needs daily transaction counts from the last 28 days (Sales → Import).
 - Weather comes from `api/weather.js` on the Vercel project `dpm-leadmi`, which reads NOAA's public forecast. It is asked for a date only, never a store. Without it, the forecast uses counts alone and says so.
 - Ice and snow only show a warning; they don't change the numbers.
