@@ -143,7 +143,7 @@
   const isKit = p => /kitchen|deli|cook/i.test(p.n), shade = p => isKit(p) ? "kit" : p.s ? "sal" : "";
   const cell = (v, p, open, attr) => { const shut = !v && isKit(p) && open; return `<td class="${v ? "on " + shade(p) : shut ? "shut" : ""}${attr ? " cell" : ""}"${attr || ""}>${v || (shut ? "Closed" : "")}</td>`; };   // open: someone is on at the store that hour
   /* Who usually works an hour on a day tab, from the same 6 full weeks of punches (turnover.js, csWho): names with how many of those days
-     they were on, most often first. Punches don't say which position someone filled, so it's who works the hour, not who is Cashier 1.
+     they were on, most often first. Punches don't say which position someone filled, so it shows on the Plan and Punches columns, not on a position's.
      Names only; the plan is on the store page, which only people who see that store's staff can open. */
   const WHO_MAX = 8;
   function whoTip(code, days, h) {
@@ -153,7 +153,7 @@
     const of = days.length * 6, unit = days.length > 1 ? "Mon–Thu days" : DOW[days[0]] + "s";
     const head = `Usually on ${label(h)}, ${unit}, ${day(W.from)} – ${day(W.to)}:`;
     if (!L.length) return `${head}\nNobody punched in this hour.`;
-    return `${head}\n${L.slice(0, WHO_MAX).map(([k, c]) => `${W.names[k]}, ${c} of ${of}`).join("\n")}${L.length > WHO_MAX ? `\nand ${L.length - WHO_MAX} more` : ""}\nFrom punches, which don't say which position someone filled.`;
+    return `${head}\n${L.slice(0, WHO_MAX).map(([k, c]) => `${W.names[k]}, ${c} of ${of}`).join("\n")}${L.length > WHO_MAX ? `\nand ${L.length - WHO_MAX} more` : ""}`;
   }
   const tipAt = tip => tip ? ` data-tip="${esc(tip)}" tabindex="0"` : "";
   function view(code, P, A, pay) {
@@ -166,7 +166,7 @@
     const tabs = GROUPS.map(g => `<button type="button" data-csplanday="${g.k}" data-code="${esc(code)}" class="${g.k === d ? "on" : ""}">${g.n}</button>`).join("");
     const head = P.pos.map(p => `<th>${esc(p.n)}${p.s ? '<span class="s">salaried</span>' : isKit(p) ? '<span class="s">closed when empty</span>' : ""}</th>`).join("");
     const body = ROWS.map(h => { const t = tone(D.per[h], had ? had[h] : null), tip = (D.per[h] || (had && had[h] >= 0.05)) ? tipAt(whoTip(code, gd, h)) : "";
-      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => g[h] ? cell(g[h], P.pos[i], D.per[h] > 0).replace("<td ", `<td${tip} `) : cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot">${D.per[h] || ""}</td>${had ? `<td class="had ${t}"${had[h] >= 0.05 ? tip : ""}>${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
+      return `<tr><td class="hr">${label(h)}</td>${G.map((g, i) => cell(g[h], P.pos[i], D.per[h] > 0)).join("")}<td class="tot"${tip}>${D.per[h] || ""}</td>${had ? `<td class="had ${t}"${had[h] >= 0.05 ? tip : ""}>${had[h] >= 0.05 ? nf1.format(had[h]) : ""}</td>` : ""}</tr>`; }).join("");
     const money = pay && pay.rate > 0 ? (() => { const dl = D.hourly * pay.rate, wk = week.hourly * pay.rate, mo = wk * 4 + (+pay.salary || 0) + (+pay.benefits || 0);
       return lines([[`Labor, ${d === 1 ? "each Mon–Thu day" : gName(d)}`, usd(dl), ""], ["Labor, week", usd(wk), ""], ["Labor, month", usd(mo), ""]], ` data-tip="Only admins with pay access see this.\nHourly hours × the average pay rate of ${esc(usd(pay.rate * 100).replace("$", "$").replace(/(\d\d)$/, ".$1"))}; a month is 4 weeks${pay.salary ? ", plus the manager's salary" : ""}${pay.benefits ? " and tax and benefits" : ""}."`); })() : "";
     const off = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "lo").length : 0, over = had ? ROWS.filter(h => tone(D.per[h], had[h]) === "hi").length : 0;
@@ -219,8 +219,16 @@
   function hrsFill(s, P) {
     const V = vsCap(P), T = root.LMTurnover, W = T && T.hrs ? T.hrs(s.dataset.csphrs) : null; s.innerHTML = ""; if (!V || !W) return;
     const sal = +W.sal || 0, all = W.wk + sal, x = side(all, V.cap), text = x.k === "at" ? "Hours at limit" : `${x.d} hrs ${x.k} limit`;
-    const tip = `People worked ${Math.round(all)} hours in an average week (${W.n} full weeks of punches, ${day(W.from)} – ${day(W.to)})${sal ? `: ${Math.round(W.wk)} hourly and ${Math.round(sal)} salaried` : ""}.\nThe store's weekly limit is ${capOf(V)}.${V.sal && !sal ? "\nNo salaried punches in those weeks, so the manager's hours show as not worked." : ""}\nWithin ${Math.round(HRS.AT * 100)}% of the limit counts as at it.`;
-    s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
+    const by = P.cap && (P.cap.byName || P.cap.at) ? `\nThe ${V.h} was set${P.cap.byName ? ` by ${P.cap.byName}` : ""}${P.cap.at ? ` on ${new Date(P.cap.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}${P.file ? `, with the labor module ${P.file}` : ""}.` : "";
+    const tip = [`An average week, ${day(W.from)} – ${day(W.to)} (${W.n} full weeks of punches):`,
+      `Worked: ${Math.round(all)} hours${sal ? ` (${Math.round(W.wk)} hourly + ${Math.round(sal)} salaried)` : ""}`,
+      `Limit: ${V.cap} hours${V.sal ? ` (${V.h} hourly + the manager's ${V.sal})` : ""}`,
+      `Difference: ${x.k === "at" ? `at the limit (within ${Math.round(HRS.AT * 100)}%)` : `${x.d} ${x.k}`}`].join("\n")
+      + (V.sal && !sal ? "\nNo salaried punches in those weeks, so the manager's hours show as not worked." : "") + by
+      + "\nShifts with no clock-out aren't counted. Click to sort the stores by this.";
+    // data-rank: cardsort.js sorts the cards by it, most over first; stores with no plan or limit have no badge and go last
+    s.innerHTML = `<span class="pill ${x.k === "over" ? "bad" : x.k === "at" ? "ok" : "warn"} tmtip" style="text-decoration:none" tabindex="0" data-rank="hours vs limit" data-rankv="${Math.round(all - V.cap)}" data-tip="${esc(tip)}">${esc(text)}</span>`;
+    if (root.LMSort && root.LMSort.dress) root.LMSort.dress(s.closest("[data-sortable]"));   // the badge arrives after the cards are drawn
   }
   function badgeFill(s, P) {
     const V = vsCap(P), w = P ? weekOf(P).hours : 0;
