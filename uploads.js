@@ -109,8 +109,7 @@
     const box = $("setPaneUploads"); if (!box) return;
     if (!isAdminNow()) { box.innerHTML = `<p class="muted" style="font-size:.8rem;">Only admins upload files.</p>`; return; }
     const list = await items();
-    box.innerHTML = `<div class="sect" style="margin-top:0;">Upload schedule ${root.tipHtml ? tipHtml("What to upload and when. Weekly files cover the week that just ended (Monday to Sunday); the monthly file covers last month. Admins see a reminder under the header until everything due is in.") : ""}</div>
-      <div class="tbl-wrap"><table class="t upl"><thead><tr><th class="l">File</th><th class="l">When</th><th class="l">Covers</th><th class="l">Loaded through</th><th class="l">Status</th><th class="l"></th></tr></thead><tbody>
+    box.innerHTML = LMSettings.block("Upload schedule", "What to upload and when.\nWeekly files cover the week that just ended (Monday to Sunday); the monthly file covers last month.\nAdmins see a reminder under the header until everything due is in.", `<div class="tbl-wrap"><table class="t upl"><thead><tr><th class="l">File</th><th class="l">When</th><th class="l">Covers</th><th class="l">Loaded through</th><th class="l">Status</th><th class="l"></th></tr></thead><tbody>
       ${list.map(x => `<tr><td class="l"><b>${esc(x.label)}</b><div class="sub">${esc(x.file)}</div></td><td class="l">${esc(x.every)}</td><td class="l">${esc(x.window)}</td>
         <td class="l">${x.loaded ? esc(fmt(x.loaded)) : '<span class="muted">nothing yet</span>'}</td>
         <td class="l">${x.done ? `<span class="pill ok">Done</span> <span class="sub">next ${esc(fmtS(x.nextDue))}</span>` : x.dueNow ? `<span class="pill bad">Due ${esc(fmtS(x.need.dueOn))}</span>` : `<span class="pill na">Next ${esc(fmtS(x.nextDue))}</span>`}</td>
@@ -118,7 +117,7 @@
       ${(() => { const H = (root.LM || {}).hrFile; return `<tr><td class="l"><b>HR report</b><div class="sub">Advanced Report Writer .xlsx: start dates</div></td><td class="l">When it changes</td><td class="l">Everyone on it</td>
         <td class="l">${H && H.at ? esc(fmt(ymd(new Date(H.at)))) : '<span class="muted">nothing yet</span>'}</td><td class="l">${H ? `<span class="pill ok">Loaded</span>` : `<span class="pill na">Not loaded</span>`}</td>
         <td class="l"><button class="btn xs" onclick="closeModal('setModal');openLaborImport()">⬆ Upload</button></td></tr>`; })()}
-      </tbody></table></div>`;
+      </tbody></table></div>`);
   }
 
   /* ---------- the right import for each file ---------- */
@@ -167,7 +166,7 @@
   }
   function clear() { waiting = null; asking++; note(""); }
 
-  function refresh() { banner(); if ($("setModal") && $("setModal").classList.contains("active")) pane(); }
+  function refresh() { banner(); if (LMSettings.showing("uploads")) pane(); }
   root.LMUploads = { refresh, items, pane, periods, KNOWN, importer: (k, m) => { IMP[k] = m; }, sort, next, clear };
   root.labWeeklyPrompt = refresh;   // labor.js and sales.js call this after data loads or an import
   root.addEventListener("leadmi-data", () => setTimeout(refresh, 300));

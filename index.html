@@ -255,8 +255,6 @@ window.lmWait = (() => {
   .modal .mb { padding: 14px; overflow-y: auto; }
   .modal .mf { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); }
   .x { background: none; border: none; font-size: 1.2rem; color: var(--muted); }
-  .set-tabs { margin: 10px 18px 2px; flex: none; align-self: flex-start; }
-  .set-act { font-size: .78rem; color: var(--ink-2, #334155); margin: 2px 0 8px; }
   /* one ladder on every tab (org.js) */
   .org-num { color: var(--muted); font-weight: 600; }
   .org-crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 0 0 8px; }
@@ -291,13 +289,6 @@ window.lmWait = (() => {
   .org-people .leaf::before { display: none; }
   .focus .foot { font-size: .8rem; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; }
   .tmtip { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-  .set-pane { display: none; } .set-pane.on { display: block; }
-  .ed-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 8px; }
-  .ed-group { position: sticky; top: 0; background: var(--tint, #f3f2fb); font-size: .66rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 10px; }
-  .ed-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: .8rem; cursor: pointer; }
-  .ed-row input { width: 16px; height: 16px; flex: none; } .ed-row .edw { flex: 1; min-width: 0; } .ed-row .edw span { display: block; font-size: .7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-  .ed-row select { flex: none; width: auto; font-size: .74rem; padding: 4px 6px; }
-  .ed-row .tagx { font-size: .68rem; font-weight: 700; color: var(--muted); } .ed-row input:checked ~ .tagx { color: var(--ok, #047857); }
   .fg { margin-bottom: 10px; } .fg label { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
   .fg input, .fg select { width: 100%; }
   .err { color: var(--bad); font-size: .76rem; margin-top: 6px; min-height: 1em; }
@@ -356,15 +347,6 @@ window.lmWait = (() => {
   .tag.missing { background: var(--bad-bg); color: var(--bad); } .tag.migrate { background: #ede9fe; color: #5b21b6; } .tag.gone { background: var(--line); color: var(--muted); }
   .tag.add { background: var(--ok-bg); color: var(--ok); } .tag.rem { background: var(--bad-bg); color: var(--bad); } .tag.chg { background: var(--warn-bg); color: var(--warn); }
   .sync-ok { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: 10px 14px; font-weight: 700; text-align: center; }
-  /* settings */
-  .req-grid { display: grid; grid-template-columns: 180px repeat(var(--n, 7), minmax(70px, 1fr)); gap: 2px; font-size: .74rem; align-items: center; }
-  .req-grid .h { font-weight: 800; text-align: center; font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 2px; }
-  .req-grid .c { text-align: center; padding: 4px 0; background: var(--surface-2); border-radius: 4px; }
-  .req-grid .c input { width: 16px; height: 16px; accent-color: var(--navy); }
-  .req-grid .n { font-weight: 600; padding: 4px 6px; }
-  .cm-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: .8rem; } .cm-who { flex: 1 1 200px; }
-  .cm-row select { padding: 5px 6px; } .cm-hrs { display: none; flex-wrap: wrap; gap: 6px 14px; flex: 1 1 100%; } .cm-row.set .cm-hrs { display: flex; } .cm-hrs input { width: 64px; padding: 4px 6px; } .cm-own { margin: 0 0 10px 16px; font-size: .78rem; } .cm-own summary { cursor: pointer; padding: 4px 0; color: var(--muted); }
-  .cert-row { display: grid; grid-template-columns: 1fr 110px 36px; gap: 6px; margin-bottom: 6px; align-items: center; }
 
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px); background: #111827; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 600; z-index: 4000; opacity: 0; pointer-events: none; transition: all .18s; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -402,7 +384,6 @@ window.lmWait = (() => {
     .meter .pct { font-size: .85rem; min-width: 40px; }
     .anc { font-size: .72rem; padding: 4px 10px; }
     .modal .mb { padding: 10px; }
-    .req-grid { font-size: .66rem; grid-template-columns: 120px repeat(var(--n, 7), minmax(50px, 1fr)); overflow-x: auto; }
     .kv { grid-template-columns: 76px 1fr; }
     .detail { max-height: 80dvh; padding: 14px; }
   }
@@ -473,7 +454,6 @@ window.lmWait = (() => {
     .modal .mf .btn { flex: 1 1 auto; }
     .gate { align-items: flex-start; overflow-y: auto; padding: 24px 14px; }
     .gate .box { margin: auto 0; padding: 24px 18px; }
-    .cert-row { grid-template-columns: 1fr 90px 36px; }
 
     /* ---- Labor tab ---- */
     body .lab .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: end; }
@@ -544,10 +524,6 @@ window.lmWait = (() => {
     body .lab .filters .fg:has(#labPeriod) select { flex: 1 1 auto; min-width: 0; }
     body .lab .filters .fg:has(#labPeriod) .btn { width: 44px !important; min-height: 40px; flex: none; font-size: 1.1rem; }
     .modal.wide { height: 94dvh; } .modal.wide .mb { flex: 1 1 auto; }
-    .set-tabs { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 10px 2px; align-self: stretch; border-radius: 12px; overflow: hidden; }
-    .set-tabs button { text-align: center; justify-content: center; }
-    .cert-row > * { min-width: 0; }
-    .cert-row[style*="150px"] { grid-template-columns: 110px minmax(0, 1fr) 36px !important; }
   }
   /* ---- phones: tables become cards. No sideways scrolling: each row is a card, its first cell the title,
      the other cells label/value pairs (labels come from the column headers, see phoneCards()). ---- */
@@ -811,122 +787,6 @@ Roster, certificates, talent notes, bench plans and labor history are saved in L
     </div>
   </div>
 </div>
-<div class="backdrop" id="setModal">
-  <div class="modal wide">
-    <div class="mh"><h3>Settings</h3><button class="btn primary admin-only" id="setTune" style="margin-left:auto;margin-right:8px" onclick="closeModal('setModal'); if (window.LMOpenTuner) LMOpenTuner();" title="How many people LeadMi asks each store for: weekly sales, hours, or a blend. Admins only.">Tune people formula</button><button class="btn all-admin-only" id="setCsTune" style="margin-right:8px" onclick="closeModal('setModal'); if (window.LMCLabor) LMCLabor.open();" title="Hours each C-store needs from its transactions by hour, tuned from stores you pick. All-stores admins only.">Tune C-store labor</button><button class="x" onclick="closeModal('setModal')">×</button></div>
-    <div class="set-tabs seg" id="setTabs">
-      <button data-pane="access" onclick="setPane('access')">People &amp; access</button>
-      <button data-pane="uploads" onclick="setPane('uploads')" class="all-admin-only">Uploads</button>
-      <button data-pane="certs" onclick="setPane('certs')">Certificates</button>
-      <button data-pane="stores" onclick="setPane('stores')">Stores</button>
-      <button data-pane="sales" onclick="setPane('sales')">Sales history</button>
-      <button data-pane="homes" onclick="setPane('homes')" class="admin-only">Home ZIPs</button>
-      <button data-pane="spell" onclick="setPane('spell')" class="admin-only">Name spelling</button>
-    </div>
-    <div class="mb">
-      <div class="set-pane" data-pane="certs">
-      <div class="sect" style="margin-top:0;">Certificate catalog <span class="itip" tabindex="0" role="img" aria-label="Each certificate has a name and how long it stays valid (months; blank = never expires). Deleting one removes the requirement — already-uploaded files stay attached under &quot;Other certificates&quot;." data-tip="Give each certificate a name and how many months it stays valid.
-Leave months blank if it never expires.
-Deleting one removes the requirement. Files already uploaded stay under &quot;Other certificates&quot;.">i</span></div>
-      <div id="certRows"></div>
-      <button class="btn xs" onclick="addCertRow()">+ Add certificate</button>
-
-      <div class="sect">Required by position <span class="itip" tabindex="0" role="img" aria-label="Tick what each position must hold. &quot;In training&quot; people follow their position&#x27;s row unless a trainee row is ticked differently." data-tip="Tick the certificates each position must hold.
-People in training follow their position&#x27;s row, unless you tick the trainee row differently.">i</span></div>
-      <div id="reqGrid"></div>
-
-      <div class="sect">Compliance thresholds</div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:.78rem;align-items:center;">
-        <label>Expiring soon = within <input id="sWarnDays" type="number" style="width:70px;padding:4px 6px;"> days</label>
-        <label>Green at ≥ <input id="sGreen" type="number" style="width:60px;padding:4px 6px;">%</label>
-        <label>Amber at ≥ <input id="sAmber" type="number" style="width:60px;padding:4px 6px;">%</label>
-      </div>
-
-      </div>
-      <div class="set-pane" data-pane="stores">
-      <div class="sect" style="margin-top:0;">Store number aliases <span class="itip" tabindex="0" role="img" aria-label="When payroll&#x27;s store number differs from FindMi&#x27;s, map it here. Name matches are applied automatically and listed below so you can confirm them; unmatched roster stores are pre-filled for you to pick a FindMi store." data-tip="Use this when payroll&#x27;s store number is different from FindMi&#x27;s.
-Matches by name are made for you and listed below. Check them.
-For stores that didn&#x27;t match, pick the FindMi store.">i</span></div>
-      <div id="aliasRows"></div>
-      <button class="btn xs" onclick="addAliasRow()">+ Add alias</button>
-      <div class="sect">Old C-store names <span class="itip" tabindex="0" role="img" aria-label="What this is" data-tip="Files can still use a name a C-store had before.
-Type that name, pick today's store and save. Then load the file again.
-Names from the last upload that no store matched are listed for you.">i</span></div>
-      <div id="csNameRows"></div>
-      <button class="btn xs" onclick="addCsNameRow()">+ Add old name</button>
-      <div class="sect">Manager hours at C-stores <span class="itip" tabindex="0" role="img" aria-label="What this is" data-tip="How long a manager should be on the clock each day.
-Every &quot;no manager&quot; alert follows this.
-Around the clock: the alert looks at every shift.
-Set hours: a day counts as short when managers worked under 80% of its hours. A day set to 0 never alerts.
-Open Stores that differ to give one store its own hours.">i</span></div>
-      <div id="csMgrRows"></div>
-      <p class="set-act">Click <b>Save settings</b> to apply.</p>
-
-      </div>
-      <div class="set-pane" data-pane="access">
-      <input type="hidden" id="sView"><input type="hidden" id="sEdit">
-      <div class="sect" style="margin-top:0;">Admins <span class="itip" tabindex="0" role="img" aria-label="Admins see home ZIPs, and pay if it is on below, and can edit, for the stores you pick here. Only admins for all stores can upload files, sync FindMi or open Settings. Untick someone to end their admin access; they go back to their FindMi role. Changes here save right away." data-tip="Admins see home ZIPs, and pay if it's on below, and can edit, for the stores you pick.
-Only all-stores admins can upload files, sync FindMi or open Settings.
-Untick someone to end their admin access. They go back to their FindMi role.
-Changes save right away.">i</span></div>
-      <p class="set-act">Saves <b>right away</b>.</p>
-      <div id="admList" class="ed-list"></div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><select id="admPick" aria-label="Person to make an admin" style="flex:1 1 210px;min-width:0;"></select><select id="admScope" aria-label="Stores they are admin for"></select><button class="btn xs" id="admAdd" onclick="addAdmin()">+ Make admin</button></div>
-      <div class="err" id="admErr"></div>
-      <div class="sect">Salaries <span class="itip" tabindex="0" role="img" aria-label="Only admins ever see what someone earns, at Burger Kings and C-stores alike. Turn this off to hide salaries and hourly rates from every admin except IT Support. Only IT Support can change it. It saves right away." data-tip="Only admins ever see what someone earns, at Burger Kings and C-stores alike.
-Off hides salaries and hourly rates from every admin except IT Support.
-Only IT Support can change this. It saves right away.">i</span></div>
-      <div class="ed-list"><label class="ed-row"><input type="checkbox" id="paySwitch" onchange="savePaySwitch(this)"><span class="edw">Admins can see salaries<span>Salaries and hourly rates, in both divisions</span></span><span class="tagx" id="payTag"></span></label></div>
-      <div class="err" id="payErr"></div>
-      <div class="sect">Who can edit <span class="itip" tabindex="0" role="img" aria-label="Everyone is view only unless you tick them here. Admins can always edit. Editors can change certificates, talent notes and bench plans for the stores they can see. Changes apply when you click Save settings." data-tip="Everyone is view only unless you tick them here. Admins can always edit.
-Editors can change certificates, talent notes and bench plans for their own stores.
-Click Save settings to apply.">i</span></div>
-      <p class="set-act">Click <b>Save settings</b> to apply.</p>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;"><input type="search" id="edSearch" placeholder="Search people or stores" oninput="filterEditors(this.value)" style="flex:1;min-width:180px;"><span class="sub" id="edCount" style="font-size:.74rem;"></span></div>
-      <div id="edList" class="ed-list"></div>
-      <div id="pwSection"><div class="sect">Sign-in passwords <span class="itip" tabindex="0" role="img" aria-label="Change a role&#x27;s password here when FixMi&#x27;s changes. Leave a box blank to keep it. Only a hash is saved." data-tip="Change a role&#x27;s password here when FixMi&#x27;s changes.
-Leave a box blank to keep it.
-Only a scrambled copy (hash) is saved.">i</span></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div class="fg"><label>Overwatch (admin)</label><input type="password" id="spAdmin" autocomplete="new-password"></div>
-        <div class="fg"><label>Director</label><input type="password" id="spDirector" autocomplete="new-password"></div>
-        <div class="fg"><label>District Manager</label><input type="password" id="spCoach" autocomplete="new-password"></div>
-        <div class="fg"><label>Support</label><input type="password" id="spSupport" autocomplete="new-password"></div>
-        <div class="fg"><label>Viewer</label><input type="password" id="spViewer" autocomplete="new-password"></div>
-        <div class="fg"><label>Store password prefix / suffix</label><div style="display:flex;gap:6px;"><input id="spPre" autocomplete="off"><input id="spSuf" autocomplete="off"></div></div>
-      </div>
-      <div class="err" id="spErr"></div>
-      <button class="btn xs" onclick="saveAuthSetup('sp')">Update sign-in passwords</button></div>
-
-      <div id="contactSect" style="display:none;"><div class="sect">Employee phones, emails and Paycom codes</div>
-      <div id="contactPane"></div></div>
-
-      <div class="sect">Email someone their login <span class="itip" tabindex="0" role="img" aria-label="Pick anyone in FindMi. LeadMi fills in the app link and how they sign in, then opens the message in your email app or copies it." data-tip="Pick anyone in FindMi.
-LeadMi writes the app link and how they sign in.
-Then it opens the message in your email app, or copies it.">i</span></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div class="fg"><label>Who</label><select id="lgWho" onchange="pickLogin()"></select></div>
-        <div class="fg" id="lgPwBox" style="display:none;"><label id="lgPwLabel">Role password</label><input type="password" id="lgPw" autocomplete="off" placeholder="Type it once; it isn't saved" oninput="composeLogin()"></div>
-      </div>
-      <div class="sub" id="lgInfo" style="font-size:.74rem;margin-bottom:8px;"></div>
-      <div class="fg"><label>To</label><input id="lgTo" autocomplete="off"></div>
-      <div class="fg"><label>Subject</label><input id="lgSubj" autocomplete="off"></div>
-      <div class="fg"><label>Message</label><textarea id="lgBody" rows="11" style="width:100%;resize:vertical;font-size:.82rem;"></textarea></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn xs primary" onclick="sendLoginEmail()">✉ Open in email</button>
-        <button class="btn xs" onclick="copyLoginEmail()">Copy message</button>
-      </div>
-      </div>
-      <div class="set-pane" data-pane="sales" id="setPaneSales"></div>
-      <div class="set-pane" data-pane="homes" id="setPaneHomes"></div>
-      <div class="set-pane" data-pane="spell" id="setPaneSpell"></div>
-      <div class="set-pane" data-pane="uploads" id="setPaneUploads"></div>
-      <div class="err" id="setErr"></div>
-    </div>
-    <div class="mf"><button class="btn" onclick="closeModal('setModal')">Cancel</button><button class="btn primary" onclick="saveSettings()">Save settings</button></div>
-  </div>
-</div>
-
 <div id="toast"></div>
 
 <script type="module">
@@ -1711,18 +1571,6 @@ async function dropOldIds() {
   } finally { contactMoving = false; }
 }
 function contactIds() { return Object.entries(contactDocs || {}).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id); }
-function renderContactPane() {
-  const box = $("contactPane"); if (!box) return;
-  $("contactSect").style.display = isAllAdmin() ? "" : "none";
-  if (!isAllAdmin()) { box.innerHTML = ""; return; }
-  if (!contactDocs || contactsOff === null) { box.innerHTML = `<p class="sub">Loading…</p>`; return; }
-  const { n, codes } = personalCounts();
-  const p = t => `<p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">${t}</p>`, ppl = k => `${k.toLocaleString()} ${k === 1 ? "person" : "people"}`;
-  if (contactsOff && !n && !codes && !Object.keys(contactDocs).length) box.innerHTML = p(`Deleted${contactsBy.at ? " on " + new Date(contactsBy.at).toLocaleDateString() : ""}${contactsBy.by ? " by " + esc(contactsBy.by) : ""}. LeadMi doesn't store employee phone numbers, emails or Paycom codes.`);
-  else box.innerHTML = `<p class="set-act">Saved: contacts for <b>${ppl(n)}</b>, Paycom codes for <b>${ppl(codes)}</b>. ${tipHtml("Only admins can see them.\nNames, stores, certificates and notes stay.\nSign-in isn't affected: it uses FindMi's own contacts.")}</p>`
-      + `<p class="set-act" style="color:var(--bad,#b91c1c)"><b>Deleting removes them for good</b>, and LeadMi won't save them again.</p>`
-    + `<button class="btn xs danger" id="contactDel" onclick="deleteAllContacts()">Delete phones, emails and Paycom codes</button><div class="err" id="contactErr"></div>`;
-}
 function personalCounts() {
   const n = new Set(contactIds().concat(Object.entries(rawEmployees).filter(([, d]) => Object.keys(pickContact(d)).length).map(([id]) => id))).size;
   return { n, codes: Object.entries(rawEmployees).filter(hasCode).length };
@@ -2158,7 +2006,6 @@ function setCodeMode(on) {
   $("gPw").style.display = on ? "none" : "";
   if (on) { $("gNoPw").style.display = "none"; $("setupBox").style.display = "none"; }
   $("gLoginBtn").textContent = on ? "Email me a code" : "Sign in";
-  const pws = $("pwSection"); if (pws) pws.style.display = on ? "none" : "";
   $("gEmail").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); on ? sendCode(false) : $("gPw").focus(); } };
   if (on) { try { localStorage.removeItem("leadmi_session"); } catch (e) {} }
   if (!SESSION) restoreSession();
@@ -2537,7 +2384,7 @@ function phoneCards() {
     for (let i = 1; i < n; i++) h += "<tr>" + rows.map((r, k) => k === 0 ? `<th>${r.cells[i] ? r.cells[i].innerHTML : ""}</th>` : cellHTML(r, i)).join("") + "</tr>";
     f.innerHTML = h;
   });
-  document.querySelectorAll("main table:not(.pc-t):not(.pc-off), .modal table").forEach(t => {
+  document.querySelectorAll("main table:not(.pc-t):not(.pc-off), .modal table:not(.set-grid)").forEach(t => {
     if (t.classList.contains("hhtab") && t.rows[0] && t.rows[0].cells.length <= 5) return;
     const rows = [...t.rows]; if (!rows.length) return;
     const head = (t.tHead && t.tHead.rows[0]) || rows.find(r => !r.querySelector("td"));
@@ -2697,32 +2544,7 @@ window.jumpToEmp = function (id) {
   setTimeout(() => { const el = document.querySelector(".leaf.sel"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 60);
 };
 
-/* ============================================================
-   SETTINGS
-   ============================================================ */
-window.openSettings = function () {
-  if (!isAllAdmin()) return;
-  if (!unlocked) { openPw(); return; }
-  renderContactPane();
-  $("certRows").innerHTML = "";
-  Object.keys(config.certs).forEach(k => addCertRow(k, config.certs[k]));
-  renderReqGrid();
-  $("sWarnDays").value = config.warnDays || 30; $("sGreen").value = config.greenPct || 90; $("sAmber").value = config.amberPct || 70;
-  $("sView").value = config.viewCode || ""; $("sEdit").value = config.editPassword || ""; $("spPre").placeholder = (AUTH && AUTH.storePrefix) || "prefix"; $("spSuf").placeholder = (AUTH && AUTH.storeSuffix) || "suffix";
-  renderAliasRows(); renderCsNameRows(); renderCsMgrRows();
-  renderLoginPicker();
-  renderAdmins();
-  renderEditors();
-  setPane(setPaneNow);
-  $("setErr").textContent = "";
-  $("setModal").classList.add("active");
-};
-/* ---------- Email someone their login (Settings, admins) ----------
-   Username = the email FindMi has for them. Password:
-     passwords not switched on yet (no config/auth) -> email alone signs in
-     store (GM)   -> computed from the store-password prefix/suffix, like FixMi
-     role people  -> only a hash is saved, so the admin types the role password once; it's checked
-                     against the hash and kept only in this tab (never saved). */
+/* The Settings window is in settings.js. Who people are, and what they may do, is here. */
 const ADMIN_NAMES = { "rahim@dossaniparadise.com": "Rahim Virani", "itsupport@dossaniparadise.com": "IT Support" };
 /** The name FindMi has for someone. The typed-in names in this file are only for people FindMi has no name for. */
 function fullName(email) {
@@ -2733,7 +2555,6 @@ function fullName(email) {
   }
   return ADMIN_NAMES[lc] || "";
 }
-const loginPwTyped = {};   // role -> password typed this session, in memory only
 function loginDirectory() {
   const M = findmi || {}, list = [], seen = new Set();
   // One entry per email, added in the order sign-in checks roles, so the role shown is the one they get.
@@ -2752,177 +2573,6 @@ function loginDirectory() {
   if (window.LMCStore) LMCStore.all().forEach(r => add("manager", r.name, r.email, { store: r, k: "zz" + r.code }));   // C-stores after the Burger Kings
   return list.sort((a, b) => (a.k || a.name).localeCompare(b.k || b.name, undefined, { numeric: true }));
 }
-let loginList = [];
-function renderLoginPicker() {
-  loginList = loginDirectory();
-  const groups = [["admin", "Overwatch (admin)"], ["support", "Support"], ["viewer", "Viewer"], ["director", "Directors"], ["coach", "District Managers"], ["manager", "Stores (General Manager)"]];
-  $("lgWho").innerHTML = `<option value="">— pick a person or store —</option>` + groups.map(([r, l]) => {
-    const rows = loginList.map((p, i) => [p, i]).filter(([p]) => p.role === r);
-    return rows.length ? `<optgroup label="${esc(l)}">${rows.map(([p, i]) => `<option value="${i}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</optgroup>` : "";
-  }).join("");
-  ["lgTo", "lgSubj", "lgBody", "lgPw"].forEach(id => $(id).value = "");
-  $("lgPwBox").style.display = "none"; $("lgInfo").innerHTML = "";
-}
-function loginAppUrl() { return location.origin + location.pathname.replace(/index\.html$/, ""); }
-window.pickLogin = function () {
-  const p = loginList[$("lgWho").value];
-  $("lgPw").value = (p && loginPwTyped[p.role]) || "";
-  composeLogin();
-};
-window.composeLogin = async function () {
-  const p = loginList[$("lgWho").value];
-  const info = $("lgInfo"), pwBox = $("lgPwBox");
-  if (!p) { pwBox.style.display = "none"; info.innerHTML = ""; return; }
-  let pw = "", note = "";
-  if (CODE_MODE) return composeCodeLogin(p);
-  const required = p.role === "manager" ? !!storePassword(p.store) : !!(AUTH && AUTH[p.role]);
-  if (p.role === "manager") {
-    pwBox.style.display = "none";
-    pw = storePassword(p.store) || "";
-    note = pw ? "Store password: the FixMi store password (prefix + store number + suffix)." : "Store passwords aren't switched on yet, so this store signs in with its email alone. Set the store prefix / suffix under Sign-in passwords above.";
-  } else if (!AUTH || !AUTH[p.role]) {
-    pwBox.style.display = "none";
-    note = `The ${esc(ROLE_NAME[p.role] || p.role)} password isn't switched on yet, so they sign in with their email alone. Set it under Sign-in passwords above.`;
-  } else {
-    pwBox.style.display = "";
-    $("lgPwLabel").textContent = (ROLE_NAME[p.role] || p.role) + " password";
-    const v = $("lgPw").value;
-    if (!v) note = `Only a hash of the ${esc(ROLE_NAME[p.role] || p.role)} password is saved, so type it once (it's the same as FixMi's). LeadMi checks it and doesn't save it.`;
-    else if ((await sha(v)) === AUTH[p.role]) { pw = v; loginPwTyped[p.role] = v; note = `<span class="c-ok">✓ That's the ${esc(ROLE_NAME[p.role] || p.role)} password.</span>`; }
-    else note = `<span class="c-bad">That doesn't match the saved ${esc(ROLE_NAME[p.role] || p.role)} password.</span>`;
-    if (loginList[$("lgWho").value] !== p) return;   // picker changed while hashing
-  }
-  info.innerHTML = `<b>${esc(ROLE_NAME[p.role] || p.role)}</b>${p.role === "manager" ? "" : " · " + esc(p.name)}. ${note}`;
-  const first = p.role === "manager" ? "" : " " + String(personName(p.name) || "").split(/\s+/)[0];
-  const what = { admin: "every store, with full admin access", support: "every store (view only)", viewer: "every store (view only)", director: "the stores in your region", coach: "the stores in your district", manager: "your store" }[p.role];
-  $("lgTo").value = p.email;
-  $("lgSubj").value = "Your DPM LeadMi login";
-  $("lgBody").value = `Hi${first},
-
-You now have access to DPM LeadMi. It shows staffing, labor and certifications for ${what}.
-
-Link: ${loginAppUrl()}
-Username: ${p.email}
-Password: ${pw || (required ? "[password]" : "none needed for now, just sign in with your email")}
-
-Bookmark the link so it's easy to find. If you have trouble signing in, reply to this email.
-
-Thanks,
-${(SESSION && SESSION.name) || "IT Support"}`;
-};
-function composeCodeLogin(p) {
-  $("lgPwBox").style.display = "none";
-  $("lgInfo").innerHTML = `<b>${esc(ROLE_NAME[p.role] || p.role)}</b>${p.role === "manager" ? "" : " · " + esc(p.name)}. They sign in with their email and a code LeadMi emails them, so there's no password to send.`;
-  const first = p.role === "manager" ? "" : " " + String(personName(p.name) || "").split(/\s+/)[0];
-  const what = { admin: "every store, with full admin access", support: "every store (view only)", viewer: "every store (view only)", director: "the stores in your region", coach: "the stores in your district", manager: "your store" }[p.role];
-  $("lgTo").value = p.email;
-  $("lgSubj").value = "Your DPM LeadMi login";
-  $("lgBody").value = `Hi${first},
-
-You now have access to DPM LeadMi. It shows staffing, labor and certifications for ${what}.
-
-Link: ${loginAppUrl()}
-Email: ${p.email}
-
-To sign in, open the link, enter your email and click "Email me a code". We'll email you a 6-digit code; type it in and you're in. There's no password to remember, and you'll stay signed in on that device.
-
-Bookmark the link so it's easy to find. If you have trouble signing in, reply to this email.
-
-Thanks,
-${(SESSION && SESSION.name) || "IT Support"}`;
-}
-window.sendLoginEmail = function () {
-  const to = $("lgTo").value.trim(); if (!to) { toast("Pick someone first"); return; }
-  if (/\[password\]/.test($("lgBody").value)) { toast("Fill in the password first"); return; }
-  location.href = "mailto:" + encodeURI(to) + "?subject=" + encodeURIComponent($("lgSubj").value) + "&body=" + encodeURIComponent($("lgBody").value);
-};
-window.copyLoginEmail = function () {
-  if (!$("lgTo").value.trim()) { toast("Pick someone first"); return; }
-  const t = "To: " + $("lgTo").value + "\nSubject: " + $("lgSubj").value + "\n\n" + $("lgBody").value;
-  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Copied"), () => toast("Couldn't copy. Select the message and copy it."));
-};
-function renderAliasRows() {
-  const box = $("aliasRows"); box.innerHTML = "";
-  const saved = config.storeAliases || {};
-  const seen = new Set();
-  Object.keys(saved).forEach(k => { addAliasRow(k, saved[k], "saved"); seen.add(k); });
-  // auto name matches (confirmable) and unmatched payroll stores (need a pick)
-  const byNum = {};
-  Object.values(employees).filter(e => e.status !== "T" && e.storeNum).forEach(e => { const n = digits(e.storeNum); if (!storeIndex[n] && !seen.has(n)) byNum[n] = byNum[n] || { desc: e.storeDesc || "", n: 0, hit: resolveStore(e) }; if (byNum[n]) byNum[n].n++; });
-  Object.keys(byNum).sort().forEach(n => addAliasRow(n, byNum[n].hit ? byNum[n].hit.num : "", byNum[n].hit ? "auto" : "none", byNum[n].desc + " · " + byNum[n].n + " people"));
-}
-window.addAliasRow = function (payroll, fm, kind, hint) {
-  const d = document.createElement("div"); d.className = "cert-row"; d.style.gridTemplateColumns = "150px 1fr 36px";
-  const opts = `<option value="">— not a restaurant / skip —</option>` + Object.values(storeIndex).sort((a, b) => a.name.localeCompare(b.name)).map(st => `<option value="${st.num}" ${st.num === digits(fm || "") ? "selected" : ""}>${esc(st.name)}</option>`).join("");
-  d.innerHTML = `<div><input class="al-pay" placeholder="Payroll #" value="${esc(payroll || "")}" style="width:100%"><div class="sub" style="font-size:.66rem;">${esc(hint || "")}${kind === "auto" ? ' <span class="pill info">auto-matched by name — save to confirm</span>' : kind === "none" ? ' <span class="pill warn">unmatched</span>' : ""}</div></div><select class="al-fm">${opts}</select><button class="x" title="Remove" onclick="this.parentNode.remove()">×</button>`;
-  $("aliasRows").appendChild(d);
-};
-function readAliasRows() { const o = {}; document.querySelectorAll("#aliasRows .cert-row").forEach(r => { const p = digits(r.querySelector(".al-pay").value), f = r.querySelector(".al-fm").value; if (p && f) o[p] = f; }); return o; }
-function renderCsNameRows() {
-  $("csNameRows").innerHTML = "";
-  const saved = LMCStore.oldNames();
-  Object.keys(saved).sort().forEach(n => addCsNameRow(n, saved[n]));
-  LMCSales.whole().then(W => {
-    const I = window.LeadMiSalesIndex || W, have = new Set([...document.querySelectorAll("#csNameRows .cn-old")].map(x => x.value));
-    [...new Set(["cstore", "cstorePunches"].flatMap(k => (I[k] || {}).unknown || []))].filter(n => !have.has(n) && !LMCStore.codeByName(n)).forEach(n => addCsNameRow(n, "", true));
-  }).catch(e => console.warn("old C-store names", e));
-}
-window.addCsNameRow = function (name, code, found) {
-  const d = document.createElement("div"); d.className = "cert-row"; d.style.gridTemplateColumns = "1fr 1fr 36px";
-  d.innerHTML = `<div><input class="cn-old" placeholder="Name in the file" aria-label="Name in the file" value="${esc(name || "")}" style="width:100%">${found ? '<div class="sub" style="font-size:.66rem;">in the last upload <span class="pill warn">no store matched</span></div>' : ""}</div><select class="cn-now" aria-label="Today's store"><option value="">Pick today's store</option>${LMCStore.all().map(s => `<option value="${esc(s.code)}" ${s.code === code ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><button class="x" title="Remove" onclick="this.parentNode.remove()">×</button>`;
-  $("csNameRows").appendChild(d);
-};
-function readCsNameRows() { const o = {}; document.querySelectorAll("#csNameRows .cert-row").forEach(r => { const n = r.querySelector(".cn-old").value.replace(/\s+/g, " ").trim(), c = r.querySelector(".cn-now").value; if (n && c) o[n] = c; }); return o; }
-// Manager hours: one row per Director over C-stores, or per District Manager where there's no Director, and under it each store that differs (cstore.js, mgrLeads)
-function renderCsMgrRows() {
-  const days = [["Mon to Fri", 1], ["Sat", 6], ["Sun", 0]], usual = [0, 10, 10, 10, 10, 10, 5];
-  const start = codes => { const L = window.LMShiftLead, s = L && L.gmStarts ? L.gmStarts(codes) : null; return s ? (codes.length > 1 ? "GMs usually start " : "GM usually starts ") + (s.from === s.to ? "at " + s.from : `from ${s.from} to ${s.to}`) : ""; };
-  const row = (id, name, sub, how, hours, picks) => `<div class="cm-row${how === "set" ? " set" : ""}" data-id="${esc(id)}"><div class="cm-who"><b>${esc(name)}</b><div class="sub">${esc(sub)}</div></div>
-    <select class="cm-how" aria-label="Manager hours for ${esc(name)}" onchange="this.closest('.cm-row').classList.toggle('set', this.value === 'set')">${picks.map(([v, t]) => `<option value="${v}"${v === how ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
-    <div class="cm-hrs">${days.map(([t, d]) => `<label>${t} <input type="number" min="0" max="24" step="0.5" data-d="${d}" value="${hours[d]}"> hours</label>`).join("")}</div></div>`;
-  const both = [["always", "Around the clock"], ["set", "Set hours"]];
-  $("csMgrRows").innerHTML = LMCStore.mgrLeads().map(x => { const own = x.stores.filter(s => s.own).length;
-    return row(x.id, x.name, [`${x.stores.length} C-store${x.stores.length === 1 ? "" : "s"}`, start(x.stores.map(s => s.code))].filter(Boolean).join(". "), x.hours ? "set" : "always", x.hours || usual, both)
-      + `<details class="cm-own"${own ? " open" : ""}><summary>Stores that differ${own ? ` (${own})` : ""}</summary>${x.stores.map(s => row(s.code, s.name, start([s.code]), s.own ? (s.hours ? "set" : "always") : "", s.hours || x.hours || usual, [["", "Same as " + x.name]].concat(both))).join("")}</details>`; }).join("") || '<div class="sub">No C-stores loaded from FindMi yet.</div>';
-}
-function readCsMgrRows() {   // whoever isn't listed right now keeps what was saved for them
-  const o = Object.assign({}, LMCStore.mgrBook());
-  document.querySelectorAll("#csMgrRows .cm-row").forEach(r => { const how = r.querySelector(".cm-how").value, h = d => Math.min(24, Math.max(0, Number(r.querySelector(`[data-d="${d}"]`).value) || 0)), w = h(1);
-    if (!how) delete o[r.dataset.id]; else o[r.dataset.id] = how === "set" ? [h(0), w, w, w, w, w, h(6)] : []; });
-  return o;
-}
-window.addCertRow = function (key, c) {
-  const k = key || ("cert_" + Date.now().toString(36));
-  const d = document.createElement("div"); d.className = "cert-row"; d.dataset.key = k;
-  d.innerHTML = `<input class="ck-label" placeholder="Certificate name" value="${esc(c ? c.label : "")}" oninput="renderReqGrid()"><input class="ck-months" type="number" min="0" placeholder="valid (mo)" value="${c && c.months ? c.months : ""}"><button class="x" title="Remove" onclick="this.parentNode.remove(); renderReqGrid()">×</button>`;
-  $("certRows").appendChild(d);
-  if (!key) { d.querySelector(".ck-label").focus(); renderReqGrid(); }
-};
-function readCertRows() { const o = {}; document.querySelectorAll("#certRows .cert-row").forEach(r => { const l = r.querySelector(".ck-label").value.trim(); if (!l) return; const m = Number(r.querySelector(".ck-months").value) || 0; o[r.dataset.key] = { label: l, months: m }; }); return o; }
-let reqDraft = null;
-window.renderReqGrid = function () {
-  if (!reqDraft) reqDraft = JSON.parse(JSON.stringify({ r: config.requirements || {}, t: config.trainingRequirements || {} }));
-  // capture current ticks before re-render
-  document.querySelectorAll("#reqGrid input[type=checkbox]").forEach(cb => { const { pos, cert, kind } = cb.dataset; const bag = kind === "t" ? reqDraft.t : reqDraft.r; const arr = (bag[pos] = bag[pos] || []).filter(x => x !== cert); if (cb.checked) arr.push(cert); bag[pos] = arr; });
-  const certs = readCertRows(); const keys = Object.keys(certs);
-  let h = `<div class="req-grid" style="--n:${keys.length}"><div class="h"></div>${keys.map(k => `<div class="h">${esc(certs[k].label)}</div>`).join("")}`;
-  POSITIONS.forEach(p => {
-    h += `<div class="n">${esc(p.label)}</div>${keys.map(k => `<div class="c"><input type="checkbox" data-pos="${p.key}" data-cert="${k}" data-kind="r" ${(reqDraft.r[p.key] || []).includes(k) ? "checked" : ""}></div>`).join("")}`;
-    h += `<div class="n" style="color:var(--muted);font-weight:500;padding-left:18px;">↳ ${esc(p.label)} trainee</div>${keys.map(k => `<div class="c"><input type="checkbox" data-pos="${p.key}" data-cert="${k}" data-kind="t" ${(reqDraft.t[p.key] || []).includes(k) ? "checked" : ""}></div>`).join("")}`;
-  });
-  $("reqGrid").innerHTML = h + `</div><p style="font-size:.7rem;color:var(--muted);margin-top:6px;">A trainee row with nothing ticked means trainees follow the main row.</p>`;
-};
-window.saveSettings = async function () {
-  renderReqGrid();   // flush ticks into reqDraft
-  const certs = readCertRows();
-  const clean = bag => { const o = {}; Object.keys(bag).forEach(p => { const a = (bag[p] || []).filter(k => certs[k]); if (a.length) o[p] = a; }); return o; };
-  const next = { certs, requirements: clean(reqDraft.r), trainingRequirements: clean(reqDraft.t),
-                 warnDays: Number($("sWarnDays").value) || 30, greenPct: Number($("sGreen").value) || 90, amberPct: Number($("sAmber").value) || 70,
-                 storeAliases: readAliasRows(), cstoreNames: readCsNameRows(), cstoreMgrHours: readCsMgrRows(), editors: readEditors(), viewCode: $("sView").value.trim() || config.viewCode, editPassword: $("sEdit").value.trim() || config.editPassword, updatedAt: Date.now() };
-  try { await FS.setDoc(FS.doc(FS.db, "config", "app"), next); config = Object.assign({}, config, next); applyEditAccess(); reqDraft = null; closeModal("setModal"); toast("Settings saved"); }
-  catch (e) { $("setErr").textContent = "Couldn't save: " + e.message; }
-};
-
 /* ============================================================
    ACCESS
    ============================================================ */
@@ -2930,74 +2580,6 @@ window.saveSettings = async function () {
    Settings → People & access (config/app editors: { email: true }). Viewing as someone never edits. */
 function canEditSession(s) { return !!s && !s._sim && (s.role === "admin" || !!(config.editors || {})[String(s.email || "").toLowerCase()]); }
 function applyEditAccess() { if (SESSION && !SESSION._sim && canEditSession(SESSION) !== unlocked) setLock(!canEditSession(SESSION)); }
-let setPaneNow = "access";
-window.setPane = function (k) {
-  setPaneNow = k;
-  document.querySelectorAll("#setModal .set-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
-  document.querySelectorAll("#setTabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === k));
-  // Save/Cancel only matter for panes with saved fields
-  document.querySelector("#setModal .mf").style.display = k === "sales" || k === "uploads" || k === "homes" || k === "spell" ? "none" : "";
-  if (k === "uploads" && window.LMUploads) LMUploads.pane();
-  // the two fix lists get the whole screen, so one District Manager's card fits in one screenshot
-  document.querySelector("#setModal .modal").classList.toggle("full", k === "homes" || k === "spell");
-  if (k === "homes" && window.renderHomePane) renderHomePane();
-  if (k === "spell" && window.renderSpellPane) renderSpellPane();
-};
-/* ---------- Admins (Settings → People & access) ----------
-   Each tick saves at once to config/admins. The sign-in server, firestore.rules and watchAdmins all read it. */
-function adminRows() {
-  const rows = new Map();
-  const dir = {}; loginDirectory().forEach(p => { dir[p.email] = p; });
-  const add = e => { e = String(e || "").trim().toLowerCase(); if (e && !rows.has(e)) rows.set(e, { email: e, name: fullName(e) || e, on: !!dir[e] && dir[e].role === "admin", role: dir[e] && dir[e].role }); };
-  ADMIN_EMAILS.forEach(add);
-  Object.keys(ADMIN_TICKS).forEach(add);
-  return [...rows.values()];
-}
-function renderPaySwitch() {
-  const cb = $("paySwitch"), on = PAY_ON === true, owner = !!SESSION && SESSION.email === OWNER_EMAIL;
-  cb.checked = on; cb.disabled = !owner || PAY_ON === null;
-  $("payTag").textContent = PAY_ON === null ? "Loading…" : (on ? "On" : "Off") + (owner ? "" : " · set by IT Support");
-}
-window.savePaySwitch = async function (cb) {
-  const on = cb.checked; cb.disabled = true; $("payErr").textContent = "";
-  try {
-    await FS.setDoc(FS.doc(FS.db, "config", "pay"), { admins: on, updatedAt: Date.now(), updatedBy: sessionName() });
-    PAY_ON = on; toast(on ? "Admins can see salaries" : "Salaries are hidden from other admins");
-  } catch (e) { $("payErr").textContent = "Couldn't save: " + e.message; }
-  renderPaySwitch();
-};
-function renderAdmins() {
-  renderPaySwitch();
-  const me = String((REAL_SESSION || SESSION || {}).email || "").toLowerCase(), rows = adminRows(), listed = new Set(rows.map(r => r.email));
-  $("admList").innerHTML = rows.map(r => {
-    const fixed = r.email === OWNER_EMAIL ? "All stores · always admin" : r.email === me ? SCOPE_NAME[scopeOf(r.email)] + " · you" : "";
-    const pick = r.on && !fixed ? `<select data-email="${esc(r.email)}" aria-label="Stores ${esc(r.name)} is admin for" onchange="setAdminScope(this)">${scopeOptions(scopeOf(r.email))}</select>` : "";
-    const tag = fixed || (r.role ? "Off, now " + ROLE_NAME[r.role] : "Off, can't sign in");
-    return `<label class="ed-row"><input type="checkbox" data-email="${esc(r.email)}" ${r.on ? "checked" : ""} ${fixed ? "disabled" : ""} onchange="toggleAdmin(this)"><span class="edw">${esc(r.name)}<span>${esc(r.email)}</span></span>${pick || `<span class="tagx">${esc(tag)}</span>`}</label>`;
-  }).join("");
-  if (!$("admScope").options.length) $("admScope").innerHTML = scopeOptions("bk");
-  const people = loginDirectory().filter(p => p.role !== "admin" && p.role !== "manager" && !listed.has(p.email));   // not store logins: a whole store shares those
-  $("admPick").innerHTML = `<option value="">Pick someone from FindMi</option>` + people.map(p => `<option value="${esc(p.email)}">${esc(p.name)} · ${esc(ROLE_NAME[p.role])}</option>`).join("");
-}
-const scopeOptions = on => Object.entries(SCOPE_NAME).map(([k, n]) => `<option value="${k}"${k === on ? " selected" : ""}>${esc(n)}</option>`).join("");
-async function saveAdmin(email, on, scope) {   // the stores are always written out, so the list says what each tick gives
-  $("admErr").textContent = "";
-  try {
-    await FS.setDoc(FS.doc(FS.db, "config", "admins"), { on: { [email]: on }, scope: { [email]: scope }, updatedAt: Date.now(), updatedBy: sessionName() }, { merge: true });
-    ADMIN_TICKS = Object.assign({}, ADMIN_TICKS, { [email]: on });
-    ADMIN_SCOPE_SAVED = Object.assign({}, ADMIN_SCOPE_SAVED, { [email]: scope });
-    toast(on ? "Admin for " + (scope === "all" ? "all stores" : "the " + SCOPE_NAME[scope]) : "Admin access is off");
-  } catch (e) { $("admErr").textContent = "Couldn't save: " + e.message; }
-  renderAdmins(); renderEditors(edDraft); if (!$("lgWho").value) renderLoginPicker();
-}
-window.toggleAdmin = function (cb) { cb.disabled = true; return saveAdmin(cb.dataset.email, cb.checked, scopeOf(cb.dataset.email)); };
-window.setAdminScope = function (el) { el.disabled = true; return saveAdmin(el.dataset.email, true, el.value); };
-window.addAdmin = async function () {
-  const e = $("admPick").value;
-  if (!e) { $("admErr").textContent = "Pick someone first."; return; }
-  $("admAdd").disabled = true;
-  try { await saveAdmin(e, true, $("admScope").value); } finally { $("admAdd").disabled = false; }
-};
 /* Live copy of the list. When this person's own tick or stores change, get a token with the new role and start the page again,
    so nothing an admin had loaded stays on screen. */
 let adminStop = null, payStop = null;
@@ -3005,12 +2587,12 @@ function watchAdmins() {
   if (!payStop && window.FS && FS.db) payStop = FS.onSnapshot(FS.doc(FS.db, "config", "pay"), snap => {
     const was = PAY_ON, me = REAL_SESSION || SESSION; PAY_ON = payOnIn(snap);
     if (was !== null && was !== PAY_ON && me && me.role === "admin" && me.email !== OWNER_EMAIL) return location.reload();   // so no pay already loaded stays on screen
-    if ($("setModal").classList.contains("active")) renderPaySwitch();
+    LMSettings.refreshPay();
   }, e => { console.warn("pay switch", e); payStop = null; });
   if (adminStop || !window.FS || !FS.db) return;
   adminStop = FS.onSnapshot(FS.doc(FS.db, "config", "admins"), snap => {
     ADMIN_TICKS = (snap.exists() && snap.data().on) || {}; ADMIN_SCOPE_SAVED = (snap.exists() && snap.data().scope) || {};
-    if ($("setModal").classList.contains("active")) renderAdmins();
+    LMSettings.refreshAdmins();
     checkOwnRole();
   }, e => { console.warn("admins", e); adminStop = null; });
 }
@@ -3021,31 +2603,7 @@ async function checkOwnRole() {
   try { await renewAccess(); if (CLAIMS.lmRole !== was || CLAIMS.lmScope !== wasFor) location.reload(); }
   catch (e) { if (e.gone) { signOut(); $("gateErr").textContent = e.message; } else console.warn("role change", e); }
 }
-let edDraft = null;
-function renderEditors(draft) {   // draft: keep ticks not saved yet
-  edDraft = Object.assign({}, draft || config.editors || {});
-  const people = loginDirectory().filter(p => p.role !== "admin");
-  const groups = [["director", "Directors"], ["coach", "District Managers"], ["manager", "Stores (General Manager)"], ["support", "Support staff"], ["viewer", "Viewers"]];
-  $("edList").innerHTML = groups.map(([r, l]) => {
-    const rows = people.filter(p => p.role === r);
-    if (!rows.length) return "";
-    return `<div class="ed-group">${esc(l)}</div>` + rows.map(p => `<label class="ed-row" data-s="${esc((p.name + " " + p.email).toLowerCase())}"><input type="checkbox" data-email="${esc(p.email)}" ${edDraft[p.email] ? "checked" : ""} onchange="toggleEditor(this)"><span class="edw">${esc(p.name)}<span>${esc(p.email)}</span></span><span class="tagx">${edDraft[p.email] ? "Editor" : "View only"}</span></label>`).join("");
-  }).join("") || `<div class="empty">FindMi hasn't loaded yet.</div>`;
-  $("edSearch").value = ""; edCount();
-}
-window.toggleEditor = function (cb) {
-  const e = cb.dataset.email;
-  if (cb.checked) edDraft[e] = true; else delete edDraft[e];
-  cb.parentNode.querySelector(".tagx").textContent = cb.checked ? "Editor" : "View only";
-  edCount();
-};
-function edCount() { const n = Object.keys(edDraft || {}).length; $("edCount").textContent = n ? n + " editor" + (n === 1 ? "" : "s") + " (plus admins)" : "Everyone is view only (except admins)"; }
-window.filterEditors = function (q) {
-  q = (q || "").toLowerCase().trim();
-  document.querySelectorAll("#edList .ed-row").forEach(r => r.style.display = r.dataset.s.includes(q) ? "" : "none");
-};
-function readEditors() { return Object.assign({}, edDraft || config.editors || {}); }
-window.closeModal = id => { $(id).classList.remove("active"); if (id === "setModal") reqDraft = null; };
+window.closeModal = id => { $(id).classList.remove("active"); };
 function openPw() { $("pwInput").value = ""; $("pwErr").textContent = ""; $("pwModal").classList.add("active"); setTimeout(() => $("pwInput").focus(), 80); }
 window.toggleLock = function () { if (unlocked) setLock(true); else openPw(); };
 window.confirmUnlock = function () {
@@ -3314,9 +2872,10 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="labor.js?v=20261224y"></script>
-<script src="uploads.js?v=20261224c"></script>
-<script src="cstore.js?v=20261225i"></script>
+<script src="settings.js?v=20261225j"></script>
+<script src="labor.js?v=20261225i"></script>
+<script src="uploads.js?v=20261225i"></script>
+<script src="cstore.js?v=20261225j"></script>
 <script src="saleswhen.js?v=20261224a"></script>
 <script src="cstore-sales.js?v=20261225e"></script>
 <script src="gmview.js?v=20261225e"></script>
@@ -3334,13 +2893,13 @@ function syncEmployeeWatch() {
 <script src="turnover.js?v=20261225h" onerror="this.remove()"></script>
 <script src="dmcard.js?v=20261225h" onerror="this.remove()"></script>
 <script src="floaters.js?v=20261225h" onerror="this.remove()"></script>
-<script src="sales.js?v=20261225i"></script>
+<script src="sales.js?v=20261225j"></script>
 <script src="home.js?v=20261225c"></script>
-<script src="closer.js?v=20261224u"></script>
+<script src="closer.js?v=20261225i"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "185";
+window.LEADMI_VERSION = "186";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

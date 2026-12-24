@@ -456,8 +456,7 @@
   .simp-bar i { display: block; height: 100%; width: 0; background: var(--navy); transition: width .2s; }
   .simp-file { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .8rem; line-height: 1.45; }
   .simp-file .k { font-weight: 800; color: var(--navy); min-width: 90px; }
-  .simp-warn { color: var(--warn); font-size: .76rem; margin-top: 4px; }
-  .simp-status { font-size: .76rem; color: var(--ink-2); line-height: 1.5; }`;
+  .simp-warn { color: var(--warn); font-size: .76rem; margin-top: 4px; }`;
   const modal = `
   <div class="backdrop" id="salesImpModal">
     <div class="modal">
@@ -476,12 +475,6 @@
       <div class="mf"><button class="btn" onclick="closeModal('salesImpModal')">Cancel</button><button class="btn ok" id="salesImpApply" disabled>Apply to database</button></div>
     </div>
   </div>`;
-  const section = `
-      <div class="sect">Sales history</div>
-      <p style="font-size:.76rem;color:var(--muted);margin:4px 0 8px;">Hourly and daily sales that LeadMi learns from to suggest labor, and BK's Labor Variance report (ideal vs actual labor). Load the full history once, then add the latest week whenever you like. Re-loading a day replaces it.</p>
-      <div id="salesStatus" class="simp-status">Loading…</div>
-      <button class="btn xs primary" style="margin-top:8px;" onclick="openSalesImport()">⬆ Import sales data</button>`;
-
   let INDEX = null, pending = null, written = 0;
   async function loadIndex() {
     if (!fsReady()) return null;
@@ -489,12 +482,19 @@
     catch (e) { console.warn("sales index", e); }
     return INDEX;
   }
+  // Settings → Sales history: what's loaded, kind by kind
   function statusHTML() {
-    const I = INDEX; if (!I) return "No sales history loaded yet.";
-    const line = (label, r) => r && r.from ? `<div><b>${label}:</b> ${nf0.format(Object.keys(r.stores || {}).length)} stores, ${dLabel(r.from)} – ${dLabel(r.to)}</div>` : `<div><b>${label}:</b> none yet</div>`;
-    return line("Hourly", I.hourly) + line("Daily", I.daily) + line("BK Labor Variance", I.variance) + line("C-store daily", I.cstore) + line("C-store traffic", I.cstoreTraffic) + line("C-store counts by day and hour", I.cstoreHours) + line("C-store punches", I.cstorePunches) + (I.lastImport ? `<div class="muted">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</div>` : "");
+    const I = INDEX; if (!I) return `<p class="set-note">No sales history loaded yet.</p>`;
+    const row = ([label, r]) => r && r.from ? `<tr><td><b>${label}</b></td><td>${nf0.format(Object.keys(r.stores || {}).length)}</td><td>${dLabel(r.from)}</td><td>${dLabel(r.to)}</td></tr>` : `<tr><td><b>${label}</b></td><td colspan="3" class="muted">None yet</td></tr>`;
+    return `<table class="set-table"><thead><tr><th>Data</th><th>Stores</th><th>From</th><th>Through</th></tr></thead><tbody>${[["Hourly", I.hourly], ["Daily", I.daily], ["BK Labor Variance", I.variance], ["C-store daily", I.cstore], ["C-store traffic", I.cstoreTraffic], ["C-store counts by day and hour", I.cstoreHours], ["C-store punches", I.cstorePunches]].map(row).join("")}</tbody></table>`
+      + (I.lastImport ? `<p class="set-note" style="margin-top:10px">Last import ${new Date(I.lastImport.at).toLocaleString()} by ${esc(I.lastImport.by || "")}: ${esc(I.lastImport.file || "")}</p>` : "");
   }
-  async function refreshStatus() { const el = $("salesStatus"); if (!el) return; await loadIndex(); el.innerHTML = statusHTML(); }
+  async function renderSalesPane() {
+    await loadIndex();
+    $("setPaneSales").innerHTML = LMSettings.block("Sales history", "Hourly and daily sales that LeadMi learns from to suggest labor, and BK's Labor Variance report (ideal vs actual labor).\nLoad the full history once, then add the latest week whenever you like.\nRe-loading a day replaces it.", statusHTML(),
+      { right: `<button class="btn xs primary" onclick="openSalesImport()">⬆ Import sales data</button>` });
+  }
+  root.renderSalesPane = renderSalesPane;
 
   function progress(txt, frac) { $("salesImpProg").style.display = ""; $("salesImpProgTxt").textContent = txt; $("salesImpProgBar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
   root.openSalesImport = function () {
@@ -727,7 +727,7 @@
     toast(done.length > 1 ? `${done.length} files saved` : `${done[0].kind === "variance" ? "Labor variance" : done[0].kind === "cstoreTraffic" ? "C-store traffic" : done[0].kind === "cstoreHours" ? "C-store counts" : done[0].kind === "cstorePunches" ? "C-store punches" : "Sales"} saved: ${span(done[0])}`);
     $("salesImpModal").classList.remove("active"); pending = null;
     LMUploads.next();   // labor files from the same drop
-    refreshStatus();
+    renderSalesPane();
     if (done.some(isCs)) root.dispatchEvent(new CustomEvent("leadmi-cs-sales"));   // C-store sales don't touch BK's forecasts
     if (done.some(P => !isCs(P))) root.dispatchEvent(new CustomEvent("leadmi-sales"));
   }
@@ -780,10 +780,6 @@
   function init() {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     document.body.insertAdjacentHTML("beforeend", modal);
-    const pane = $("setPaneSales"), sm = document.querySelector("#setModal .mb"), anchor = $("setErr");
-    const box = document.createElement("div"); box.innerHTML = section.replace('<div class="sect">', '<div class="sect" style="margin-top:0;">');
-    if (pane) pane.appendChild(box);
-    else if (sm) anchor && anchor.parentNode === sm ? sm.insertBefore(box, anchor) : sm.appendChild(box);
     const dz = $("salesImpDrop"), inp = $("salesImpInput");
     dz.addEventListener("click", () => inp.click());
     inp.addEventListener("change", () => { takeFiles(inp.files); inp.value = ""; });
@@ -792,8 +788,6 @@
     dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = ""; takeFiles(e.dataTransfer.files); });
     $("salesImpApply").addEventListener("click", apply);
     root.LMUploads.importer("sales", { name: "sales import", modal: "salesImpModal", list: "salesImpList", open: root.openSalesImport, take: takeFiles, reads: isSales });
-    const orig = root.openSettings;
-    if (typeof orig === "function") root.openSettings = function () { const r = orig.apply(this, arguments); refreshStatus(); return r; };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })(typeof window !== "undefined" ? window : globalThis);
