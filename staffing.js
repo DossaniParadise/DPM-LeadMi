@@ -1058,7 +1058,14 @@
   }
 
   const money = v => v == null || v === "" || isNaN(+v) ? "" : "$" + (+v).toFixed(2);
-  const payTxt = v => (typeof isAdmin === "function" && isAdmin()) ? money(v) : "";   // individual pay is admin-only
+  // What a person earns, or null when this person may not see it (canSeePay, index.html) or there's none on file: { r: hourly rate } from RTI payroll or { y: annual salary } from the HR report.
+  // A salaried person's old hourly rate from before a promotion doesn't count once there's a salary.
+  function payFor(p, num) {
+    if (!(typeof canSeePay === "function" && canSeePay())) return null;
+    const hr = hrRec(Object.assign({}, p, { store: num })), y = hr && hr.y > 0 ? { y: hr.y } : null, r = +p.rate > 0 ? { r: +p.rate } : null;
+    return p.ghost || /salar/i.test(p.role || "") ? y || r : r || y;
+  }
+  const payWords = x => !x ? "" : x.y ? `$${Math.round(x.y).toLocaleString("en-US")} a year` : money(x.r) + "/hr";
   const hrRec = p => (window.LMHR && LMHR.loaded() && LMHR.find(p.eid, p.fmName || p.name, p.store || "")) || null;
   const monthsSince = iso => { if (!iso) return null; const d = new Date(iso + "T00:00:00"), n = new Date(); return Math.max(0, (n - d) / (864e5 * 30.44)); };
   const fmtLong = iso => { if (!iso) return ""; const d = new Date(iso + "T00:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
@@ -1199,10 +1206,10 @@
       return `\nNo open ${seat} seat here, or at a store within ${LMHome.GROW} miles of their home.`;
     };
     const tile = (p, sec) => {
-      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), sub = [tenure(p), payTxt(p.rate)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (!copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
+      const d = p.doc, copy = sec === "hipo", hp = hipoSet.has(p), pay = payFor(p, s.num), sub = [tenure(p)].filter(Boolean).map(esc).map(x => `<span>${x}</span>`).join("") + (pay && global.LMCStore ? LMCStore.payOf(pay) : "") + (!copy && global.LMShift && (sec === "tm" || sec === "shift") ? LMShift.tag(p.eid, s.num) : "");
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
-        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
+        : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", !copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : "", copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
       return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
         <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
@@ -1243,7 +1250,7 @@
       const hrD = !d.hired && hrRec(p);   // the HR report date shows in the box until someone types over it (it's only saved when edited)
       const val = (f, html) => edit ? html : `<div>${esc(d[f] || "") || '<span class="stf-muted">—</span>'}</div>`;
       return `<div class="stf-drawer" role="dialog" aria-label="${esc(p.name)}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}">
-        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payTxt(p.rate) && payTxt(p.rate) + "/hr", p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
+        <div class="stf-bar" style="align-items:flex-start"><div class="grow"><h3>${esc(p.name)}</h3><div class="stf-note">${esc([SLOT_NAME[sec], tenure(p), payWords(payFor(p, s.num)), p.role].filter(Boolean).join(" · "))}</div></div><button class="btn xs" data-act="bpclose">Close</button></div>
         ${edit ? `<span class="lbl">Job</span><div class="stf-moveto"><span class="stf-note" style="flex:1 1 100%">${esc(SLOT_NAME[sec] || box[sec] || "")}. To change it, update the HR system.</span>
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}

@@ -854,7 +854,7 @@ Names from the last upload that no store matched are listed for you.">i</span></
       </div>
       <div class="set-pane" data-pane="access">
       <input type="hidden" id="sView"><input type="hidden" id="sEdit">
-      <div class="sect" style="margin-top:0;">Admins <span class="itip" tabindex="0" role="img" aria-label="Admins see pay rates and home ZIPs and can edit, for the stores you pick here. Only admins for all stores can upload files, sync FindMi or open Settings. Untick someone to end their admin access; they go back to their FindMi role. Changes here save right away." data-tip="Admins see pay rates and home ZIPs, and can edit, for the stores you pick.
+      <div class="sect" style="margin-top:0;">Admins <span class="itip" tabindex="0" role="img" aria-label="Admins see home ZIPs, and pay if it is on below, and can edit, for the stores you pick here. Only admins for all stores can upload files, sync FindMi or open Settings. Untick someone to end their admin access; they go back to their FindMi role. Changes here save right away." data-tip="Admins see home ZIPs, and pay if it's on below, and can edit, for the stores you pick.
 Only all-stores admins can upload files, sync FindMi or open Settings.
 Untick someone to end their admin access. They go back to their FindMi role.
 Changes save right away.">i</span></div>
@@ -862,6 +862,11 @@ Changes save right away.">i</span></div>
       <div id="admList" class="ed-list"></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><select id="admPick" aria-label="Person to make an admin" style="flex:1 1 210px;min-width:0;"></select><select id="admScope" aria-label="Stores they are admin for"></select><button class="btn xs" id="admAdd" onclick="addAdmin()">+ Make admin</button></div>
       <div class="err" id="admErr"></div>
+      <div class="sect">Salaries <span class="itip" tabindex="0" role="img" aria-label="Only admins ever see what someone earns, at Burger Kings and C-stores alike. Turn this off to hide salaries and hourly rates from every admin except IT Support. Only IT Support can change it. It saves right away." data-tip="Only admins ever see what someone earns, at Burger Kings and C-stores alike.
+Off hides salaries and hourly rates from every admin except IT Support.
+Only IT Support can change this. It saves right away.">i</span></div>
+      <div class="ed-list"><label class="ed-row"><input type="checkbox" id="paySwitch" onchange="savePaySwitch(this)"><span class="edw">Admins can see salaries<span>Salaries and hourly rates, in both divisions</span></span><span class="tagx" id="payTag"></span></label></div>
+      <div class="err" id="payErr"></div>
       <div class="sect">Who can edit <span class="itip" tabindex="0" role="img" aria-label="Everyone is view only unless you tick them here. Admins can always edit. Editors can change certificates, talent notes and bench plans for the stores they can see. Changes apply when you click Save settings." data-tip="Everyone is view only unless you tick them here. Admins can always edit.
 Editors can change certificates, talent notes and bench plans for their own stores.
 Click Save settings to apply.">i</span></div>
@@ -1869,6 +1874,12 @@ function isAdmin() { return !!SESSION && SESSION.role === "admin"; }
 function adminScope() { return isAdmin() ? SESSION.adminScope || "all" : null; }          // "all" | "bk" | "cstore"
 function isAllAdmin() { return adminScope() === "all"; }                                  // uploads, Settings and anything that covers every store
 function adminStores() { return isAdmin() && !isAllAdmin() ? SESSION.stores : null; }     // null = every store, else a Set of store numbers
+/* What a person earns (salary or hourly rate), in both divisions: admins only, each for their own stores. Settings → People & access has one
+   switch for every admin but the owner, saved in config/pay { admins: false }. Not known yet, or couldn't be read: hidden. */
+let PAY_ON = null, payAsk = null;
+function canSeePay() { return isAdmin() && (PAY_ON === true || SESSION.email === OWNER_EMAIL); }
+window.payReady = () => payAsk = payAsk || FS.getDoc(FS.doc(FS.db, "config", "pay")).then(s => { PAY_ON = payOnIn(s); }).catch(e => { console.warn("pay switch", e); PAY_ON = null; payAsk = null; });
+const payOnIn = snap => !(snap.exists() && snap.data().admins === false);
 function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return talentRank(e) > ROLE_RANK[SESSION.role]; }
 window.SESSION_SCOPED = () => !seesAll();
 function storePassword(r) {
@@ -2900,7 +2911,21 @@ function adminRows() {
   Object.keys(ADMIN_TICKS).forEach(add);
   return [...rows.values()];
 }
+function renderPaySwitch() {
+  const cb = $("paySwitch"), on = PAY_ON === true, owner = !!SESSION && SESSION.email === OWNER_EMAIL;
+  cb.checked = on; cb.disabled = !owner || PAY_ON === null;
+  $("payTag").textContent = PAY_ON === null ? "Loading…" : (on ? "On" : "Off") + (owner ? "" : " · set by IT Support");
+}
+window.savePaySwitch = async function (cb) {
+  const on = cb.checked; cb.disabled = true; $("payErr").textContent = "";
+  try {
+    await FS.setDoc(FS.doc(FS.db, "config", "pay"), { admins: on, updatedAt: Date.now(), updatedBy: sessionName() });
+    PAY_ON = on; toast(on ? "Admins can see salaries" : "Salaries are hidden from other admins");
+  } catch (e) { $("payErr").textContent = "Couldn't save: " + e.message; }
+  renderPaySwitch();
+};
 function renderAdmins() {
+  renderPaySwitch();
   const me = String((REAL_SESSION || SESSION || {}).email || "").toLowerCase(), rows = adminRows(), listed = new Set(rows.map(r => r.email));
   $("admList").innerHTML = rows.map(r => {
     const fixed = r.email === OWNER_EMAIL ? "All stores · always admin" : r.email === me ? SCOPE_NAME[scopeOf(r.email)] + " · you" : "";
@@ -2933,8 +2958,13 @@ window.addAdmin = async function () {
 };
 /* Live copy of the list. When this person's own tick or stores change, get a token with the new role and start the page again,
    so nothing an admin had loaded stays on screen. */
-let adminStop = null;
+let adminStop = null, payStop = null;
 function watchAdmins() {
+  if (!payStop && window.FS && FS.db) payStop = FS.onSnapshot(FS.doc(FS.db, "config", "pay"), snap => {
+    const was = PAY_ON, me = REAL_SESSION || SESSION; PAY_ON = payOnIn(snap);
+    if (was !== null && was !== PAY_ON && me && me.role === "admin" && me.email !== OWNER_EMAIL) return location.reload();   // so no pay already loaded stays on screen
+    if ($("setModal").classList.contains("active")) renderPaySwitch();
+  }, e => { console.warn("pay switch", e); payStop = null; });
   if (adminStop || !window.FS || !FS.db) return;
   adminStop = FS.onSnapshot(FS.doc(FS.db, "config", "admins"), snap => {
     ADMIN_TICKS = (snap.exists() && snap.data().on) || {}; ADMIN_SCOPE_SAVED = (snap.exists() && snap.data().scope) || {};
@@ -2990,7 +3020,7 @@ function setLock(locked) {
 window.signOut = function () {
   forgetPlace();
   try { localStorage.removeItem("leadmi_session"); } catch (e) {}
-  CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } ADMIN_TICKS = {}; ADMIN_SCOPE_SAVED = {};
+  CLAIMS = null; if (configStop) { configStop(); configStop = null; } if (adminStop) { adminStop(); adminStop = null; } if (payStop) { payStop(); payStop = null; } PAY_ON = null; payAsk = null; ADMIN_TICKS = {}; ADMIN_SCOPE_SAVED = {};
   if (window.FA && FA.auth.currentUser) FA.signOut(FA.auth).catch(() => {});
   codeStep(false);
   SESSION = null; REAL_SESSION = null; syncEmployeeWatch(); { const sb = $("simBanner"); if (sb) sb.remove(); const wb = $("weeklyBanner"); if (wb) wb.remove(); } document.body.classList.remove("is-admin", "is-all-admin", "nothing-yet"); syncAdminTabs(); $("whoChip").innerHTML = "";
@@ -3242,13 +3272,13 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="labor.js?v=20261224e"></script>
+<script src="labor.js?v=20261224u"></script>
 <script src="uploads.js?v=20261224c"></script>
-<script src="cstore.js?v=20261224t"></script>
+<script src="cstore.js?v=20261224u"></script>
 <script src="cstore-sales.js?v=20261224u"></script>
 <script src="cstore-labor.js?v=20261224a"></script>
 <script src="org.js?v=20261224p"></script>
-<script src="staffing.js?v=20261224w" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261224x" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261223a" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261224w" onerror="this.remove()"></script>
@@ -3260,11 +3290,11 @@ function syncEmployeeWatch() {
 <script src="floaters.js?v=20261224l" onerror="this.remove()"></script>
 <script src="sales.js?v=20261224k"></script>
 <script src="home.js?v=20261224l"></script>
-<script src="closer.js?v=20261224k"></script>
+<script src="closer.js?v=20261224u"></script>
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "164";
+window.LEADMI_VERSION = "166";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

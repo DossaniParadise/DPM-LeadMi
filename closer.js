@@ -61,7 +61,7 @@
   function who() {
     const S = root.SESSION || (typeof SESSION !== "undefined" ? SESSION : null);
     if (!S) return "";
-    if (!S._sim && typeof isAdmin === "function" && isAdmin()) return "admin";
+    if (!S._sim && typeof isAdmin === "function" && isAdmin()) return isAllAdmin() || canSeePay() ? "admin" : "lead";   // salaries hidden: home ZIPs come with them, so an admin for some stores reads the saved list
     return S.role === "coach" || S.role === "director" ? "lead" : "";
   }
   /* One row per suggestion, two kinds:
