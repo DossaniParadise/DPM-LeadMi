@@ -70,13 +70,14 @@
     (hr || []).forEach(r => { const c = byName[nameKey(r.s)]; if (c && !/above store|district|area coach|director/i.test(r.d || "")) (out[c] = out[c] || []).push(r); });
     return out;
   }
-  /* Pay on a person's card. BK's hourly rates come from RTI payroll; C-stores have none, so theirs come from the HR report (r: hourly rate, y: annual salary).
-     Only admins for all stores see it, as with every other use of the HR report's pay. The rows other people read (copies, below) don't have it. */
-  const seesPay = () => { try { return typeof isAllAdmin === "function" && isAllAdmin(); } catch (e) { return false; } };
+  /* Pay on a person's card, for both divisions (staffing.js uses it too). r: hourly rate, y: annual salary. C-stores get both from the HR report;
+     BK's hourly rates come from RTI payroll. canSeePay (index.html) says who sees it. The rows other people read (copies, below) don't have it. */
+  const seesPay = () => { try { return typeof canSeePay === "function" && canSeePay(); } catch (e) { return false; } };
   const payOf = r => !seesPay() ? "" : r.r > 0 ? `<span>$${(+r.r).toFixed(2)}</span>` : r.y > 0 ? `<span class="tmtip" tabindex="0" data-tip="$${Math.round(r.y).toLocaleString("en-US")} a year">salary</span>` : "";
   // what a store's Director and District Manager may read: never the hourly rate (r), salary (y) or home ZIP (z)
-  function copies(hr) {
-    const g = group(hr); Object.keys(g).forEach(c => { g[c] = g[c].map(r => ({ l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" })); }); return g;
+  // pay: the copy for that store's admins, with r and y
+  function copies(hr, pay) {
+    const g = group(hr); Object.keys(g).forEach(c => { g[c] = g[c].map(r => Object.assign({ l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" }, pay && r.r ? { r: r.r } : {}, pay && r.y ? { y: r.y } : {})); }); return g;
   }
   let memo = {};
   function people(code) {

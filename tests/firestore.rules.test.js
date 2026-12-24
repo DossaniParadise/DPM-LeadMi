@@ -440,3 +440,18 @@ test("a Director or District Manager reads the people of their own C-stores, by 
   await assertFails(setDoc(doc(as("admin", ["PQS05"], { lmScope: "cstore" }), "sales_daily", "PQS05_2026_punches"), { punches: {} }, { merge: true }));
   await assertSucceeds(setDoc(doc(admin(), "sales_daily", "PQS05_2026"), { days: {} }, { merge: true }));
 });
+
+test("salaries switched off: no pay for an admin for some stores, and only the owner can switch it", async () => {
+  const own = as("admin", null, { lmScope: "all", lmEmail: "itsupport@dossaniparadise.com" }), sw = db => doc(db, "config", "pay");
+  const pay = db => getDocs(query(collection(db, "labor_admin_store"), where("store", "in", ["101", "102"])));
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["101", "102", "1"]) await setDoc(doc(c.firestore(), "labor_admin_store", s), { store: s, updatedAt: 5 }); });
+  await assertSucceeds(pay(bk()));   // never set: on
+  for (const db of [bk(), cs(), admin(), DO(), gm(), support()]) { await assertSucceeds(getDoc(sw(db))); await assertFails(setDoc(sw(db), { admins: true })); }
+  await assertFails(setDoc(sw(own), { admins: "no" }));
+  await assertSucceeds(setDoc(sw(own), { admins: false }));
+  await assertFails(pay(bk())); await assertFails(getDoc(doc(cs(), "labor_admin_store", "1")));
+  for (const db of [own, admin()]) { await assertSucceeds(pay(db)); await assertSucceeds(getDocs(collection(db, "labor_payroll"))); }   // all stores: labor cost is worked out from pay
+  await assertSucceeds(getDocs(query(collection(bk(), "labor_hr_store"), where("store", "in", ["101"]))));   // the rest of their data still loads
+  for (const db of [DO(), gm(), support(), as("viewer")]) await assertFails(getDoc(doc(db, "labor_admin_store", "101")));
+  await assertSucceeds(setDoc(sw(own), { admins: true })); await assertSucceeds(pay(bk()));
+});
