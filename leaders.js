@@ -1,7 +1,9 @@
-/* LeadMi: the badges on a Director's card and the company's card. They say how the District Managers are doing, not what each store needs:
+/* LeadMi: the rows on a Director's card and the company's card. They say how the District Managers are doing, not what each store needs:
    an alert goes up one level only, so open seats, hiring, at risk, promotions and "closer to home" stop at the District Manager who can fix them.
 
-   A District Manager counts on a badge when it's a pattern, not one store:
+   They're drawn like a District Manager's rows (dmcard.js), so every card on a page reads the same way.
+
+   A District Manager counts when it's a pattern, not one store:
      Poor clock-ins, GM seats open, No manager on shift, Uneven experience   2 or more of their stores, and at least a quarter of them
      High turnover    their stores together lose clearly more people than our usual (the same rule as a store's red turnover badge, turnover.js)
      Short-staffed    their stores need 3 or more people each, on average
@@ -33,28 +35,29 @@
     Object.values(flags).forEach(F => F.sort((a, b) => b.v - a.v || a.dm.localeCompare(b.dm)));
     return { judged, flags };
   }
+  // which row of the card, what it says after "2 DMs", its color, and the first line on hover
   const SAY = {
-    clock: ["Poor clock-ins", "bad", "District Managers with poor clock-ins at several stores:"],
-    turn: ["High turnover", "bad", "District Managers whose stores lose clearly more people than our usual:"],
-    lead: ["No manager on shift", "bad", "District Managers with several stores that keep running a shift with no GM, AGM or shift manager:"],
-    gm: ["GM seats open", "bad", "District Managers with no GM at several stores:"],
-    hire: ["Short-staffed", "bad", `District Managers whose stores need ${SHORT} or more people each, on average:`],
-    uneven: ["Uneven experience", "warn", "District Managers with several stores where people with a year or more with us mostly work one shift:"],
+    clock: ["clock", "poor", "bad", "District Managers with poor clock-ins at several stores:"],
+    turn: ["turn", "high", "bad", "District Managers whose stores lose clearly more people than our usual:"],
+    lead: ["shifts", "no manager", "bad", "District Managers with several stores that keep running a shift with no GM, AGM or shift manager:"],
+    gm: ["seats", "without GMs", "bad", "District Managers with no GM at several stores:"],
+    hire: ["hire", "short-staffed", "bad", `District Managers whose stores need ${SHORT} or more people each, on average:`],
+    uneven: ["shifts", "uneven", "warn", "District Managers with several stores where people with a year or more with us mostly work one shift:"],
   };
-  const badge = (text, tone, tip) => `<span class="pill ${tone} tmtip lm-lead" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
-  // n: a Director or the company (a node from org.js). bench(num): { gmOpen, short, uneven } for a Burger King, from Bench Plan.
-  function pills(n, bench) {
-    const O = root.LMOrg, T = root.LMTurnover, H = root.LMHabits, X = root.LMShift; if (!O) return "";
+  // n: a Director or the company (a node from org.js). bench(num): { gmOpen, short, uneven } for a Burger King, from Bench Plan. open: the opened card, a little bigger.
+  function rows(n, bench, open) {
+    const D = root.LMDmCard, O = root.LMOrg, T = root.LMTurnover, H = root.LMHabits, X = root.LMShift; if (!O || !D) return "";
     const cs = new Set(n.stores.filter(s => s.cs).map(s => s.num)), seat = num => !cs.has(num) && bench ? bench(num) : null;
     const { judged, flags } = find(n.stores, { grade: num => H ? H.gradeOf(num) : "", turnover: L => T ? T.high(L) : null, seat,
       lead: num => !!(root.LMShiftLead && root.LMShiftLead.isFlagged(num)),
       uneven: num => cs.has(num) ? !!(T && X && T.shift(num)) : !!(seat(num) || {}).uneven }, O.NODM);
     if (!judged) return "";
-    const out = Object.entries(SAY).filter(([k]) => flags[k].length).map(([k, [text, tone, head]]) => { const F = flags[k];
+    const R = {};
+    Object.entries(SAY).filter(([k]) => flags[k].length).forEach(([k, [row, text, tone, head]]) => { const F = flags[k];
       const lines = F.slice(0, MAX).map(f => `• ${f.dm}${n.kind === "all" && f.do !== O.NODO ? ` (${f.do})` : ""}: ${f.t}`);
-      return badge(`${text}: ${F.length} DM${F.length === 1 ? "" : "s"}`, tone, [head].concat(lines, F.length > MAX ? [`• and ${F.length - MAX} more`] : [], "Open their card to see which stores.").join("\n")); });
-    return out.length ? out.join("") : badge("✓ DMs on track", "ok", "No District Manager stands out for clock-ins, turnover, shifts with no manager, open GM seats, staffing or uneven experience.");
+      (R[row] = R[row] || []).push({ text: `${F.length} DM${F.length === 1 ? "" : "s"} ${text}`, tone, tip: [head].concat(lines, F.length > MAX ? [`• and ${F.length - MAX} more`] : [], "Open their card to see which stores.").join("\n") }); });
+    return D.html(R, [], open) || D.fine("DMs on track", "No District Manager stands out for clock-ins, turnover, shifts with no manager, open GM seats, staffing or uneven experience.", open);
   }
-  root.LMLeaders = { find, pills };
+  root.LMLeaders = { find, rows };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMLeaders;
 })(typeof window !== "undefined" ? window : globalThis);

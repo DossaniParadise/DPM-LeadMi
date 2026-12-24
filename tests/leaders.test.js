@@ -14,3 +14,10 @@ test("staffing counts on the average store, worst first; stores with no District
   const f = find([...st("A", 2), ...st("B", 2), ...st("C", 2), ...st("None", 2)], { seat: n => ({ gmOpen: n[0] === "B", short: { A: 3, B: 5, C: 2, N: 9 }[n[0]] }) });
   assert.deepEqual(f.flags.hire.map(x => x.dm), ["B", "A"]); assert.deepEqual(f.flags.gm.map(x => x.dm), ["B"]);
 });
+test("a Director's card uses the same labelled rows as a District Manager's", () => {
+  global.LMDmCard = require("../dmcard.js"); global.LMOrg = { NODM: "None", NODO: "No DO" };
+  const words = seat => L.rows({ kind: "do", stores: st("A", 2) }, seat).replace(/<[^>]+>/g, "|").split("|").map(x => x.trim()).filter(Boolean);
+  assert.deepEqual(words(() => ({ gmOpen: true, short: 4, uneven: true })), ["Hire", "1 DM short-staffed", "Open seats", "1 DM without GMs", "Shifts", "1 DM uneven"]);
+  assert.deepEqual(words(() => ({ gmOpen: false, short: 0 })), ["✓ DMs on track"]);
+  delete global.LMDmCard; delete global.LMOrg;
+});

@@ -102,14 +102,14 @@
     if (covering()) return row(root.LMShiftLead.hoursPill(n.stores.filter(s => s.cs)));
     const L = [].concat(...n.stores.map(s => people(s.num))), who = n.kind === "store" ? mgrs(rowOf(n)) : "";
     const one = n.kind === "store", num = n.stores[0].num, b = one ? turn(num) + (root.LMHabits ? root.LMHabits.pill(num) : "") + leads("pill", num) : badges(n, open);   // the opened store has the details
-    return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : ""}</span><span>${b ? "" : none}</span></div>`;
+    return `${who ? `<div class="sub">${who}</div>` : ""}${b ? row(b) : ""}<div class="foot"><span>${L.length ? `<span class="tmtip" tabindex="0" data-tip="${esc(jobLine(L) + ".\nFrom the HR report.")}">${count(L)}</span>` : b ? "" : none}</span><span>${b || !L.length ? "" : none}</span></div>`;
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const leads = (f, ...a) => root.LMShiftLead ? root.LMShiftLead[f](...a) : "";   // shifts with no manager (shiftlead.js)
   const autoStore = code => root.LMAuto ? root.LMAuto.csStore(code) : "";   // most of the hours look auto-filled (autofill.js)
   const openStore = code => root.LMTurnover ? root.LMTurnover.openPill(code) : "";   // punches with no clock-in or clock-out (turnover.js)
   // A District Manager's C-stores together: turnover, clock-ins, and stores with experience on one shift. A Director's or the company's card says how the District Managers are doing (leaders.js).
-  const T = () => root.LMTurnover, badges = (n, open) => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.pills(n) : "") : root.LMDmCard ? root.LMDmCard.html(root.LMDmCard.shared(n, T() ? T().shift : () => null), [], open) : "";
+  const T = () => root.LMTurnover, badges = (n, open) => n.kind !== "dm" ? (root.LMLeaders ? root.LMLeaders.rows(n, null, open) : "") : root.LMDmCard ? root.LMDmCard.html(root.LMDmCard.shared(n, T() ? T().shift : () => null), [], open) : "";
   const onBench = () => { try { return currentTab === "staffing"; } catch (e) { return false; } };
   const row = b => /class="dmc/.test(b) ? b : `<div class="sub" style="display:flex;flex-wrap:wrap;gap:4px">${b}</div>`;
   const covering = () => onBench() && !!(root.LMShiftLead && root.LeadMiStaffing && root.LeadMiStaffing.onCoverage && root.LeadMiStaffing.onCoverage());   // Bench Plan is showing Coverage
