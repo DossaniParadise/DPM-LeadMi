@@ -74,17 +74,17 @@
   const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m % 1440 < 720 ? "AM" : "PM"}`;
   const niceName = s => { const [l, f] = s.split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
   const missed = x => x.a == null ? `out at ${clock(x.b)}, no clock-in` : `in at ${clock(x.a)}, no clock-out`;
-  // For a GM's page: { to, open: [{ name, when, what }] }, or null when it hasn't been worked out
+  // For a GM's page: { to, open: [{ name, when, what }], turnover: this store's numbers or null, pace: our C-stores' average }, or null when it hasn't been worked out
   async function fixes(code) {
     const A = await average(); if (!A.csAt) return null;
     const d = await root.LMCSales.readDoc(code + "_fix", A.csAt + "." + A.csV); if (!d) return null;
-    return { to: d.to, open: (d.open || []).map(x => ({ name: niceName(x.name), when: day(x.date), what: missed(x) })) };
+    return { to: d.to, open: (d.open || []).map(x => ({ name: niceName(x.name), when: day(x.date), what: missed(x) })), turnover: d.turnover || null, pace: d.pace || null };
   }
   // District Managers, Directors and admins see it, so they can get the times fixed.
   function openPill(code) {
     csStart(); const L = CS && (CS.open || {})[code]; if (!L || !L.length || !(root.LMClock && root.LMClock.canSee())) return "";
     const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${niceName(x.name)}, ${day(x.date)}: ${missed(x)}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
-    return `<span class="pill warn tmtip lm-open" style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
+    return `<span class="pill warn tmtip lm-open" data-rank="open" data-rank0 style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
   // How a store compares with its own kind: "bad" when clearly more leave, "ok" when clearly fewer. A person or two at a small store decides nothing.
   function tone(s, pace) {
@@ -99,7 +99,7 @@
       pace ? `Average for our ${kind} over the same time: ${pct(pace * s.days)}.` : "",
       `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
       auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
-    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
   }
 
   /* ---------- the app's data ---------- */
@@ -139,7 +139,7 @@
       if (me !== run) return null;
       const b = FS.writeBatch(FS.db), pace = r.pace ? +r.pace.toFixed(6) : null;
       Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_turnover"), { store: c, cs: true, turnover: r.by[c] || null, auto: auto[c] || null, open: open[c] || null, shift: shift[c] || null, clock: clock[c] || null, lead: lead[c] || null, updatedAt: Date.now() }));
-      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_fix"), { store: c, cs: true, to: P.to, open: open[c] || [], updatedAt: Date.now() }));   // all a store's own login may read of this
+      Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_fix"), { store: c, cs: true, to: P.to, open: open[c] || [], turnover: r.by[c] || null, pace, updatedAt: Date.now() }));   // all a store's own login may read of this
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
       return { by: r.by, pace, auto, open, shift, clock, lead };

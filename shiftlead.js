@@ -203,15 +203,15 @@
   const when = p => `${at(p.a)} to ${at(p.b)}`, of = w => [w.none.length ? `none ${w.none.length} of ${w.of} days` : "", w.maybe ? `can't tell ${w.maybe} of ${w.of} days` : ""].filter(Boolean).join(", ") || (w.of ? "covered every day" : "not run");
   const byWeek = p => p.weeks.map(w => w.of ? String(w.none.length) + (w.maybe ? "+" + w.maybe + "?" : "") : "–");
   const WHO = "Managers are GMs, AGMs and shift managers.", CLEAR = "One full week with a manager on every shift clears this.", FEW = `Fewer than ${ENOUGH} full weeks of punches, too few to judge.`;
-  const badge = (text, tone, tip) => `<span class="pill ${tone} tmtip lm-nolead" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
+  const badge = (text, tone, tip, k, v) => `<span class="pill ${tone} tmtip lm-nolead"${k ? ` data-rank="${k}" data-rankv="${v}"${k === "nolead" ? " data-rank0" : ""}` : ""} style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
   const unsure = r => r.away ? "a manager listed in FindMi has no punches." : "a manager's clock times that day are missing or look auto-filled.";
   const SHORT = `A day is short when managers were on the clock for under ${MET * 100}% of its hours.`, CLEAR2 = "One full week with every day's hours met clears this.", shorts = t => `short ${t.none.length} of ${t.of} days`;
   // one store: on its card, and opened
   function pill(n, opened) {
     const r = get(n), L = flagged(r); if (!L.length) return "";
-    if (r.sched) { const t = L[0].all; return badge(`Manager hours ${shorts(t)}`, toneOf(L), [`${day(t.from)} to ${day(t.to)}, ${t.n} weeks.`, `Manager hours here: ${planWords(r.sched)}.`, startWords(r) ? `The GM usually starts at ${startWords(r)}.` : "", SHORT, t.maybe ? `Can't tell ${t.maybe} more: ${unsure(r)}` : "", WHO, CLEAR2].filter(Boolean).join("\n")); }
+    if (r.sched) { const t = L[0].all; return badge(`Manager hours ${shorts(t)}`, toneOf(L), [`${day(t.from)} to ${day(t.to)}, ${t.n} weeks.`, `Manager hours here: ${planWords(r.sched)}.`, startWords(r) ? `The GM usually starts at ${startWords(r)}.` : "", SHORT, t.maybe ? `Can't tell ${t.maybe} more: ${unsure(r)}` : "", WHO, CLEAR2].filter(Boolean).join("\n"), "nolead", t.none.length); }
     return badge(`No manager: ${names(L)}`, toneOf(L), [`${day(L[0].all.from)} to ${day(L[0].all.to)}, ${L[0].all.n} weeks:`].concat(L.map(p => `• ${p.name} (${when(p)}): ${of(p.all)}`),
-      L.some(p => p.all.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"));
+      L.some(p => p.all.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"), "nolead", L.reduce((n, p) => n + p.all.none.length, 0));
   }
   // a District Manager's Burger Kings or C-stores (a node from org.js), for the card (dmcard.js) -> { text, tone, tip } in plain text, or null
   function group(n) {
@@ -225,7 +225,7 @@
   function hoursPill(stores) {
     const L = stores.map(s => ({ name: s.name, x: cover(s.num) })).filter(y => y.x), gap = L.reduce((t, y) => t + y.x.gap, 0), maybe = L.reduce((t, y) => t + y.x.maybe, 0), red = L.some(y => y.x.red), set = L.filter(y => y.x.plan).length, all = set === L.length; if (!L.length) return "";
     const tip = [`An average week, ${day(L[0].x.from)} to ${day(L[0].x.to)}. ${all ? "Hours managers were short of the ones set for these stores." : "Hours when crew were on the clock and no manager was." + (set ? " Where manager hours are set, the hours they were short." : "")}`].concat(L.length > 1 ? L.filter(y => y.x.gap).sort((a, b) => b.x.gap - a.x.gap).slice(0, 8).map(y => `• ${y.name}: ${y.x.gap}`) : [], L.every(y => y.x.few) ? [FEW] : []).join("\n");
-    return (gap ? badge(`${gap.toLocaleString("en-US")} hrs a week ${all ? "short on manager hours" : "no manager"}`, red ? "bad" : "na", tip) : maybe ? "" : badge(all ? "✓ Manager hours met" : "✓ Always a manager", "ok", tip)) + (maybe ? badge(`${maybe.toLocaleString("en-US")} hrs a week can't tell`, "na", "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.") : "");
+    return (gap ? badge(`${gap.toLocaleString("en-US")} hrs a week ${all ? "short on manager hours" : "no manager"}`, red ? "bad" : "na", tip, "gap", gap) : maybe ? "" : badge(all ? "✓ Manager hours met" : "✓ Always a manager", "ok", tip, "gap", 0)) + (maybe ? badge(`${maybe.toLocaleString("en-US")} hrs a week can't tell`, "na", "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.") : "");
   }
   // inside Coverage's detail for one store: every shift over the 6 weeks, the weekdays it's usually without a manager, and each week's count
   function table(n) {
