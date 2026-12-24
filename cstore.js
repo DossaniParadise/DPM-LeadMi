@@ -162,7 +162,7 @@
     return `<div class="foot"><span>${plural(cs.length, "C-store")}, not in ${up ? "the shift manager count" : "the numbers above"}${L.length ? ` · ${count(L)}` : ""}</span><span>${sales() || up || b ? "" : none}</span></div>${b ? row(b) : ""}${sales() ? sales().slot("card", codes(n)) : ""}`;
   }
   /* An opened store: Bench Plan's own panel, role boxes and person cards (staffing.js, csSheet), so the two kinds of store look and
-     work alike. No goals, open seats or hours until C-stores have rules of their own. */
+     work alike. The coverage plan sits on the left and the people on the right, so neither is far down the page (stacked on a phone, plan first). No goals, open seats or hours until C-stores have rules of their own. */
   function panel(n) {
     if (root.LMGm && root.LMGm.on()) { const ids = new Map(roster(n.num).map(x => [x.row, x.id])); return root.LMGm.page(rowOf(n), jobsIn(people(n.num)), n.num, p => ids.get(p)); }   // a GM gets one short page (gmview.js)
     const stepped = root.LMSalesWhen && root.LMSalesWhen.week();   // the next 7 days don't belong above another week
@@ -173,7 +173,7 @@
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(r.name)} ${turn(n.num)} ${root.LMHabits ? root.LMHabits.pill(n.num, true) : ""} ${leads("pill", n.num, true)} ${autoStore(n.num)} ${openStore(n.num)}</h3><div class="stf-note">${r.dm ? "District Manager: " + esc(r.dm) : "No District Manager"}<span class="itip" tabindex="0" role="img" aria-label="${src}" data-tip="${src}">i</span>${r.address ? " · " + esc(r.address) : ""}</div></div></div>
         <div class="org-acts">${S.actions}${root.LMCsPlan ? root.LMCsPlan.badge(n.num) : '<span class="org-act info" style="background:var(--surface)">Goals and hours: not set up yet</span>'}</div></div>
-      ${S.board}${root.LMCsPlan ? root.LMCsPlan.slot(n.num) : ""}${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
+      ${root.LMCsPlan ? `<div class="cs-split"><div class="cs-plan">${root.LMCsPlan.slot(n.num)}</div><div class="cs-people">${S.board}</div></div>` : S.board}${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
   root.LMCStore = { book, finder, oldNames: olds, mgrBook, mgrHours, mgrLeads, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, roster, moves, card, note, panel, codeOf, codeByName, isCStore, byEmail: e => ROWS.find(r => r.email && r.email === String(e || "").trim().toLowerCase()) || null, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCStore;
