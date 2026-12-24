@@ -11,14 +11,15 @@
    changes), to the nearest hour. An hour after midnight belongs to the day its shift started. A shift the store runs on fewer than half as many days as
    its others isn't counted, so a store that closes at night has no night shift.
 
-   The flag goes by full weeks, Monday to Sunday, because new files are loaded on Mondays: a store is flagged for a shift with no manager twice in the
-   latest week, or 3 times since its last clean week. One clean week clears it. A week that has a "can't tell" isn't clean.
+   Everything goes by the latest 6 full weeks, Monday to Sunday, so a bad day or two never makes an alert. A store is flagged for a shift with no manager on
+   a quarter of its days or more, once there are 4 weeks to go by. New files are loaded on Mondays: one clean latest week clears the flag, so a fix shows
+   right away. A week that has a "can't tell" isn't clean. Coverage shows hours for an average week, red from 5% of the hours the store has people on.
 
    Burger Kings: from LM.punches, already loaded. C-stores: turnover.js works out the hours while it has the punches open and saves them with the store's
    turnover numbers (minutes by hour, no names), so neither adds a database read. */
 (function (root) {
   "use strict";
-  const DAYS = 35, WEEKS = 4, TWICE = 2, RUN = 3, RED = 0.5, HALF = 30, MAX = 16 * 60, LATE = 18 * 60, LEAST = { bk: 1, cs: 2 };   // LEAST: hours someone must be on for a shift to count
+  const DAYS = 49, WEEKS = 6, ENOUGH = 4, SHARE = 0.25, RED = 0.5, HOURS = 0.05, HALF = 30, MAX = 16 * 60, LATE = 18 * 60, LEAST = { bk: 1, cs: 2 };   // LEAST: hours someone must be on for a shift to count
   const BK = [["Breakfast", 5, 11], ["Lunch", 11, 14], ["Snack", 14, 17], ["Dinner", 17, 21], ["Late night", 21, 29]].map(([name, a, b]) => ({ name, a, b }));   // hours; past 24 is after midnight
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = iso => Math.round(Date.parse(iso + "T12:00:00Z") / 864e5 - 0.5), iso = n => new Date((n + 0.5) * 864e5).toISOString().slice(0, 10), add = (d, n) => iso(num(d) + n);
@@ -77,12 +78,18 @@
     return L;
   }
   const clean = w => w.of > 0 && !w.none.length && !w.maybe;
-  // The shifts to flag, worst first, each with .now (the latest week) and .run (days with no manager since the last clean week)
-  function flagged(r) {
-    return byShift(r).map(p => { let run = 0; for (const w of p.weeks) { if (clean(w)) break; run += w.none.length; } return Object.assign({ now: p.weeks[0], run }, p); })
-      .filter(p => p.now && p.now.of && (p.now.none.length >= TWICE || p.run >= RUN)).sort((x, y) => y.now.none.length / y.now.of - x.now.none.length / x.now.of || y.run - x.run);
+  // a shift's weeks added up -> { of, none: [dates], maybe, n: weeks it ran, from, to }
+  function whole(p) {
+    const R = p.weeks.filter(w => w.of), t = { of: 0, none: [], maybe: 0, n: R.length, from: R.length ? R[R.length - 1].from : "", to: R.length ? R[0].to : "" };
+    R.forEach(w => { t.of += w.of; t.none = t.none.concat(w.none); t.maybe += w.maybe; }); return t;
   }
-  const toneOf = L => L.some(p => p.now.none.length / p.now.of >= RED) ? "bad" : "warn";
+  const often = t => t.n >= ENOUGH && t.none.length / t.of >= SHARE;
+  // The shifts to flag, worst first, each with .all (its 6 weeks together)
+  function flagged(r) {
+    return byShift(r).map(p => Object.assign({ all: whole(p) }, p)).filter(p => p.weeks[0] && p.weeks[0].of && !clean(p.weeks[0]) && often(p.all))
+      .sort((x, y) => y.all.none.length / y.all.of - x.all.none.length / x.all.of);
+  }
+  const toneOf = L => L.some(p => p.all.none.length / p.all.of >= RED) ? "bad" : "warn";
   const names = L => L.map(p => p.name.toLowerCase()).join(", ");
 
   // Every Burger King's hours. punches: LM.punches; auto(shifts) says whether one person's clock times look filled in; away(store): a manager there has no punches.
@@ -131,46 +138,54 @@
   }
   function cs(n) { const s = root.LMTurnover && root.LMTurnover.lead ? root.LMTurnover.lead(n) : null; if (!s) return null; if (!open.has(s)) open.set(s, unpack(s)); return open.get(s); }
   const get = n => isCs(n) ? cs(n) : bk(n);
-  // the latest full week of a store's data (or of all the Burger King punches), or null
-  const weekOf = r => r ? weeks(r.from, r.to, 1)[0] || null : null;
-  function bkWeek() { const P = (root.LM || {}).punches || []; if (!P.length) return null; let lo = P[0].date, to = lo; P.forEach(p => { if (p.date < lo) lo = p.date; if (p.date > to) to = p.date; }); return weeks(lo, to, 1)[0] || null; }
-  // a store's hours for Coverage; without dates, its latest full week
-  function cover(n, from, to) { const r = get(n), w = from ? { from, to } : weekOf(r); return r && w ? sum(r, w.from, w.to) : null; }
+  // the latest 6 full weeks, as far back as there's data -> { from, to, n: how many } or null
+  const spanOf = W => W.length ? { from: W[W.length - 1].from, to: W[0].to, n: W.length } : null;
+  // one store's own: weeks before it opened don't count
+  const ownSpan = r => r ? spanOf(weeks(r.from, r.to).filter(w => Object.keys(r.days).some(d => d >= w.from && d <= w.to))) : null;
+  function bkSpan() { const P = (root.LM || {}).punches || []; if (!P.length) return null; let lo = P[0].date, to = lo; P.forEach(p => { if (p.date < lo) lo = p.date; if (p.date > to) to = p.date; }); return spanOf(weeks(lo, to)); }
+  /* A store's hours for Coverage. Without dates: an average week of its latest 6, with byDowHour and heat over all of them, and weeks: how many there are.
+     red: enough weeks to go by, and hours with no manager are 5% or more of the hours it has people on. */
+  function cover(n, from, to) {
+    const r = get(n), w = from ? { from, to, n: (num(to) - num(from) + 1) / 7 } : ownSpan(r); if (!r || !w) return null;
+    const x = sum(r, w.from, w.to), red = w.n >= ENOUGH && x.gap >= HOURS * x.open, avg = v => v ? Math.max(1, Math.round(v / w.n)) : 0;
+    return Object.assign(x, { red, few: w.n < ENOUGH }, from ? {} : { gap: avg(x.gap), maybe: avg(x.maybe), weeks: w.n });
+  }
   const isFlagged = n => flagged(get(n)).length > 0;
 
   const when = p => `${at(p.a)} to ${at(p.b)}`, of = w => [w.none.length ? `none ${w.none.length} of ${w.of} days` : "", w.maybe ? `can't tell ${w.maybe} of ${w.of} days` : ""].filter(Boolean).join(", ") || (w.of ? "covered every day" : "not run");
-  const before = p => p.weeks.slice(1).map(w => w.of ? String(w.none.length) + (w.maybe ? "+" + w.maybe + "?" : "") : "–");
-  const WHO = "Managers are GMs, AGMs and shift managers.", CLEAR = "One full week with a manager on every shift clears this.";
+  const byWeek = p => p.weeks.map(w => w.of ? String(w.none.length) + (w.maybe ? "+" + w.maybe + "?" : "") : "–");
+  const WHO = "Managers are GMs, AGMs and shift managers.", CLEAR = "One full week with a manager on every shift clears this.", FEW = `Fewer than ${ENOUGH} full weeks of punches, too few to judge.`;
   const badge = (text, tone, tip) => `<span class="pill ${tone} tmtip lm-nolead" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${esc(text)}</span>`;
   const unsure = r => r.away ? "a manager listed in FindMi has no punches." : "a manager's clock times that day are missing or look auto-filled.";
   // one store: on its card, and opened
   function pill(n, opened) {
     const r = get(n), L = flagged(r); if (!L.length) return "";
-    const past = L.filter(p => p.weeks.slice(1).some(w => w.none.length));
-    return badge(`No manager: ${names(L)}`, toneOf(L), [`${day(L[0].now.from)} to ${day(L[0].now.to)}:`].concat(L.map(p => `• ${p.name} (${when(p)}): ${of(p.now)}`),
-      past.length ? `Days with none in the ${L[0].weeks.length - 1 === 1 ? "week" : plural(L[0].weeks.length - 1, "week")} before: ${past.map(p => `${p.name.toLowerCase()} ${p.weeks.slice(1).reduce((t, w) => t + w.none.length, 0)}`).join(", ")}.` : "",
-      L.some(p => p.now.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"));
+    return badge(`No manager: ${names(L)}`, toneOf(L), [`${day(L[0].all.from)} to ${day(L[0].all.to)}, ${L[0].all.n} weeks:`].concat(L.map(p => `• ${p.name} (${when(p)}): ${of(p.all)}`),
+      L.some(p => p.all.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"));
   }
   // a District Manager's Burger Kings or C-stores (a node from org.js), for the card (dmcard.js) -> { text, tone, tip } in plain text, or null
   function group(n) {
     const S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!S.length || !root.LMOrg) return null;
     return { text: `${plural(S.length, "store")} no manager`, tone: S.some(L => toneOf(L) === "bad") ? "bad" : "warn",
       tip: root.LMOrg.tipLines(n, g => { const F = g.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!F.length) return null; const L = F[0];
-        return { v: L.reduce((t, p) => t + p.now.none.length / p.now.of, 0), t: L.map(p => `${p.name.toLowerCase()} ${of(p.now).replace("none ", "")}`).join(", ") }; }, `Shifts with no GM, AGM or shift manager, ${day(S[0][0].now.from)} to ${day(S[0][0].now.to)}:`, CLEAR) };
+        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `Shifts with no GM, AGM or shift manager, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, CLEAR) };
   }
-  // hours with no manager at several C-stores together, for their cards in Coverage
+  // hours with no manager in an average week at several C-stores together, for their cards in Coverage
   function hoursPill(stores) {
-    const L = stores.map(s => ({ name: s.name, x: cover(s.num) })).filter(y => y.x), gap = L.reduce((t, y) => t + y.x.gap, 0), maybe = L.reduce((t, y) => t + y.x.maybe, 0); if (!L.length) return "";
-    const tip = [`${day(L[0].x.from)} to ${day(L[0].x.to)}. Hours when crew were on the clock and no manager was.`].concat(L.length > 1 ? L.filter(y => y.x.gap).sort((a, b) => b.x.gap - a.x.gap).slice(0, 8).map(y => `• ${y.name}: ${y.x.gap}`) : []).join("\n");
-    return (gap ? badge(`${gap.toLocaleString("en-US")} hrs no manager`, "bad", tip) : maybe ? "" : badge("✓ Always a manager", "ok", tip)) + (maybe ? badge(`${maybe.toLocaleString("en-US")} hrs can't tell`, "na", "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.") : "");
+    const L = stores.map(s => ({ name: s.name, x: cover(s.num) })).filter(y => y.x), gap = L.reduce((t, y) => t + y.x.gap, 0), maybe = L.reduce((t, y) => t + y.x.maybe, 0), red = L.some(y => y.x.red); if (!L.length) return "";
+    const tip = [`An average week, ${day(L[0].x.from)} to ${day(L[0].x.to)}. Hours when crew were on the clock and no manager was.`].concat(L.length > 1 ? L.filter(y => y.x.gap).sort((a, b) => b.x.gap - a.x.gap).slice(0, 8).map(y => `• ${y.name}: ${y.x.gap}`) : [], L.every(y => y.x.few) ? [FEW] : []).join("\n");
+    return (gap ? badge(`${gap.toLocaleString("en-US")} hrs a week no manager`, red ? "bad" : "na", tip) : maybe ? "" : badge("✓ Always a manager", "ok", tip)) + (maybe ? badge(`${maybe.toLocaleString("en-US")} hrs a week can't tell`, "na", "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.") : "");
   }
-  // inside Coverage's detail for one store: every shift, the days it had no manager, and the weeks before
+  // inside Coverage's detail for one store: every shift over the 6 weeks, the weekdays it's usually without a manager, and each week's count
   function table(n) {
-    const r = get(n), S = byShift(r); if (!S.length || !S[0].weeks.length) return ""; const w = S[0].weeks[0], past = S[0].weeks.length > 1;
-    return `<div class="stf-sec lm-leads"><h4><span>Managers by shift, ${esc(day(w.from))} to ${esc(day(w.to))}</span></h4>
-      ${S.map(p => { const x = p.weeks[0]; return `<div class="r"><b>${esc(p.name)}</b><span class="n">${esc(when(p))}</span><span class="${x.none.length ? "c-bad" : x.maybe || !x.of ? "n" : "c-ok"}">${x.none.length || x.maybe ? esc([x.none.length ? `No manager ${x.none.length} of ${x.of} days` : "", x.maybe ? `${x.none.length ? "c" : "C"}an't tell ${x.maybe} of ${x.of} days` : ""].filter(Boolean).join(", ")) : x.of ? "✓ Every day" : "Not run"}</span>
-        <span class="d">${esc(x.none.map(d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })).join(", "))}</span>${past ? `<span class="w">Weeks before: ${esc(before(p).join(", "))}</span>` : ""}</div>`; }).join("")}
-      <div class="why">${WHO} A shift has no manager when half its hours or more had crew and no manager.${S.some(p => p.weeks.some(x => x.maybe)) ? ` Can't tell${past ? ' ("?")' : ""}: ${esc(unsure(r))}` : ""}</div></div>`;
+    const r = get(n), S = byShift(r); if (!S.length || !S[0].weeks.length) return ""; const T = S.map(whole), a = T.reduce((x, y) => y.n > x.n ? y : x), past = a.n > 1;
+    // weekdays with no manager on half of them or more, and at least twice
+    const usual = t => [1, 2, 3, 4, 5, 6, 0].filter(d => { const k = t.none.filter(x => dow(x) === d).length; return k >= 2 && k * 2 >= t.n; }).map(d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]);
+    const days = t => { const U = usual(t); return U.length === 7 ? "Every day of the week" : U.length ? "Mostly " + U.join(", ") : ""; };
+    return `<div class="stf-sec lm-leads"><h4><span>Managers by shift, ${esc(day(a.from))} to ${esc(day(a.to))} (${plural(a.n, "week")})</span></h4>
+      ${S.map((p, i) => { const x = T[i]; return `<div class="r"><b>${esc(p.name)}</b><span class="n">${esc(when(p))}</span><span class="${often(x) ? "c-bad" : x.none.length || x.maybe || !x.of ? "n" : "c-ok"}">${x.none.length || x.maybe ? esc([x.none.length ? `No manager ${x.none.length} of ${x.of} days` : "", x.maybe ? `${x.none.length ? "c" : "C"}an't tell ${x.maybe} of ${x.of} days` : ""].filter(Boolean).join(", ")) : x.of ? "✓ Every day" : "Not run"}</span>
+        <span class="d">${esc(days(x))}</span>${past ? `<span class="w">By week, latest first: ${esc(byWeek(p).join(", "))}</span>` : ""}</div>`; }).join("")}
+      <div class="why">${WHO} A shift has no manager when half its hours or more had crew and no manager. Red is a quarter of the days or more.${a.n < ENOUGH ? " " + FEW : ""}${S.some(p => p.weeks.some(x => x.maybe)) ? ` Can't tell${past ? ' ("?")' : ""}: ${esc(unsure(r))}` : ""}</div></div>`;
   }
   if (root.document) {
     const st = root.document.createElement("style");
@@ -180,6 +195,6 @@
     root.document.head.appendChild(st);
     ["leadmi-data", "leadmi-scope", "leadmi-tree"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkWeek, isFlagged, pill, group, hoursPill, table };
+  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkSpan, ENOUGH, isFlagged, pill, group, hoursPill, table };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMShiftLead;
 })(typeof window !== "undefined" ? window : globalThis);

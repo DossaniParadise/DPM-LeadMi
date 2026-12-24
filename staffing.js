@@ -178,8 +178,8 @@
       (prevShift[p.store] || (prevShift[p.store] = new Map())).set(p.empId, titleName((p.first || "") + " " + (p.last || "")));
     });
     const punches = punchesAll.filter(p => (!from || p.date >= from) && (!to || p.date <= to));
-    // Hours without a manager go by the latest full week, Monday to Sunday, so a fix shows after the next upload. People are counted over the longer window.
-    const week = opts && opts.from ? null : global.LMShiftLead ? LMShiftLead.bkWeek() : null, hFrom = week ? week.from : from, hTo = week ? week.to : to;
+    // Hours without a manager go by the latest 6 full weeks, as an average week. People are counted over the latest 2 weeks: who's here now.
+    const week = opts && opts.from ? null : global.LMShiftLead ? LMShiftLead.bkSpan() : null, hFrom = week ? week.from : from, hTo = week ? week.to : to;
     const nDays = from && to ? Math.round((new Date(to + "T00:00:00") - new Date(from + "T00:00:00")) / 864e5) + 1 : 0;
 
     // per store, per employee
@@ -259,8 +259,8 @@
       // bench plan readiness
       const ready = liveReady(fnum);
 
-      // hours with crew and no manager (shiftlead.js), in the latest full week unless dates were picked
-      const cov = (global.LMShiftLead && hFrom && LMShiftLead.cover(fnum, hFrom, hTo)) || { gap: 0, maybe: 0, byDowHour: {}, heat: null };
+      // hours with crew and no manager (shiftlead.js): an average week, or the total when dates were picked
+      const cov = (global.LMShiftLead && hFrom && (week ? LMShiftLead.cover(fnum) : LMShiftLead.cover(fnum, hFrom, hTo))) || { gap: 0, maybe: 0, byDowHour: {}, heat: null };
 
       const targets = storeTargets(fnum, LM);
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
@@ -268,12 +268,12 @@
       const short = { gm: Math.max(0, targets.gm - gm.length), agm: gm.length >= 2 ? 0 : Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length) };
       const status = short.gm ? "bad" : (short.agm || short.shift >= 3) ? "warn" : short.shift ? "watch" : "ok";
       rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, joined, left, otherSal, crew, targets, short, status, ready, bench: bp || null,
-                  hasPunches: !!stores[num], gapHours: cov.gap, maybeHours: cov.maybe, gapByDowHour: cov.byDowHour, heat: cov.heat, empCount: emps.length });
+                  hasPunches: !!stores[num], gapHours: cov.gap, maybeHours: cov.maybe, gapRed: !!cov.red, gapFew: !!cov.few, gapWk: !!week, gapByDowHour: cov.byDowHour, heat: cov.heat, empCount: emps.length });
     });
 
     const rank = { bad: 0, warn: 1, watch: 2, ok: 3 };
     rows.sort((a, b) => a.dm.localeCompare(b.dm) || rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
-    return { rows, from, to, hFrom, hTo, hasPrev, prevFrom, prevTo, dataFrom, dataTo, nDays, longPunches, benchFiles: Object.values(bench.files), benchUnmatched, hasFindMi: !!(LM && LM.findmi), hasPunches: punchesAll.length > 0 };
+    return { rows, from, to, hFrom, hTo, hWeeks: week ? week.n : 0, hasPrev, prevFrom, prevTo, dataFrom, dataTo, nDays, longPunches, benchFiles: Object.values(bench.files), benchUnmatched, hasFindMi: !!(LM && LM.findmi), hasPunches: punchesAll.length > 0 };
   }
 
   /* ---------- styles (scoped under .stf, uses the app's CSS variables) ---------- */
@@ -639,7 +639,7 @@
       .map(([, d]) => ({ name: titleName(d.name), code: d.code }));
   }
 
-  // Last full week vs BK Ideal per store (from the Labor Variance report; home.js loads it).
+  // An average week of the last 6 vs BK Ideal per store (from the Labor Variance report; home.js loads it).
   const IDEAL = { key: "", data: {}, busy: false };
   function loadIdeal(nums) {
     nums = nums.slice().sort();   // the page sorts stores by need, which moves as goals load; the same stores in another order aren't a new list
@@ -655,7 +655,7 @@
   // the hover on hours against BK Ideal
   function idealTip(w, who, more) {
     const p = Math.round(w.pct * 100), h = Math.abs(Math.round(w.dh));
-    return `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}in the week of ${idealFmt(w.from)} to ${idealFmt(w.to)}.\n${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
+    return `${p > 3 ? "Hours ran over" : p < -3 ? "Hours ran under" : "Hours were close to"} BK Ideal ${who ? "for " + who + " " : ""}from ${idealFmt(w.from)} to ${idealFmt(w.to)}.\nAn average week: ${Math.round(w.ah).toLocaleString()} hours worked vs ${Math.round(w.ih).toLocaleString()} BK Ideal hours. (${h} hours ${w.dh >= 0 ? "over" : "under"})${more ? "\n" + more : ""}\n${who || more ? "All together: " : ""}${LMTone.idealWhy(w.pct)}\n${LMTone.idealRule}`;
   }
   function idealCell(w, who, more) {
     if (!w || w.pct == null) return '<span class="stf-muted" title="No BK Labor Variance report loaded for this store">–</span>';
@@ -901,7 +901,7 @@
     const sum = f => list.reduce((a, s) => a + f(s), 0);
     return { n: list.length, gmOpen: sum(s => s.gm.length ? 0 : 1), agmOpen: sum(s => agmHeld(s) ? 0 : 1), shift: tenth(sum(s => s.have.shift)), target: sum(s => s.target), hire: sum(shortOf), ready: sum(s => s.counts.R + s.counts.R1), risk: sum(s => s.counts.AR), ideal: idealSum(list), clock: clockOut(list), promo: sum(upCount), near: nearOf(list).length };
   }
-  // Salaried managers with no punches in the latest full week (clockin.js). Empty for anyone who doesn't see it.
+  // Salaried managers with no punches in 3 or more of the latest 6 weeks (clockin.js). Empty for anyone who doesn't see it.
   function clockOut(list) { const C = global.LMClock; return C && C.canSee() ? C.outAt(list.map(s => s.num)) : []; }
   const clockPill = (l, T) => l.length ? `<span class="pill bad stf-tp" tabindex="0" data-tip="${esc(T)}">${global.LMClock.kinds(l)} not clocking in</span>` : "";
   const turnPill = num => global.LMTurnover ? LMTurnover.bk(num) : "";   // people who left, from punches (turnover.js)
@@ -931,7 +931,7 @@
   function aggPills(a, T) {
     if (a.up) return ""; T = T || {};
     const P = (c, t, k) => `<span class="pill ${c}${T[k] ? " stf-tp" : ""}"${T[k] ? ` tabindex="0" data-tip="${esc(T[k])}"` : ""}>${t}</span>`;
-    return [clockPill(a.clock || [], T.clock || "Salaried managers with no punches last week."), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("bad", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : "", a.promo ? P("ok", `⬆ ${a.promo} to consider promoting`, "promo") : "", a.near ? P("lmhome", `📍 ${a.near} closer to home`, "near") : ""].join("");
+    return [clockPill(a.clock || [], T.clock || `${LMClock.RULE}.`), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`, "gm") : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`, "agm") : "", a.hire ? P("bad", `Hire ${a.hire}`, "hire") : P("ok", "✓ Full", "hire"), a.ready ? P("ok", `${a.ready} ready`, "ready") : "", a.risk ? P("bad", `${a.risk} at risk`, "risk") : "", a.promo ? P("ok", `⬆ ${a.promo} to consider promoting`, "promo") : "", a.near ? P("lmhome", `📍 ${a.near} closer to home`, "near") : ""].join("");
   }
   /* Hover tips for a District Manager's, Director's or the company's card: each number broken down one level
      (by store, by District Manager, by Director), worst first, in plain words. */
@@ -952,7 +952,7 @@
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
-    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: o.map(e => `${titleName(e.name)} (${e.title})`).join(", ") } : null; }, `These managers have no punches, ${C.weekText(C.result())}:`, "");
+    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: o.map(e => `${titleName(e.name)} (${e.title})`).join(", ") } : null; }, `${C.RULE}:`, "");
     // shift managers: each store (or group) against its goal, short ones first
     const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: tenth(sum(g, s => s.have.shift)), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
     const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
@@ -1142,8 +1142,8 @@
   // Hours with no manager, and hours that can't tell. r: a store, or several added up (covAgg)
   function gapPill(r, unit, what, none) {
     if (!r.hasPunches) return `<span class="pill na">No punches in these dates</span>`;
-    const u = n => n === 1 ? unit : unit + "s", m = r.maybeHours;
-    return (r.gapHours ? `<span class="pill bad">${r.gapHours.toLocaleString()} ${u(r.gapHours)} ${what}</span>` : m ? "" : `<span class="pill ok">${none}</span>`)
+    const u = n => (n === 1 ? unit : unit + "s") + (r.gapWk ? " a week" : ""), m = r.maybeHours, why = [r.gapWk ? "An average week of the latest 6 full weeks." : "", r.gapRed ? "" : r.gapFew ? "Fewer than 4 weeks of punches, too few to judge." : "Red starts at 5% of the hours people are on the clock."].filter(Boolean).join("\n");
+    return (r.gapHours ? `<span class="pill ${r.gapRed ? "bad" : "na"} stf-tp" tabindex="0" data-tip="${esc(why)}">${r.gapHours.toLocaleString()} ${u(r.gapHours)} ${what}</span>` : m ? "" : `<span class="pill ok">${none}</span>`)
       + (m ? `<span class="pill na stf-tp" tabindex="0" data-tip="${esc(MAYBE)}">${m.toLocaleString()} ${u(m)} can't tell</span>` : "");
   }
   const MAYBE = "It looks like no manager was on, but one may have been: clock times are missing or look auto-filled, or a manager in FindMi has no punches.";
@@ -1154,10 +1154,10 @@
   // The same box on an opened C-store (cstore.js), from the hours saved with its turnover numbers
   function csCover(code) {
     const x = global.LMShiftLead ? LMShiftLead.cover(code) : null; if (!x) return "";
-    return covBox({ num: code, hasPunches: true, gapHours: x.gap, maybeHours: x.maybe, gapByDowHour: x.byDowHour, heat: x.heat }, { hFrom: x.from, hTo: x.to });
+    return covBox({ num: code, hasPunches: true, gapHours: x.gap, maybeHours: x.maybe, gapRed: x.red, gapFew: x.few, gapWk: true, gapByDowHour: x.byDowHour, heat: x.heat }, { hFrom: x.from, hTo: x.to, hWeeks: x.weeks });
   }
   function covBox(r, res) {
-    const when = res.hFrom ? `${fmtDay(res.hFrom)} – ${fmtDay(res.hTo)}` : "", pill = gapPill(r, "hour", "with crew and no manager", "A manager on every hour");
+    const when = res.hFrom ? `${fmtDay(res.hFrom)} – ${fmtDay(res.hTo)}${res.hWeeks ? ` (${res.hWeeks} week${res.hWeeks === 1 ? "" : "s"})` : ""}` : "", pill = gapPill(r, "hour", "with crew and no manager", "A manager on every hour");
     return `<details class="stf-covtile" data-covtile ${state.covOpen || state.view === "coverage" ? "open" : ""}><summary><span class="car">▸</span><b>Hour-by-hour coverage</b>${pill}<span class="stf-note">${esc(when)}</span><span class="grow"></span></summary>
       <div class="stf-covbody">${heatInner(r, res)}</div></details>`;
   }
@@ -1274,7 +1274,7 @@
     return `<div class="stf-panel accent">
       <div class="stf-sec stf-head"><div class="stf-bar"><div class="grow"><h3>${esc(s.name)} <span class="stf-muted" style="font-weight:600">#${esc(s.num)}</span> ${turnPill(s.num)} ${habits("pill", s.num, true)} ${leads("pill", s.num, true)}</h3><div class="stf-note">District Manager: ${esc(s.dm)}${tip("GM and AGM come from FindMi.\nEveryone else comes from the time punches.")}</div></div>
         <span class="stf-note">To hire: ${storeGap(s)}</span>
-        ${IDEAL.data[s.num] ? `<span class="stf-note">Last week vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
+        ${IDEAL.data[s.num] ? `<span class="stf-note">Last 6 weeks vs BK Ideal: ${idealCell(IDEAL.data[s.num])}</span>` : ""}
         ${viewer() === "gm" && M.stores.length === 1 || orgReady() ? "" : '<button class="btn xs" data-act="bclose">Close</button>'}</div>
         ${sheetActions(s)}</div>
       ${nWi ? `<div class="stf-whatif-bar"><span>${nWi === 1 ? "1 what-if" : nWi + " what-ifs"} on this board, not saved.</span><button type="button" class="btn xs" data-unwhatif="*">Clear</button></div>` : ""}
@@ -1526,7 +1526,7 @@
     const card = (k, cls, l, v, sub) => `<button type="button" class="stat stf-fcard ${cls}${!+v && cls !== "bad" && cls !== "warn" && k ? " quiet" : ""} ${k && state.bf === k ? "on" : ""}" data-bfil="${k}" aria-pressed="${k ? state.bf === k : !state.bf}" title="${k ? (state.bf === k ? "Showing only these stores. Click again to show all." : "Click to show only stores with " + esc(BF[k].txt)) : "Click to show all stores"}"><div class="l">${l}${k && state.bf === k ? " ✓" : ""}</div><div class="v">${v}</div><div class="s">${sub}</div></button>`;
     const clk = global.LMClock && LMClock.canSee() && LMClock.result(), clkOut = clk && clk.week ? clockOut(scoped) : null;
     if (!clkOut && state.blist === "clock") state.blist = "";
-    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`Salaried managers with no punches, ${LMClock.weekText(clk)}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
+    const clkCard = clkOut ? `<button type="button" class="stat stf-fcard ${clkOut.length ? "bad" : "quiet"} ${state.blist === "clock" ? "on" : ""}" data-blist="clock" aria-expanded="${state.blist === "clock"}" data-tip="${esc(`${LMClock.RULE}.\nThey should clock in every shift.\nClick to see who.`)}"><div class="l">Not clocking in</div><div class="v">${clkOut.length}</div><div class="s">${clkOut.length ? `<b class="c-bad">${esc(LMClock.kinds(clkOut))}</b>` : "&nbsp;"}</div></button>` : "";
     const solo = P ? P.floor === "store" : who === "gm" && M.stores.length === 1 && !!sel;
     // Two lists of names (the stores at this level): who to consider promoting, who could work closer to home
     const promoL = scoped.flatMap(s => [].concat(s.varShift < 0 ? promoOf(s).map(p => ({ p, s, box: "tm" })) : [], !agmHeld(s) ? promoOf(s, false, "shift").map(p => ({ p, s, box: "shift" })) : []))
@@ -1548,7 +1548,7 @@
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
         ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? "open seat above" : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
         ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, or ready to move up with no room at their store and an open seat above them within ${LMHome.GROW} miles of home.\nOnly when their own store has more than it needs.\nClick for the names.`) : ""}
-        ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 2 or more shifts at each of 2 or more stores in the last 4 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
+        ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} often over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 3 or more shifts at each of 2 or more stores in the last 6 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
       ${state.blist === "clock" && clkOut ? LMClock.listHtml(scoped) : ""}
       ${(state.blist === "promo" || state.blist === "near") ? peopleList(state.blist, state.blist === "promo" ? promoL : nearL) : ""}
@@ -1652,13 +1652,13 @@
     const withP = rows.filter(r => r.hasPunches);
     const gmOpen = withP.filter(r => r.short.gm).length, agmOpen = withP.filter(r => r.short.agm).length;
     const shiftHave = withP.reduce((a, r) => a + Math.min(r.shift.length, r.targets.shift), 0), shiftTgt = withP.reduce((a, r) => a + r.targets.shift, 0);
-    const gaps = withP.reduce((a, r) => a + r.gapHours, 0);
+    const gaps = withP.reduce((a, r) => a + r.gapHours, 0), red = withP.some(r => r.gapRed);
     return `<div class="stf-cards">
       <div class="stat"><div class="l">Stores</div><div class="v">${withP.length}</div><div class="s">with punches ${res.from ? fmtDay(res.from) + " – " + fmtDay(res.to) : ""}</div></div>
       <div class="stat ${gmOpen ? "bad" : "ok"}"><div class="l">GM seats open</div><div class="v" style="color:${gmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gmOpen}</div><div class="s">${gmOpen ? `<b class="c-bad">Hire ${gmOpen}</b>` : ""}</div></div>
       <div class="stat ${agmOpen ? "bad" : "ok"}"><div class="l">AGM seats open</div><div class="v" style="color:${agmOpen ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${agmOpen}</div><div class="s">${agmOpen ? `<b class="c-bad">Hire ${agmOpen}</b>` : ""}</div></div>
       <div class="stat ${shiftTgt - shiftHave > 0 ? "bad" : "ok"}"><div class="l">Shift managers</div><div class="v">${shiftHave}<span class="stf-muted" style="font-size:1rem">/${shiftTgt}</span></div><div class="s">${shiftTgt - shiftHave > 0 ? `<b class="c-bad">Hire ${shiftTgt - shiftHave}</b>` : "Full"}</div></div>
-      <div class="stat ${gaps ? "bad" : "ok"}"><div class="l">Hours without a manager</div><div class="v" style="color:${gaps ? "var(--bad,#b91c1c)" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s"><span class="tmtip" tabindex="0" data-tip="Hours when crew were on the clock and no manager was (GM, AGM or shift manager).\nAdd a manager to those hours.">crew, no manager</span></div></div>
+      <div class="stat ${red ? "bad" : gaps ? "" : "ok"}"><div class="l">Hours without a manager${res.hWeeks ? ", average week" : ""}</div><div class="v" style="color:${red ? "var(--bad,#b91c1c)" : gaps ? "inherit" : "var(--ok,#15803d)"}">${gaps.toLocaleString()}</div><div class="s"><span class="tmtip" tabindex="0" data-tip="Hours when crew were on the clock and no manager was (GM, AGM or shift manager).\nAdd a manager to those hours.">crew, no manager</span></div></div>
     </div>`;
   }
 
@@ -1668,7 +1668,7 @@
     if (state.q) { const q = state.q.toLowerCase(); rows = rows.filter(r => (r.name + " " + r.num + " " + r.dm).toLowerCase().includes(q)); }
     if (state.onlyProblems) rows = rows.filter(r => r.status !== "ok");
     if (!rows.length) return `<div class="stf-empty">No stores match.</div>`;
-    let h = `<div class="stf-scroll"><table style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:13%"><col style="width:15%"><col style="width:12%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:13%"></colgroup><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
+    let h = `<div class="stf-scroll"><table style="table-layout:fixed"><colgroup><col style="width:22%"><col style="width:13%"><col style="width:15%"><col style="width:12%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:13%"></colgroup><thead><tr><th>Store</th><th class="n">GM</th><th class="n">AGM</th><th class="n">Shift managers</th><th class="n">Bench ready</th><th class="n">Crew</th><th class="n" title="Clock hours with crew punched in and no manager on the clock${res.hWeeks ? ", in an average week" : ""}">Hrs w/o mgr</th><th>Status</th></tr></thead><tbody>`;
     let lastDm = null;
     // Each District Manager's stores fold under their row until clicked; a DM pick, search or "below target" shows matches open.
     const fold = !state.dm && !state.q && !state.onlyProblems && new Set(rows.map(r => r.dm)).size > 1;
@@ -1687,7 +1687,7 @@
         <td class="n"><b>${r.shift.length}</b>${tgt(r.targets, "shift")}${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
         <td class="n">${r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`}</td>
         <td class="n"><b>${r.crew.length}</b>${tgt(r.targets, "team")}</td>
-        <td class="n">${r.hasPunches ? (r.gapHours ? `<b style="color:var(--bad,#b91c1c)">${r.gapHours}</b>` : r.maybeHours ? "?" : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
+        <td class="n">${r.hasPunches ? (r.gapHours ? `<b${r.gapRed ? ' style="color:var(--bad,#b91c1c)"' : ""}>${r.gapHours}</b>` : r.maybeHours ? "?" : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
         <td>${statusChip(r)}</td></tr>`;
     });
     return h + `</tbody></table></div>`;
@@ -1704,6 +1704,8 @@
     const H = r.heat, mode = state.heatMode; if (!H) return '<div class="stf-empty">No full week of punches yet.</div>';
     const grid = mode === "gap" ? H.gap : mode === "crew" ? H.crew : H.mgr;
     let max = 0; grid.forEach(row => row.forEach(v => { if (v > max) max = v; }));
+    if (mode === "gap") max = Math.max(max, ...H.n);   // full red is every week, so one day in 6 weeks stays pale
+    const usual = (d, h) => H.gap[d][h] >= 2 && H.gap[d][h] >= H.n[d] / 4;   // one day isn't a pattern
     let hm = `<div class="stf-heat"><div></div>${Array.from({ length: 24 }, (_, h) => `<div class="hd">${h % 3 === 0 ? hourLabel(h) : ""}</div>`).join("")}`;
     [1, 2, 3, 4, 5, 6, 0].forEach(d => {
       hm += `<div class="rl">${DOW[d]}</div>`;
@@ -1712,20 +1714,20 @@
         const tip = `${DOW[d]} ${hourLabel(h)}m–${hourLabel((h + 1) % 24)}m · avg ${m.toFixed(1)} managers, ${c.toFixed(1)} crew on the clock${g ? ` · no manager on ${g} of ${H.n[d]} ${DOW[d]}s` : ""}`;
         const txt = mode === "gap" ? (v ? v : "") : v >= 0.05 ? (v >= 10 ? Math.round(v) : v.toFixed(1)) : "";
         const dark = mode === "gap" ? v / (max || 1) > 0.5 : v / (max || 1) > 0.5;
-        hm += `<div class="c ${mode !== "gap" && g ? "gap" : ""}" title="${esc(tip)}" style="background:${heatColor(v, max, mode)};color:${dark ? "#fff" : "var(--ink-2,#334155)"}">${txt}</div>`;
+        hm += `<div class="c ${mode !== "gap" && usual(d, h) ? "gap" : ""}" title="${esc(tip)}" style="background:${heatColor(v, max, mode)};color:${dark ? "#fff" : "var(--ink-2,#334155)"}">${txt}</div>`;
       }
     });
     hm += `</div>`;
     const byHour = {}; Object.entries(r.gapByDowHour).forEach(([k, n]) => { const h = k.split("|")[1]; byHour[h] = (byHour[h] || 0) + n; });
-    const worst = Object.entries(byHour).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(([h, n]) => `${hourLabel(+h)}m (${n} day${n === 1 ? "" : "s"})`);
-    return `${global.LMShiftLead ? LMShiftLead.table(fmNumOf(r.num)) : ""}<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average per ${res.hFrom ? fmtDay(res.hFrom) + " – " + fmtDay(res.hTo) : "day"}</span></h4>
+    const worst = Object.entries(byHour).filter(x => x[1] > 1).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(([h, n]) => `${hourLabel(+h)}m (${n} day${n === 1 ? "" : "s"})`);
+    return `${global.LMShiftLead ? LMShiftLead.table(fmNumOf(r.num)) : ""}<div class="stf-sec"><div class="stf-bar"><h4 style="margin:0" class="grow"><span>Hour-by-hour coverage · average${res.hFrom ? ", " + fmtDay(res.hFrom) + " – " + fmtDay(res.hTo) : " per day"}</span></h4>
           <div class="seg" role="tablist"><button data-heat="mgr" class="${mode === "mgr" ? "on" : ""}">Managers</button><button data-heat="crew" class="${mode === "crew" ? "on" : ""}">Crew</button><button data-heat="gap" class="${mode === "gap" ? "on" : ""}">No-manager hours</button></div></div></div>
         <div class="stf-sec">${r.hasPunches ? hm : '<div class="stf-empty">No punches for this store in the selected dates.</div>'}</div>
         <div class="stf-sec stf-legend">
           ${mode === "gap" ? `<span><i style="background:rgba(232,9,27,.8)"></i>Number of days that hour had crew on the clock and no manager</span>` :
-            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>At least one day with crew and no manager</span>`}
+            `<span><i style="background:${mode === "crew" ? "rgba(14,116,144,.8)" : "rgba(37,29,127,.8)"}"></i>Average ${mode === "crew" ? "crew" : "managers (GM, AGM, shift)"} on the clock</span><span><i style="outline:2px solid var(--red,#e8091b);outline-offset:-2px"></i>Often no manager: 2 or more of that weekday, and at least a quarter of them</span>`}
         </div>
-        <div class="stf-sec"><h4><span>Where coverage breaks${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}
+        <div class="stf-sec"><h4><span>Hours with no manager${tip(`An hour counts as \"no manager\" when crew worked 30+ minutes in it and managers worked under 30.\nSchedule a manager into these hours.${r.maybeHours ? `\n${r.maybeHours} more${r.gapWk ? " a week" : ""} can't tell. ${MAYBE}` : ""}`)}</span><span>${r.gapHours} hrs${r.gapWk ? " a week" : ""}</span></h4>${worst.length ? `<div class="stf-note" style="font-size:.8rem;color:var(--ink-2,#334155)">Most often uncovered: ${esc(worst.join(" · "))}</div>` : `<div class="stf-note">${r.gapHours ? "No hour of the day was without a manager more than once." : r.maybeHours ? "No hour is sure to have had no manager, but some can't tell." : "A manager was on the clock every hour crew was working."}</div>`}
 </div>
 `;
   }
@@ -1744,11 +1746,11 @@
       <div class="stf-panel accent">
         <div class="stf-sec stf-head"><h3>${esc(r.name)} <span class="stf-muted" style="font-weight:600">#${esc(r.num)}</span></h3><div class="stf-note">District Manager: ${esc(r.dm)}${r.gmSrc ? ` · GM/AGM from ${esc(r.gmSrc)}` : ""}</div>
           ${global.LMOrg ? LMOrg.actions([
-            r.gapHours ? { text: `${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"} with no manager`, tip: "Hours with crew on the clock and no manager, in these dates.\nSchedule a manager into them (see the grid)." } : null,
+            r.gapRed ? { text: `${r.gapHours} ${r.gapHours === 1 ? "hour" : "hours"}${r.gapWk ? " a week" : ""} with no manager`, tip: "Hours with crew on the clock and no manager, in these dates.\nSchedule a manager into them (see the grid)." } : null,
             r.short.gm ? { text: "⚠ Hire a GM" } : null, r.short.agm ? { text: "⚠ Hire an AGM" } : null,
             r.shift.length < r.targets.shift ? { text: `Hire ${r.targets.shift - r.shift.length} shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}`, tip: `You should have ${r.targets.shift - r.shift.length} more shift manager${r.targets.shift - r.shift.length === 1 ? "" : "s"}. (Have ${r.shift.length}, goal ${r.targets.shift})` } : null,
             r.ready.length ? { text: `${r.ready.length} ready to move up`, tone: "ok" } : null,
-          ], !r.hasPunches ? "No punches in these dates" : r.maybeHours ? "Some hours can't tell" : "✓ Always a manager") : ""}</div>
+          ], !r.hasPunches ? "No punches in these dates" : r.maybeHours ? "Some hours can't tell" : r.gapHours ? "Few hours without a manager" : "✓ Always a manager") : ""}</div>
         ${mgrLine(r.gm, "General Manager", r.targets.gm)}${mgrLine(r.agm, "Assistant GM", r.targets.agm)}
         <div class="stf-sec"><h4><span>Shift managers on the clock</span><span>${r.shift.length}/${r.targets.shift}</span></h4>${shiftList}${res.hasPrev || r.joined.length || r.left.length ? `<div class="stf-note" style="margin-top:6px">${r.joined.length ? `<b style="color:var(--ok,#15803d)">Joined:</b> ${esc(r.joined.map(e => e.name + " (" + e.why + ")").join(", "))}<br>` : ""}${r.left.length ? `<b style="color:var(--bad,#b91c1c)">Left:</b> ${esc(r.left.map(e => e.name + " (" + e.why + ")").join(", "))}` : ""}${!r.joined.length && !r.left.length ? "No manager changes this period." : ""}</div>` : ""}</div>
         ${other}${benchSec}
@@ -1762,12 +1764,12 @@
   // Coverage as Director → District Manager → store tiles, like Bench Plan. Worst coverage first.
   function covAgg(L) {
     const P = L.filter(r => r.hasPunches);
-    return { n: L.length, gap: P.reduce((a, r) => a + r.gapHours, 0), maybe: P.reduce((a, r) => a + r.maybeHours, 0), gapStores: P.filter(r => r.gapHours).length, gmOpen: P.filter(r => r.short.gm).length, agmOpen: P.filter(r => r.short.agm).length,
+    return { n: L.length, gap: P.reduce((a, r) => a + r.gapHours, 0), maybe: P.reduce((a, r) => a + r.maybeHours, 0), gapStores: P.filter(r => r.gapRed).length, wk: P.some(r => r.gapWk), few: P.length > 0 && P.every(r => r.gapFew), gmOpen: P.filter(r => r.short.gm).length, agmOpen: P.filter(r => r.short.agm).length,
       shift: P.reduce((a, r) => a + Math.min(r.shift.length, r.targets.shift), 0), target: P.reduce((a, r) => a + r.targets.shift, 0), below: P.filter(r => r.status !== "ok").length, noP: L.length - P.length };
   }
   function covPills(a) {
     const P = (c, t) => `<span class="pill ${c}">${t}</span>`;
-    return [gapPill({ hasPunches: true, gapHours: a.gap, maybeHours: a.maybe }, "hr", "no manager", "✓ Always a manager"), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.below ? P("bad", `${a.below} below target`) : ""].join("");
+    return [gapPill({ hasPunches: true, gapHours: a.gap, maybeHours: a.maybe, gapRed: a.gapStores > 0, gapFew: a.few, gapWk: a.wk }, "hr", "no manager", "✓ Always a manager"), a.gmOpen ? P("bad", `⚠ ${a.gmOpen} GM open`) : "", a.agmOpen ? P("bad", `⚠ ${a.agmOpen} AGM open`) : "", a.below ? P("bad", `${a.below} below target`) : ""].join("");
   }
   function covLeaf(kind, label, name, sub, a, attrs) {
     return `<div class="leaf stf-leaf" tabindex="0" role="button" ${attrs}>
@@ -1829,7 +1831,7 @@
           <div class="foot"><span>Shift managers ${r.shift.length}/${r.targets.shift} · crew ${r.crew.length}</span><span>${r.ready.length ? `${r.ready.length} ready` : ""}</span></div>`;
       },
       focus: f => { const a = covAgg(listOf(f)); return `<div class="fm"><div class="stf-pills">${covPills(a)}</div><span class="sub">Shift managers ${a.shift}/${a.target}</span></div>`; },
-      chip: n => { const r = byNum[n.num]; return !r || !r.hasPunches ? "" : r.gapHours ? `<span class="c-bad">${r.gapHours} h</span>` : r.maybeHours ? "?" : '<span class="c-ok">✓</span>'; },
+      chip: n => { const r = byNum[n.num]; return !r || !r.hasPunches ? "" : r.gapHours ? `<span${r.gapRed ? ' class="c-bad"' : ""}>${r.gapHours} h</span>` : r.maybeHours ? "?" : '<span class="c-ok">✓</span>'; },
       panel: n => sel ? detail(sel, res) : `<div class="empty">No punches at ${esc(n.name)} in these dates.</div>`,
     });
   }
@@ -1837,7 +1839,7 @@
   function renderCoverage(container, LM) {
     if (orgReady() && LMOrg.atCs()) { LMOrg.on("staffing", () => rerenderLast()); LMOrg.csView(container); return; }
     const res = compute(LM, state.custom ? { from: state.from, to: state.to } : {});
-    if (!state.custom) { state.from = res.hFrom; state.to = res.hTo; }   // follow the latest full week as new exports arrive
+    if (!state.custom) { state.from = res.hFrom; state.to = res.hTo; }   // follow the latest 6 full weeks as new exports arrive
     const dms = [...new Set(res.rows.filter(r => r.hasPunches || r.bench).map(r => r.dm))].sort();
     if (state.dm && !dms.includes(state.dm)) state.dm = "";
     const P = orgReady() ? LMOrg.place() : null;
@@ -1857,7 +1859,7 @@
         <input type="date" data-act="from" value="${esc(state.from)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
         <span class="stf-note">to</span>
         <input type="date" data-act="to" value="${esc(state.to)}" min="${esc(res.dataFrom)}" max="${esc(res.dataTo)}">
-        ${state.custom ? `<button class="btn" data-act="latest">Latest full week</button>` : ""}
+        ${state.custom ? `<button class="btn" data-act="latest">Latest 6 weeks</button>` : ""}
         ${tip(`Click a store to see its managers and hour-by-hour coverage.\nGM and AGM come from FindMi${res.hasFindMi ? "" : " (not loaded, so they're guessed from salaried punches)"}.\nShift managers are people who punched in as Mgmt Hrly in ${state.custom ? "these dates" : `the latest ${PERIOD_DAYS} days`}.${res.longPunches ? `\n${res.longPunches} punch${res.longPunches === 1 ? "" : "es"} over ${MAX_PUNCH_HOURS} hours (likely missed punch-outs) are left out. Fix them in the time clock.` : ""}`)}
       </div>
       ${P ? (state.q || state.onlyProblems ? `<div class="stf-panel">${table(res)}</div>` : "") + covLadder(res, sel) : `${state.q || state.onlyProblems ? `<div class="stf-panel">${table(res)}</div>` : covOrg(res, sel)}

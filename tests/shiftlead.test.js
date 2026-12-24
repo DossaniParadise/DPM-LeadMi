@@ -1,7 +1,7 @@
 /* Which hours and shifts count as having no manager, and when the flag clears. Made-up people. Run: node --test tests/shiftlead.test.js */
 const test = require("node:test"), assert = require("node:assert");
 const S = require("../shiftlead.js"), { changes } = require("../shifts.js"), A = require("../autofill.js"), H = require("../habits.js");
-const add = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), D = Array.from({ length: 28 }, (_, i) => add("2026-11-23", i));   // four full weeks, Monday Nov 23 to Sunday Dec 20
+const add = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), D = Array.from({ length: 42 }, (_, i) => add("2026-11-09", i));   // six full weeks, Monday Nov 9 to Sunday Dec 20
 const t = (d, m) => new Date(Date.parse(d + "T00:00:00Z") + m * 6e4).toISOString().slice(0, 16);
 const p = (date, empId, role, a, b, o) => Object.assign({ store: "1", date, empId, role, inAt: a == null ? "" : t(date, a), outAt: b == null ? "" : t(date, b), adj: "" }, o);
 const crew = D.flatMap(d => [p(d, "c", "Crew", 300, 900), p(d, "e", "Crew", 900, 1500)]), bk = (L, away) => S.bkFind([...crew, ...L], x => x, A.check, away)["1"];
@@ -15,17 +15,18 @@ test("Coverage's hours and the shifts come from the same count", () => {
   assert.deepEqual([w.byDowHour["6|0"], w.byDowHour["0|0"], w.byDowHour["1|0"]], [1, 1, 1]);   // midnight belongs to the next day on the grid
 });
 test("two managers can cover a shift between them, and only hours with crew count", () => assert.deepEqual(flags(bk([...mgr(303, 900), ...D.map((d, i) => p(d, "n", "Mgmt Hrly", 890 + i, 1400 + i))])), []));
-const late = skip => bk([...mgr(303, 1250), ...D.flatMap((d, i) => skip.includes(i) ? [] : [p(d, "n", "Mgmt Hrly", 1000 + i, 1490)])]), three = Array.from({ length: 21 }, (_, i) => i);
+const late = skip => bk([...mgr(303, 1250), ...D.flatMap((d, i) => skip.includes(i) ? [] : [p(d, "n", "Mgmt Hrly", 1000 + i, 1490)])]), five = Array.from({ length: 35 }, (_, i) => i);
 test("one clean full week clears the flag, whatever came before", () => {
-  assert.deepEqual(flags(late([...three, 21, 22])), ["Late night"]); assert.deepEqual(flags(late(three)), []);
+  assert.deepEqual(flags(late([...five, 36])), ["Late night"]); assert.deepEqual(flags(late(five)), []);
 });
-test("one bad day isn't a flag, but it keeps one that never had a clean week", () => {
-  assert.deepEqual(flags(late([24])), []); assert.deepEqual(flags(late([22, 24])), ["Late night"]); assert.deepEqual(flags(late([...three, 24])), ["Late night"]);
-  assert.deepEqual(flags(late([0, 1, 2, 3, 24])), []);   // clean weeks in between
+test("a bad week isn't a flag: it takes a quarter of the days over 6 weeks, and 4 weeks to go by", () => {
+  assert.deepEqual(flags(late([35, 36, 37, 38, 39, 40, 41])), []); assert.deepEqual(flags(late([0, 5, 9, 12, 16, 20, 24, 28, 32, 36])), []);   // 7 and 10 of 42 days
+  const r = late([0, 5, 9, 12, 16, 20, 24, 28, 32, 36, 40]); assert.deepEqual(flags(r), ["Late night"]); assert.deepEqual([S.flagged(r)[0].all.none.length, S.flagged(r)[0].all.of, S.flagged(r)[0].all.n], [11, 42, 6]);
+  const since = i => S.bkFind([...crew, ...mgr(303, 1140)].filter(p => p.date >= D[i]), x => x, A.check)["1"]; assert.deepEqual([flags(since(21)), flags(since(14))], [[], ["Dinner", "Late night"]]);   // 3 weeks, 4 weeks
 });
 test("can't tell: a missed punch that day, auto-filled times, or a manager with no punches. Such a week isn't clean", () => {
-  const lost = i => p(D[i], "z", "Mgmt Hrly", 600, null), L = [...mgr(303, 1250), ...D.slice(0, 21).filter((d, i) => i > 5).map((d, i) => p(d, "n", "Mgmt Hrly", 1000 + i, 1490))];
-  const all = bk([...mgr(303, 1250), ...[21, 22, 23, 24, 25, 26, 27].map(lost)]); assert.deepEqual([days(all, "none")["Late night"], days(all, "maybe")["Late night"]], [0, 7]); assert.deepEqual(flags(all), ["Late night"]);
+  const lost = i => p(D[i], "z", "Mgmt Hrly", 600, null), L = [...mgr(303, 1250), ...D.slice(0, 35).filter((d, i) => i > 21).map((d, i) => p(d, "n", "Mgmt Hrly", 1000 + i, 1490))];
+  const all = bk([...mgr(303, 1250), ...[35, 36, 37, 38, 39, 40, 41].map(lost)]); assert.deepEqual([days(all, "none")["Late night"], days(all, "maybe")["Late night"]], [0, 7]); assert.deepEqual(flags(all), ["Late night"]);
   assert.deepEqual(S.sum(all, "2026-12-14", "2026-12-20").gap, 0); assert.ok(S.sum(all, "2026-12-14", "2026-12-20").maybe > 0);
   const auto = bk(D.map(d => p(d, "g", "Mgmt Salary", 480, 1080))); assert.deepEqual([days(auto, "none").Lunch, days(auto, "maybe").Lunch], [0, 7]);
   assert.deepEqual(flags(bk(mgr(303, 1140), () => true)), []);
@@ -37,12 +38,12 @@ test("weeks run Monday to Sunday, and days after the last full week wait for the
 const cs = (extra, o) => { const punches = {}, open = {}; D.concat("2026-12-21").forEach((d, i) => { punches[d.slice(5)] = [`g,${361 + i % 9},${845 + i % 9},8,G,s`, "a,360,840,8,T,h", "b,840,1320,8,T,h", "c,1320,1800,8,T,h", extra(i)].filter(Boolean).join(";"); });
   return S.csFind([Object.assign({ store: "PQS01", year: "2026", people: { g: "Lee, Ann" }, punches, open }, o)], "2026-12-21", A.check, changes, { PQS01: ["Ann Lee-Roe"] }).PQS01; };
 test("C-stores: around the clock, saved and read back the same, with hours after midnight on the day the shift started", () => {
-  const r = S.unpack(JSON.parse(JSON.stringify(cs(i => i === 22 ? "s,1450,1790,6,S,h" : "")))), n = S.byShift(r);
+  const r = S.unpack(JSON.parse(JSON.stringify(cs(i => i === 36 ? "s,1450,1790,6,S,h" : "")))), n = S.byShift(r);
   assert.deepEqual(n.map(x => [x.name, x.a, x.b]), [["Day", 6, 14], ["Afternoon", 14, 22], ["Night", 22, 30]]);
   assert.deepEqual(days(r, "none"), { Day: 0, Afternoon: 7, Night: 6 }); assert.ok(!n[2].weeks[0].none.includes("2026-12-15"));
 });
 test("a night manager still on shift when the report was run counts as there", () => {
-  const on = i => i < 27 ? `s,${1318 + i % 9},${1795 + i % 9},8,S,h;t,${838 + i % 9},${1322 + i % 9},8,S,h` : `t,${838 + i % 9},${1322 + i % 9},8,S,h`;
+  const on = i => i < 41 ? `s,${1318 + i % 9},${1795 + i % 9},8,S,h;t,${838 + i % 9},${1322 + i % 9},8,S,h` : `t,${838 + i % 9},${1322 + i % 9},8,S,h`;
   const r = S.unpack(cs(on, { open: { "12-20": "s,1321,,S" } })); assert.deepEqual([days(r, "none").Night, days(r, "maybe").Night], [0, 0]);
 });
 test("a store that closes at night has no night shift", () => {
@@ -50,8 +51,17 @@ test("a store that closes at night has no night shift", () => {
   const r = S.unpack(S.csFind([{ store: "PQS02", year: "2026", people: { g: "Lee, Ann" }, punches }], "2026-12-21", A.check, changes, {}).PQS02);
   assert.ok(!S.byShift(r).some(x => x.name === "Night")); assert.equal(flags(r).length, 0); assert.equal(days(r, "maybe").Day, 7);
 });
-test("the clock-in badge goes by the latest full week, and one clean week brings it back", () => {
-  const f = bad => H.bkFind(D.map((d, i) => p(d, "m", "Crew", 480 + i, 960, { adj: bad(i) ? "No Punch Out" : "" })), x => x, () => null)["1"];
-  const was = f(i => i < 21), now = f(i => i > 24); assert.deepEqual([H.grade(was), was.bad, was.week.bad, was.before.length], ["good", 21, 0, 3]);
-  assert.deepEqual([H.grade(now), now.bad, now.week.bad, now.week.of], ["poor", 3, 3, 7]); assert.deepEqual([now.people[0].week.bad, now.people[0].bad], [3, 3]);
+test("Coverage shows an average week, red from 5% of the hours, and never on a few weeks", () => {
+  const LM = P => { globalThis.LM = { punches: P }; globalThis.LeadMiStaffing = { fmNumOf: x => x }; return S.cover("1"); };
+  try {
+    const x = LM([...crew, ...mgr(303, 1140)]); assert.deepEqual([x.gap, x.weeks, x.from, x.to, x.red, x.few], [42, 6, "2026-11-09", "2026-12-20", true, false]);
+    const few = LM([...crew, ...mgr(303, 1140)].filter(p => p.date >= D[21])); assert.deepEqual([few.gap, few.weeks, few.red, few.few], [42, 3, false, true]);
+    const once = LM([...crew, ...mgr(303, 1500, [36])]); assert.deepEqual([once.gap > 0, once.red], [true, false]);
+  } finally { delete globalThis.LM; delete globalThis.LeadMiStaffing; }
+});
+test("the clock-in badge goes by 6 weeks, and one good week brings it back", () => {
+  const f = (bad, n) => H.bkFind(D.slice(n || 0).flatMap((d, i) => ["m", "n"].map(e => p(d, e, "Crew", 480 + i, 960, { adj: bad(i + (n || 0)) ? "No Punch Out" : "" }))), x => x, () => null)["1"];
+  const was = f(i => i < 35), now = f(i => i > 38), often = f(i => i % 5 === 0); assert.deepEqual([H.grade(was), was.bad, was.week.bad, was.before.length], ["good", 70, 0, 5]);
+  assert.deepEqual([H.grade(now), now.bad, now.of, now.week.bad, now.week.of], ["fair", 6, 84, 6, 14]); assert.equal(H.grade(often), "poor");   // a bad latest week alone isn't poor
+  assert.equal(H.grade(f(i => i % 5 === 0, 21)), "");   // 3 weeks is too few
 });
