@@ -30,8 +30,8 @@ test("a holiday moves as sales moved last year, and a missed day last year says 
   assert.equal(Math.round(C.forecast(D, {}, "2026-11-23").days[3].t), 100);
   D["2025-11-27"].s = "c"; assert.equal(C.lift(D, "2026-11-26"), null);
 });
-test("hours: the labor rule on the day's transactions, usual open hours kept", () => {
-  const h = Array(24).fill(0).fill(10, 6, 16); near(C.hours(h, 100, { min: 1, per: 20 }), 15); near(C.hours(h, 200, { min: 1, per: 20 }), 20); assert.equal(C.hours(h, null, { min: 1, per: 20 }), null);
+test("the panel shows transactions and no hours", () => {
+  const v = C.view(C.forecast(flat("2026-08-20", 46, 200), {}, "2026-10-05")); assert.match(v, /About 1,400 transactions/); assert.doesNotMatch(v, /hour/i);
 });
 test("each day takes the newest run, at the nearest airport, and none when it's far", () => {
   const d = v => [[v, 0, 0], [v, 0, 0], [v, 0, 0]], runs = { "2026-10-04": { A: { ll: [33, -94], d: d(10) }, B: { ll: [32, -97], d: d(90) } }, "2026-10-05": { A: { ll: [33, -94], d: d(20) } } };
