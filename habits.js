@@ -1,5 +1,5 @@
 /* LeadMi: how well each store clocks in and out. One small badge that says more the further you zoom in:
-     a District Manager                    "Clock-ins: 3 poor", with which ones on hover (Directors: leaders.js)
+     a District Manager                    good, medium or poor on their card, with which stores on hover (dmcard.js)
      a store's card                        "Clock-ins: poor", with the reasons on hover
      an opened store                       the same badge, and a list of who and why
      a person                              "5 of 12 not clocked"
@@ -95,17 +95,16 @@
     const s = get(num), g = grade(s); if (!g) return "";
     return badge(`Clock-ins: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"), s.of ? s.bad / s.of : null);
   }
-  // a District Manager's stores together (a node from org.js), for their card (dmcard.js): how many are poor, or fair when none are
+  // several stores together (a node from org.js), for a card's Clock-ins line (dmcard.js)
   function group(n) {
     if (!canSee() || !root.LMOrg) return null;
-    const L = n.stores.map(s => ({ num: s.num, g: gradeOf(s.num) })).filter(x => x.g); if (!L.length) return null;
-    const g = ["poor", "fair", "good"].find(k => L.some(x => x.g === k)), k = L.filter(x => x.g === g).length;
-    if (g === "good") return { text: "good", tone: "ok", tip: `Every store with punches clocks in and out well.\n${RULE}` };
-    // fair isn't something to act on yet, so it only shows on the opened District Manager
-    return { text: `${k} ${g} store${k === 1 ? "" : "s"}`, tone: g === "poor" ? "bad" : "", tip: root.LMOrg.tipLines(n, x => {
-      if (gradeOf(x.stores[0].num) !== g) return null;
+    const of = (L, g) => L.filter(s => gradeOf(s.num) === g).length, all = n.stores.filter(s => gradeOf(s.num)).length; if (!all) return null;
+    const poor = of(n.stores, "poor"), fair = of(n.stores, "fair"), hits = poor || fair, g = poor ? "poor" : "fair";
+    if (!hits) return { grade: "good", tip: `Every store with punches clocks in and out well.\n${RULE}` };
+    return { grade: poor ? root.LMDmCard.byStores(poor, all) : "medium", note: `${hits} of ${all} stores`, tip: root.LMOrg.tipLines(n, x => {
+      const k = of(x.stores, g); if (!k) return null; if (n.kind !== "dm") return { v: k, t: `${k} of ${x.stores.length} stores` };
       const s = get(x.stores[0].num); return { v: s.bad / s.of, t: `${s.bad} of ${s.of} shifts` };
-    }, `Stores with ${g} clock-ins, by shifts that weren't really clocked:`, RULE) };
+    }, `Stores with ${g} clock-ins${n.kind === "dm" ? ", by shifts that weren't really clocked" : ""}:`, [`For a store: ${RULE}`, `Together: ${root.LMDmCard.RULE}`]) };
   }
   const nice = name => { const [l, f] = String(name).split(","), n = `${(f || "").trim()} ${l}`.trim(); return root.cleanName ? root.cleanName(n) : n; };
   // the opened store: who, how often and why

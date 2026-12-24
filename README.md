@@ -73,17 +73,16 @@ The database enforces the store limits (see Database rules). It also enforces tw
 - C-stores: found during the turnover run and saved in the same `sales_daily/{code}_turnover` record (names and the pattern), so there are no extra reads. Burger Kings: from the punches already loaded.
 - Tests: `node --test tests/autofill.test.js`.
 
-**District Manager cards** (`dmcard.js`): short labelled rows in the same order on every card, Burger King or C-store: Hire, Open seats, No punches, Clock-ins, Turnover, Shifts, Hours. A card shows only what needs action; what's fine is left out, and opening the District Manager shows all of it. Ready to move up, consider promoting and closer to home are one quiet line at the bottom. Every number has its stores on hover. `window.LMShiftLead.group(node)` adds shifts with no leader to the Shifts row when it's there.
+**District Manager, Director and company cards** (`dmcard.js`): every card has the same lines in the same order, and every line says good, medium or poor. Burger King has Hire, Open seats, No punches, Clock-ins, Turnover, Shifts and Hours; C-stores have Clock-ins, Turnover and Shifts. The stores (or District Managers) behind a line are on hover. A line with nothing to judge yet says "No data yet".
+- Open seats, No punches, Clock-ins, Shifts: good is no store, medium is some, poor is 2 or more stores that are at least a quarter of them. Clock-ins are also medium when some stores are fair, and Burger King shifts when experience is mostly on one shift.
+- Hire: medium is anyone, poor is 3 or more people a store on average.
+- Turnover: against the average for the same kind of store. Good is clearly fewer, poor is clearly more.
+- Hours: good is the green range (10% under to 3% over BK Ideal), medium is up to 5 points past it.
+- At risk, ready to move up, consider promoting and closer to home are one quiet line at the bottom, on District Manager cards only.
 - Tests: `node --test tests/dmcard.test.js`.
 
 **Sorting stores** (`cardsort.js`): with a District Manager open, click any number on a store card, on any tab, and the stores shuffle into that order. First click is highest first, second is lowest first, third is the usual order. An arrow marks the number in use, and stores without it go last. The rest of the card still opens the store. Numbers are read off the cards, so new lines sort by themselves; where the words change with the number ("2 short", "✓ Staffed") the card carries `data-rank` (see the top of the file).
 - Tests: `node --test tests/cardsort.test.js`.
-
-**Director and company cards** (`leaders.js`): alerts go up one level only, so open seats, hiring, at risk, promotions, closer to home and not clocking in stop at the District Manager's card. A Director's card says how their District Managers are doing, and names them on hover. It uses the same labelled rows as a District Manager's card (`dmcard.js`). A District Manager counts when it's a pattern:
-- Poor clock-ins, GM seats open, no manager on shift, uneven experience: 2 or more of their stores, and at least a quarter of them.
-- High turnover: their stores together lose clearly more people than usual for that kind of store.
-- Short-staffed: their stores need 3 or more people each, on average.
-- Tests: `node --test tests/leaders.test.js`.
 
 **Clock-in badge** (`habits.js`): "Clock-ins: good", "fair" or "poor" on each store in Bench Plan, from the latest 6 full weeks (Monday to Sunday). It needs 4 weeks and 20 shifts. One good latest week (10 shifts or more, under 5% bad) brings it back to good. Each week's share is on hover. A shift counts against the store when someone missed a clock-in or clock-out, a manager typed the time in, the hours have no clock times, or the times look auto-filled. RTI's "Import Failed" doesn't count. Poor is 15% of shifts or more, fair is 5% or more. A District Manager's card shows how many of their stores are poor; an opened store lists who and why. District Managers, Directors and admins see it.
 - Burger Kings: from the punches already loaded. C-stores: worked out in the turnover run and saved in `sales_daily/{code}_turnover` (`clock`, with names), so there are no extra reads. Paycom's report doesn't mark punches that were already fixed, so C-stores show only the ones still open.
