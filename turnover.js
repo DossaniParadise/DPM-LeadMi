@@ -101,7 +101,7 @@
   // "Medium: 42% left, 6 points over our C-store average of 36%."
   function why(rate, usual, kind) {
     const o = above(rate, usual);
-    return `${{ ok: "Good", warn: "Medium", bad: "Poor" }[tone1(rate, usual)]}: ${pct(rate)} left, ${o ? `${Math.abs(o)} point${Math.abs(o) === 1 ? "" : "s"} ${o > 0 ? "over" : "under"}` : "the same as"} our ${kind} average of ${pct(usual)}.\nGood is up to ${LIMIT.good} points over, medium up to ${LIMIT.medium}, poor more.`;
+    return `${{ ok: "Good", warn: "Medium", bad: "Poor" }[tone1(rate, usual)]}: ${pct(rate)} left, ${o ? `${Math.abs(o)} point${Math.abs(o) === 1 ? "" : "s"} ${o > 0 ? "over" : "under"}` : "the same as"} our ${kind} average of ${pct(usual)}.`;
   }
   // "" unless its punches cover less than the whole period
   const stretched = (s, days) => wksOf(s.days) < wksOf(days) ? `That's ${pct(s.left / s.avg)} in the ${wksOf(s.days)} weeks we have punches for, or ${pct(s.left / s.avg * days / s.days)} in ${over(days).replace("wks", "weeks")}.` : "";
@@ -232,7 +232,7 @@
     };
     const s = of(n.stores); if (!s || !s.usual) return null;
     const tip = root.LMOrg.tipLines(n, g => { const x = of(g.stores); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left${wksOf(x.days) < wksOf(x.full) ? ` in ${wksOf(x.days)} weeks` : ""}` } : null; },
-      [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, stretched(s, s.full)], ["Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
+      [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, stretched(s, s.full)]);
     const kind = !N.false ? "C-store" : !N.true ? "Burger King" : "fast food and C-store";
     return { grade: { ok: "good", warn: "medium", bad: "poor" }[tone1(s.rate, s.usual)], why: why(s.rate, s.usual, kind), note: `${pct(s.rate)} in ${over(s.full)}`, v: s.rate, tip };
   }

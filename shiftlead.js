@@ -221,11 +221,12 @@
   // several stores together (a node from org.js), for a card's Shifts line (dmcard.js), or null with too little to judge
   function group(n) {
     if (!root.LMOrg) return null; const all = n.stores.filter(s => { const w = ownSpan(get(s.num)); return w && w.n >= ENOUGH; }).length, S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!all) return null;
-    if (!S.length) return { grade: "good", tip: `No store keeps running shifts without a manager.\n${WHO}` };
+    if (!S.length) return { grade: "good", tip: "No store keeps running shifts without a manager." };
     const set = S.filter(L => L[0].set).length, every = set === S.length;
-    return { grade: root.LMDmCard.byStores(S.length, all), note: `${S.length} of ${all} ${every ? "short hours" : "no manager"}`, v: S.length / all, why: root.LMDmCard.why(S.length, all),
+    return { grade: root.LMDmCard.byStores(S.length, all), note: `${S.length} of ${all} ${every ? "short hours" : "no manager"}`, v: S.length / all, 
+      why: root.LMDmCard.why(S.length, all, `${every ? "fewer manager hours than set" : `no GM, AGM or shift manager on a shift${set ? ", or fewer manager hours than set" : ""}`} at least 1 day in ${1 / SHARE} (${day(S[0][0].all.from)} to ${day(S[0][0].all.to)})`),
       tip: root.LMOrg.tipLines(n, g => { const F = g.stores.filter(s => flagged(get(s.num)).length); if (!F.length) return null; if (n.kind !== "dm") return { v: F.length, t: root.LMOrg.nums(F) }; const L = flagged(get(F[0].num));
-        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }, `${every ? "Days managers worked fewer hours than set" : set ? "Shifts with no manager, or days short of the manager hours set" : "Shifts with no GM, AGM or shift manager"}, ${day(S[0][0].all.from)} to ${day(S[0][0].all.to)}:`, ["A store counts when it's a quarter of its days or more.", every ? CLEAR2 : CLEAR]) };
+        return { v: L.reduce((t, p) => t + p.all.none.length / p.all.of, 0), t: L[0].set ? shorts(L[0].all) : L.map(p => `${p.name.toLowerCase()} ${of(p.all).replace("none ", "")}`).join(", ") }; }) };
   }
   // hours with no manager in an average week at several C-stores together, for their cards in Coverage
   function hoursPill(stores) {

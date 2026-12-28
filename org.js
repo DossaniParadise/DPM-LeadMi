@@ -267,7 +267,8 @@
     return [...new Set(L.map(s => s[key]))].map(k => { const G = L.filter(s => s[key] === k); return { name: k, stores: G, nums: new Set(G.map(s => s.num)) }; });
   }
   // The stores behind a number on a hover: "#101, #205". A C-store without a number in its name (a car wash, a travel stop) goes by its name.
-  const nums = L => L.map(s => s.cs ? s.name.replace(/^Paradise Quick Stop\s*(?=#)/i, "") : "#" + s.num).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
+  // more(store): a word after its number, or left out
+  const nums = (L, more) => L.map(s => (s.cs ? s.name.replace(/^Paradise Quick Stop\s*(?=#)/i, "") : "#" + s.num) + (more ? " " + more(s) : "")).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
   /* One line per group, worst first: f(group) -> { v: how bad (bigger first), t: the words } or null to leave it out.
      head goes on top, foot at the bottom; past max lines the rest is summed up as "and N more". */
   function tipLines(n, f, head, foot, max) {
@@ -291,7 +292,6 @@
   root.LMTone = {
     ideal: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "bad" : "ok"; },
     idealGrade: v => { const p = pctOf(v); return p > IDEAL_OVER + IDEAL_MEDIUM || p < -IDEAL_UNDER - IDEAL_MEDIUM ? "poor" : p > IDEAL_OVER || p < -IDEAL_UNDER ? "medium" : "good"; },
-    gradeRule: `Medium is up to ${IDEAL_MEDIUM} points past that, poor is further.`,
     ly: v => { const p = pctOf(v); return p == null ? "" : p < 0 ? "bad" : "ok"; },
     idealRule: `Green is from ${IDEAL_UNDER}% under to ${IDEAL_OVER}% over.`,
     // what the number means, in words

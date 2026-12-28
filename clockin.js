@@ -104,6 +104,7 @@
   // District Managers, Directors and admins. A GM's store login doesn't see it, and neither do view-only office logins.
   function canSee() { const S = session(); return !!S && ["admin", "director", "coach"].includes(S.role); }
   const weekText = r => r && r.week ? `${day(r.week.from)} to ${day(r.week.to)}` : "", spanText = r => r && r.span ? `${day(r.span.from)} to ${day(r.span.to)}` : "";
+  const WHAT = `a GM or AGM with no punches in ${MISSED} or more of the last ${WEEKS} weeks`;   // after "2 of 8 stores have" (dmcard.js)
   const RULE = `No punches in ${MISSED} or more of the last ${WEEKS} weeks, the latest one included`;
   // "3 GMs", "2 GMs, 1 AGM"
   const kinds = l => ["GM", "AGM"].map(t => { const n = l.filter(e => e.title === t).length; return n ? plural(n, t) : ""; }).filter(Boolean).join(", ");
@@ -169,5 +170,5 @@
     @media (max-width:700px){#clockBanner{flex-wrap:wrap;gap:6px 8px;padding:7px 12px;font-size:.76rem}#clockBanner .btn.primary{margin-left:0}#clockBanner .btn{min-height:32px}.clk-list .clk-r{margin-left:0;text-align:left;flex-basis:100%}}`;
   let t; const later = () => { clearTimeout(t); t = setTimeout(notice, 400); };
   if (root.document) { const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); ["leadmi-data", "leadmi-bench", "leadmi-tree", "leadmi-scope"].forEach(ev => root.addEventListener(ev, () => { memo = {}; later(); })); }
-  root.LMClock = { ASSUMED, find, fullWeeks, result, store: forStore, outAt, kinds, canSee, weekText, spanText, RULE, lastTxt, listHtml, tilePill, notice };
+  root.LMClock = { ASSUMED, find, fullWeeks, result, store: forStore, outAt, kinds, canSee, weekText, spanText, RULE, WHAT, lastTxt, listHtml, tilePill, notice };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -125,9 +125,8 @@
   // Several Burger Kings together (a node from org.js): how many have less experience on one shift, and which. get(num) -> { lo, hi } or null
   function group(n, get) {
     const of = L => L.map(s => get(s.num)).filter(Boolean), k = root.LMOrg ? of(n.stores).length : 0; if (!k) return null;
-    const tip = root.LMOrg.tipLines(n, g => { const S = g.stores.filter(s => get(s.num)); return S.length ? { v: S.length, t: n.kind === "dm" ? `less on ${get(S[0].num).lo.name}` : root.LMOrg.nums(S) } : null; }, "Stores where our longest-serving people mostly work other shifts:",
-      [means((of(n.stores)[0] || {}).cut, "Burger King"), "Open a store to see its shifts."]);
-    return { note: `${k} uneven crew${k === 1 ? "" : "s"}`, v: k, tip };
+    const lo = s => get(s.num).lo.name, tip = root.LMOrg.tipLines(n, g => { const S = g.stores.filter(s => get(s.num)); return S.length ? { v: S.length, t: n.kind === "dm" ? lo(S[0]) : root.LMOrg.nums(S, lo) } : null; });
+    return { note: `${k} uneven crew${k === 1 ? "" : "s"}`, v: k, what: "far fewer experienced people on one shift", tip };
   }
 
   /* ---------- Burger Kings, in the app ---------- */

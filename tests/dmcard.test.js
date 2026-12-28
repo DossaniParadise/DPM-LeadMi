@@ -22,11 +22,14 @@ test("shifts: uneven experience only matters where it's asked for, and never mak
   global.LMShiftLead = { group: () => ({ grade: "good", tip: "" }) }; global.LMShift = { group: () => ({ note: "2 uneven", v: 2, tip: "x" }) };
   assert.equal(D.shared({}).shifts.grade, "good");                      // C-stores
   assert.deepEqual([D.shared({}, () => 1).shifts.grade, D.shared({}, () => 1).shifts.note], ["medium", "2 uneven"]);
+  // both lists: the one that sets the grade first, and the other says it doesn't
+  global.LMShiftLead = { group: () => ({ grade: "poor", note: "2 of 8 no manager", why: "Poor: y.", tip: "• A: #1" }) }; global.LMShift = { group: () => ({ note: "1 uneven", v: 1, what: "z", tip: "• B: #2" }) };
+  const s = D.shared({}, () => 1).shifts; assert.deepEqual([s.grade, s.why, s.tip], ["poor", "Poor: y.", "• A: #1\nNot part of the grade: 1 store has z.\n• B: #2"]);
   delete global.LMShiftLead; delete global.LMShift;
 });
 
 test("the hover says why a line has its word, first", () => {
-  assert.equal(D.why(2, 8), "Poor: 2 of 8 stores is a quarter or more."); assert.match(D.why(1, 11), /^Medium: it's 1 store of 11\./); assert.match(D.why(2, 11), /^Medium: 2 of 11 stores is under a quarter\./); assert.equal(D.why(0, 5), "");
+  assert.equal(D.why(2, 8, "an open seat"), "Poor: 2 of 8 stores have an open seat."); assert.equal(D.why(1, 11, "an open seat"), "Medium: 1 of 11 stores has an open seat."); assert.equal(D.why(0, 5, "x"), "");
   assert.match(D.html({ shifts: { grade: "poor", note: "2 of 8 no manager", why: "Poor: x.", tip: "Stores:" } }), /data-tip="Poor: x\.\nStores:"/);
 });
 test("a store's card: every line stays, in the order given, even with nothing to say", () =>
