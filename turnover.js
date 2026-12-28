@@ -105,7 +105,8 @@
       pace ? why(s.rate, pace * s.days, kind) : "",
       `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
       auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
-    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${pct(s.rate)} in ${over}</span>`;
+    const word = { ok: "Good", warn: "Medium", bad: "Poor" }[tone(s, pace)];
+    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${word ? `<b>${word}</b> ` : ""}${pct(s.rate)} in ${over}</span>`;
   }
 
   /* ---------- the app's data ---------- */

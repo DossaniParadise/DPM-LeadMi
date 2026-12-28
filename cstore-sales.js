@@ -149,16 +149,17 @@
   /* Badges on the cards, like Bench Plan's. rank: what cardsort.js sorts a District Manager's stores by, v: the number.
      A store with a day missing shows an estimate, its average day times 7, so its number and its place line up with the stores that have a full week. */
   const badge = (text, tone, tip, rank, v) => `<span class="pill ${tone} tmtip" style="text-decoration:none" tabindex="0"${rank ? ` data-rank="${rank}" data-rankv="${v}"` : ""} data-tip="${esc(tip)}">${text}</span>`;
-  const badges = L => L.some(Boolean) ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${L.join("")}</div>` : "";
-  const countBadge = (label, n, tip, rank, v) => badge(`${label} ${nf.format(n)}`, "info", tip, rank, v);
-  const lyBadge = (v, tip, rank) => badge(`${pct(v)} vs LY`, root.LMTone ? root.LMTone.ly(v) : "na", tip, rank, Math.round(v * 100));
+  const countBadge = (n, tip, rank) => badge(nf.format(n), "info", tip, rank, n);
+  const lyBadge = (v, tip, rank) => badge(pct(v), root.LMTone ? root.LMTone.ly(v) : "na", tip, rank, Math.round(v * 100));
   // One store sells too few money orders for a percent, so its badge is how many more or fewer than last year. It gets a color only from FEW up.
   function ordersBadge(t, tip) {
     if (t.nom || !t.mcompared) return ""; const d = t.mnow - t.mwas;
-    if (t.n === 1) return badge(d ? `${d > 0 ? "+" : "−"}${nf.format(Math.abs(d))} vs LY` : "Same as LY", t.mwas >= FEW && root.LMTone ? root.LMTone.ly(d / t.mwas) : "na", `${nf.format(t.mwas)} sold the same week last year.\n${tip}`, "orders vs ly", d);
+    if (t.n === 1) return badge(d ? `${d > 0 ? "+" : "−"}${nf.format(Math.abs(d))}` : "Same", t.mwas >= FEW && root.LMTone ? root.LMTone.ly(d / t.mwas) : "na", `${nf.format(t.mwas)} sold the same week last year.\n${tip}`, "orders vs ly", d);
     return t.mwas >= FEW ? lyBadge(t.mnow / t.mwas - 1, tip, "orders vs ly") : badge(ordersVs(t, "", true), "na", tip);
   }
-  const avgLine = (t, codes) => badges([badge(`Transactions about ${nf.format(t.day * 7)}`, "info", `An estimate for a week, not a count: the average day (${nf.format(t.day)}, ${day(t.from)} to ${day(t.to)}) times 7.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`, "transactions", t.day * 7)]);
+  // a card's lines, always these four: a count and how it compares with last year (dmcard.js)
+  const lines = (tx, txLy, mo, moLy) => root.LMDmCard ? root.LMDmCard.lines([["Transactions", tx], ["vs last year", txLy], ["Money orders", mo], ["vs last year", moLy]], "far") : [tx, txLy, mo, moLy].join(" ");
+  const avgBadge = (t, codes) => (badge(`About ${nf.format(t.day * 7)}`, "info", `An estimate for a week, not a count: the average day (${nf.format(t.day)}, ${day(t.from)} to ${day(t.to)}) times 7.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`, "transactions", t.day * 7));
   const COVERS = "Counts purchases with something other than gas in them. Lottery is included. Pay-at-the-pump and gas-only customers aren't counted.";
   const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], VIEW = "leadmi_cs_chart";
@@ -204,10 +205,10 @@
     const some = n => n < codes.length ? `\nCompared at ${n} of ${codes.length} stores, the ones with ${len < 7 ? "the same days" : "both weeks"} complete.` : "", seen = a.counted || b.counted || c.counted;
     if (kind === "card") {
       const tip = (l, f, n) => `${l} vs the same week last year, ${when(ly)}${soFar}.${b.n && f(b) !== dash ? `\n${f(b)} last year.` : ""}${c.n && f(c) !== dash ? `\n${f(c)} two years ago.` : ""}${some(n)}`;
-      const past = (label, f, v, rank) => b.n && f(b) !== dash ? badge(`${label} ${f(b)}`, "na", `${when(ly)}${soFar}.`, rank, v) : "";
-      const tx = badges([a.counted ? countBadge("Transactions", a.t, `${when(mon)}.\n${COVERS}`, "transactions", a.t) : "", a.counted && a.tvs != null ? lyBadge(a.tvs, tip("Transactions", T, a.tcompared), "transactions vs ly") : past(a.counted ? "Last year" : "Transactions last year", T, b.t, "transactions last year")]);
-      const mc = badges([a.n && M(a) !== dash ? countBadge("Money orders", a.mc, `${when(mon)}.\nHow many money orders were sold.`, "orders", a.mc) : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M(a) !== dash ? "Last year" : "Money orders last year", M, b.mc, "orders last year")]);
-      return (seen ? tx + missingLine(a.n ? a.tgaps : 0, "transactions") : NOCOUNT) + mc + (state && !ahead ? `<div class="foot"><span>${state[0].toUpperCase() + state.slice(1)}</span></div>` : "");
+      const past = (f, v, rank) => b.n && f(b) !== dash ? badge(`${f(b)} last year`, "na", `${when(ly)}${soFar}.`, rank, v) : "";
+      const L = lines(a.counted ? countBadge(a.t, `${when(mon)}.\n${COVERS}`, "transactions") : "", a.counted && a.tvs != null ? lyBadge(a.tvs, tip("Transactions", T, a.tcompared), "transactions vs ly") : past(T, b.t, "transactions last year"),
+        a.n && M(a) !== dash ? countBadge(a.mc, `${when(mon)}.\nHow many money orders were sold.`, "orders") : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M, b.mc, "orders last year"));
+      return L + (seen ? missingLine(a.n ? a.tgaps : 0, "transactions") : NOCOUNT) + (state && !ahead ? `<div class="foot"><span>${state[0].toUpperCase() + state.slice(1)}</span></div>` : "");
     }
     const sub = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || state || "&nbsp;", Y = t => t.n ? t : null;
     const past = (f, t) => Y(t) ? f(t) : dash;
@@ -228,17 +229,17 @@
     const mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
       const t = addUp(await traffic(codes)); if (!t) return NONE;
-      return kind === "card" ? avgLine(t, codes) : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${chart(t, null, codes)}`;
+      return kind === "card" ? lines(avgBadge(t, codes)) + `<div class="foot"><span>An average week</span></div>` : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${chart(t, null, codes)}`;
     }
     const mon = lastWeek(to);
     if (kind === "card") {
-      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, 7, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n) return avg ? avgLine(avg, codes) : NONE;
+      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, 7, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n && !avg) return NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
       const wk = `<div class="foot"><span>Last week, ${span(mon)}</span></div>`;
-      const rest = t.nom || !(t.mc || t.mwas) ? "" : badges([countBadge("Money orders", t.mc, `${span(mon)}.\nHow many money orders were sold.`, "orders", t.mc), ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared))]);
-      const tx = () => badges([countBadge("Transactions", t.t, `${span(mon)}.\n${COVERS}`, "transactions", t.t), t.tvs == null ? badge("No LY count yet", "na", "Last year's transactions for this week aren't loaded.") : lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly")]);
-      if (t.counted) return wk + tx() + rest + missingLine(t.tgaps, "transactions");
-      return wk + (avg ? avgLine(avg, codes) : "") + rest + (t.t ? missingLine(t.tgaps, "transactions") : NOCOUNT);
+      const mo = t.n && !t.nom && (t.mc || t.mwas);
+      return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}`, "transactions") : avg ? avgBadge(avg, codes) : "",
+        t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : "",
+        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) : "") + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), W = await weekCounts(mine), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m, 7, W))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
@@ -252,7 +253,7 @@
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store traffic
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading traffic…</span></div></div>`;
   function fill(el) {
-    el.querySelectorAll("[data-cssales]").forEach(s => html(s.dataset.cssales, s.dataset.codes.split(",").filter(Boolean)).then(h => { s.innerHTML = h; if (root.LMSort) root.LMSort.dress(s.closest("[data-sortable]")); })
+    el.querySelectorAll("[data-cssales]").forEach(s => html(s.dataset.cssales, s.dataset.codes.split(",").filter(Boolean)).then(h => { s.innerHTML = h; if (root.LMSort) root.LMSort.dress(s.closest("[data-sortable]") || s.closest(".org")); })
       .catch(e => { console.warn("C-store sales", e); s.innerHTML = `<div class="foot"><span>Couldn't load traffic. Reload to try again.</span></div>`; }));
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });

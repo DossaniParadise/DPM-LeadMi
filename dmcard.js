@@ -25,11 +25,17 @@
   const byHire = (people, stores) => !people ? "good" : people / stores >= SHORT ? "poor" : "medium";
   const tipped = (cls, text, tip) => `<span class="${cls}"${tip ? ` tabindex="0" data-tip="${esc(tip)}"` : ""}>${text}</span>`;
   const value = x => x.grade ? ["good", "medium", "poor"].indexOf(x.grade) * 1e6 + (x.v || 0) : x.v;
-  const line = (k, x) => x ? `<span class="pill ${x.grade ? TONE[x.grade] : "na"}" role="button" tabindex="0"${x.v == null && !x.grade ? "" : ` data-rank="${RANK[k] || k}" data-rankv="${value(x)}"`}${k === "staff" ? " data-low" : k === "hours" ? " data-abs" : ""}${x.why || x.tip ? ` data-tip="${esc([x.why, x.tip].filter(Boolean).join("\n"))}"` : ""}>${x.grade ? `<b>${x.grade[0].toUpperCase() + x.grade.slice(1)}</b> ` : ""}${esc(x.note || "")}</span>` : "No data yet";
+  const line = (k, x) => x ? `<span class="pill ${x.grade ? TONE[x.grade] : "na"}" role="button" tabindex="0"${x.v == null && !x.grade ? "" : ` data-rank="${RANK[k] || k}" data-rankv="${value(x)}"`}${k === "staff" ? " data-low" : k === "hours" ? " data-abs" : ""}${x.why || x.tip ? ` data-tip="${esc([x.why, x.tip].filter(Boolean).join("\n"))}"` : ""}>${x.grade ? `<b>${x.grade[0].toUpperCase() + x.grade.slice(1)}</b> ` : ""}${esc(x.note || "")}</span>` : "";
+  const row = (label, body, wide) => `<div class="dmc-r${wide ? " wide" : ""}"><span class="dmc-l">${label}</span><span class="dmc-v">${body || "No data yet"}</span></div>`;
+  /* A store's card, on any tab: [[label, badge HTML]], one badge to a line. A line with nothing to say stays, so every line is in the same spot on every card.
+     cls "far": a wider column of labels (the C-store Traffic cards) */
+  const lines = (L, cls) => `<div class="dmc${cls ? " " + cls : ""}">${L.map(([label, body]) => row(label, body && body.replace(/>(Good|Fair|Poor)</, "><b>$1</b><"))).join("")}</div>`;
+  // a store card's badge. k, v: what cardsort.js sorts by
+  const badge = (text, tone, tip, k, v) => `<span class="pill ${tone} tmtip" tabindex="0"${k ? ` data-rank="${k}" data-rankv="${v}"` : ""}${tip ? ` data-tip="${esc(tip)}"` : ""}>${text}</span>`;
   // rows: { hire: line, ... }: every key given is a line on the card. ideas: [{ text, tip }] for the bottom, empty places allowed. open: the opened card, a little bigger.
   function html(rows, ideas, open) {
     const I = (ideas || []).filter(Boolean);
-    return `<div class="dmc${open ? " open" : ""}">${ORDER.filter(([k]) => k in rows).map(([k, label]) => `<div class="dmc-r${k === "staff" ? " wide" : ""}"><span class="dmc-l">${label}</span><span class="dmc-v">${line(k, rows[k])}</span></div>`).join("")}
+    return `<div class="dmc${open ? " open" : ""}">${ORDER.filter(([k]) => k in rows).map(([k, label]) => row(label, line(k, rows[k]), k === "staff")).join("")}
       ${I.length ? `<div class="dmc-i">${I.map(p => tipped("dmc-p", esc(p.text), p.tip)).join("")}</div>` : ""}</div>`;
   }
   // The lines every kind of store has. n: a node from org.js; uneven(num): shifts.js's result for a Burger King, or null. Left out for C-stores.
@@ -42,16 +48,17 @@
   if (root.document) {
     const st = root.document.createElement("style");
     st.textContent = `.dmc{margin-top:8px;font-size:.78rem;line-height:1.35}
-      .dmc-r{display:grid;grid-template-columns:70px minmax(0,1fr);gap:4px;padding:2px 0;align-items:center;position:relative} .dmc-r.wide{grid-template-columns:auto minmax(0,1fr)} .dmc-l{white-space:nowrap;color:var(--muted,#64748b)}
+      .dmc-r{display:grid;grid-template-columns:70px minmax(0,1fr);gap:4px;padding:2px 0;min-height:23px;box-sizing:border-box;align-items:center;position:relative} .dmc-r.wide{grid-template-columns:auto minmax(0,1fr)} .dmc-l{white-space:nowrap;color:var(--muted,#64748b)}
       /* what doesn't fit goes to the next line whole. Every piece starts with a dot, and the one at the start of a line is clipped off */
       .dmc-i{display:flex;flex-wrap:wrap;margin-left:-13px;clip-path:inset(-4px -4px -4px 13px)}
       .dmc-p[data-tip]{cursor:help} .dmc-i .dmc-p{position:relative;padding-left:13px} .dmc-i .dmc-p::before{content:"·";position:absolute;left:5px;color:var(--muted,#64748b);font-weight:400}
       .dmc-v{color:var(--muted,#64748b)} .dmc-v .pill{display:inline-block;font-weight:500;text-decoration:none} .dmc-v .pill b{font-weight:800}
+      .dmc.far .dmc-r{grid-template-columns:86px minmax(0,1fr)} .dmc-v .stf-gap{font-size:.64rem}
       .dmc-i{margin-top:4px;padding-top:6px;border-top:1px solid var(--line,#dee1e8);color:var(--muted,#64748b);font-size:.74rem}
       .dmc.open{text-align:left;flex:1 1 100%;font-size:.84rem} .dmc.open .dmc-r:not(.wide){grid-template-columns:84px minmax(0,1fr)} .dmc.open .pill{font-size:.76rem}
       @media (max-width:760px){.dmc-v .pill{white-space:normal}}`;
     root.document.head.appendChild(st);
   }
-  root.LMDmCard = { html, shared, byStores, byHire, why };
+  root.LMDmCard = { html, lines, badge, shared, byStores, byHire, why };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMDmCard;
 })(typeof window !== "undefined" ? window : globalThis);

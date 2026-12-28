@@ -200,7 +200,7 @@
         <section class="org-panel" id="orgPanel" aria-label="${esc(A.here.name)}">${o.panel ? o.panel(A.here) : ""}</section></div>`;
     }
     const f = A.focus, cards = A.kids.map(n => `<div class="leaf org-leaf${cls}" tabindex="0" role="button" data-orgp="${enc(n)}">${leafHead(n)}${n.kind !== "store" ? `<div class="sub">${esc(subOf(n))}</div>` : ""}${o.card ? o.card(n) : ""}</div>`).join("");
-    const sorts = f.kind === "dm" || cards.includes('class="dmc');   // cardsort.js: a District Manager's stores, and any row of cards with dmcard.js's lines
+    const sorts = f.kind === "dm" || /class="dmc|data-cssales/.test(cards);   // cardsort.js: a District Manager's stores, and any row of cards with dmcard.js's lines (C-store traffic draws its own later)
     return `${toggle()}${upBtn(A)}<div class="chart org">
       ${A.above.length ? `<div class="ancestors">${A.above.map(pill).join('<div class="anc-link"></div>')}</div>` : ""}
       <div class="focus"><div class="fh"><span class="kind ${f.kind === "all" ? "vp" : f.kind}">${f.kind === "all" ? "All" : f.kind.toUpperCase()}</span><div class="grow"><div class="ttl">${esc(f.name)}</div><div class="sub">${esc(subOf(f))}</div></div></div>
@@ -213,6 +213,12 @@
     const b = document.querySelector('#tabs .tab[data-tab="home"]'); if (!b) return; const cs = atCs();
     b.lastChild.textContent = cs ? "Traffic" : "Sales"; b.title = cs ? "Transactions by C-store" : "Sales forecast and suggested hours by store";
   }
+  // Store cards in a row: names and managers take as much room on every card as on the tallest, so each line below is at the same height on all of them.
+  function level(el) {
+    el.querySelectorAll(".roots").forEach(R => [".lh", ".org-who"].forEach(q => { const L = [...R.querySelectorAll(`:scope > .org-leaf > ${q}`)]; L.forEach(x => { x.style.minHeight = ""; }); if (R.children[1] && R.children[1].offsetTop !== R.children[0].offsetTop) return;   // a phone stacks them: no card is beside another
+      const h = L.map(x => x.offsetHeight), m = Math.max(0, ...h); if (h.some(v => v !== m)) L.forEach(x => { x.style.minHeight = m + "px"; }); }));
+  }
+  if (root.document && root.addEventListener) { root.addEventListener("resize", () => level(document)); if (document.fonts) document.fonts.ready.then(() => level(document)); }
   // Clicks on any card, pill or chip move you there (and Enter / Space do too).
   function bind(el) {
     if (!el) return; tabName();
@@ -229,6 +235,7 @@
       t.addEventListener("click", goT);
       if (t.tagName !== "BUTTON") t.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goT(e); } });
     });
+    level(el);
     const top = root.LMSort && el.querySelector(".org > .focus");   // the big card's lines sort the row under it
     if (top) { top.addEventListener("click", e => root.LMSort.click(e)); top.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && root.LMSort.click(e)) e.preventDefault(); }); }
     if (root.LMSort) root.LMSort.dress(el);

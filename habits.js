@@ -95,6 +95,8 @@
     const s = get(num), g = grade(s); if (!g) return "";
     return badge(`Clock-ins: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"), s.of ? s.bad / s.of : null);
   }
+  // one store's Clock-ins line on its card (dmcard.js): the same badge without the label
+  const bare = num => root.LMOrg.bare(pill(num), "Clock-ins: ");
   // several stores together (a node from org.js), for a card's Clock-ins line (dmcard.js)
   function group(n) {
     if (!canSee() || !root.LMOrg) return null;
@@ -132,6 +134,6 @@
     root.document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("lm-habits")) shown = e.target.open; }, true);   // stays open when the page redraws
     ["leadmi-data", "leadmi-scope"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMHabits = { DAYS, tally, grade, gradeOf, bkFind, csFind, pill, group, panel, bkPerson, csPerson };
+  root.LMHabits = { DAYS, tally, grade, gradeOf, bkFind, csFind, pill, bare, group, panel, bkPerson, csPerson };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMHabits;
 })(typeof window !== "undefined" ? window : globalThis);

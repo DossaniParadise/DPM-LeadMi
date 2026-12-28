@@ -213,6 +213,11 @@
     return badge(`No manager: ${names(L)}`, toneOf(L), [`${day(L[0].all.from)} to ${day(L[0].all.to)}, ${L[0].all.n} weeks:`].concat(L.map(p => `• ${p.name} (${when(p)}): ${of(p.all)}`),
       L.some(p => p.all.maybe) ? "Can't tell: " + unsure(r) : "", WHO, CLEAR, opened ? "" : "Open the store to see which days.").filter(Boolean).join("\n"), "nolead", L.reduce((n, p) => n + p.all.none.length, 0));
   }
+  // one store's Shifts line on its card (dmcard.js), or "" with too little to judge
+  function line(n) {
+    const r = get(n), L = flagged(r), w = ownSpan(r); if (!w || w.n < ENOUGH) return ""; if (!L.length) return badge("Good", "ok", `Every shift keeps a manager on the clock.\n${WHO}`, "nolead", 0);
+    return r.sched ? pill(n).replace(">Manager hours short", ">Short") : L.length > 1 ? pill(n).replace(`>No manager: ${esc(names(L))}`, `>No manager: ${L.length} shifts`) : pill(n);
+  }
   // several stores together (a node from org.js), for a card's Shifts line (dmcard.js), or null with too little to judge
   function group(n) {
     if (!root.LMOrg) return null; const all = n.stores.filter(s => { const w = ownSpan(get(s.num)); return w && w.n >= ENOUGH; }).length, S = n.stores.map(s => flagged(get(s.num))).filter(L => L.length); if (!all) return null;
@@ -257,6 +262,6 @@
     root.document.head.appendChild(st);
     ["leadmi-data", "leadmi-scope", "leadmi-tree"].forEach(ev => root.addEventListener(ev, () => { memo = {}; }));
   }
-  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkSpan, gmStarts, ENOUGH, isFlagged, pill, group, hoursPill, table, raw: get };   // raw: a store's hours by clock hour (csplan.js)
+  root.LMShiftLead = { weeks, hours, sum, byShift, flagged, bkFind, csFind, pack, unpack, cover, bkSpan, gmStarts, ENOUGH, isFlagged, pill, line, group, hoursPill, table, raw: get };   // raw: a store's hours by clock hour (csplan.js)
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMShiftLead;
 })(typeof window !== "undefined" ? window : globalThis);
