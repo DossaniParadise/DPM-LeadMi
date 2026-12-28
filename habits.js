@@ -105,7 +105,7 @@
     if (!hits) return { grade: "good", tip: `Every store with punches clocks in and out well.\n${RULE}` };
     return { grade: poor ? root.LMDmCard.byStores(poor, all) : "medium", note: `${hits} of ${all} miss ${poor ? "a lot" : "some"}`, v: hits / all,
       why: poor ? root.LMDmCard.why(poor, all) : "Medium: no store is poor, but some are only fair.", tip: root.LMOrg.tipLines(n, x => {
-      const k = of(x.stores, g); if (!k) return null; if (n.kind !== "dm") return { v: k, t: `${k} of ${x.stores.length} stores` };
+      const k = of(x.stores, g); if (!k) return null; if (n.kind !== "dm") return { v: k, t: root.LMOrg.nums(x.stores.filter(s => gradeOf(s.num) === g)) };
       const s = get(x.stores[0].num); return { v: s.bad / s.of, t: `${s.bad} of ${s.of} shifts` };
     }, `Stores with ${g} clock-ins${n.kind === "dm" ? ", by shifts that weren't really clocked" : ""}:`, ["Not really clocked: missed, typed in by a manager, or auto-filled.", `For a store: ${RULE}`]) };
   }

@@ -1003,7 +1003,7 @@
   function benchTips(n, byNum, a) {
     const L = g => g.stores.map(x => byNum[x.num]).filter(Boolean), sum = (g, f) => L(g).reduce((t, s) => t + f(s), 0);
     const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
-    const seat = (k, t) => LMOrg.tipLines(n, g => { const o = sum(g, s => k(s) ? 0 : 1); return o ? { v: o, t: atDm ? "" : `${pl(o, "store")}` } : null; },
+    const seat = (k, t) => LMOrg.tipLines(n, g => { const o = g.stores.filter(x => byNum[x.num] && !k(byNum[x.num])); return o.length ? { v: o.length, t: atDm ? "" : LMOrg.nums(o) } : null; },
       `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
     const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} to consider promoting)` : "") } : null; };
     const T = a.up ? {} : {
@@ -1017,7 +1017,7 @@
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
-    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = clockOut(L(g)); return o.length ? { v: o.length, t: o.map(e => `${titleName(e.name)} (${e.title})`).join(", ") } : null; }, `${C.RULE}:`, "");
+    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = L(g).flatMap(s => clockOut([s]).map(e => `${titleName(e.name)} (${e.title}${atDm ? "" : `, #${s.num}`})`)); return o.length ? { v: o.length, t: o.join(", ") } : null; }, `${C.RULE}:`, "");
     // shift managers: each store (or group) against its goal, short ones first
     const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: tenth(sum(g, s => s.have.shift)), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
     const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
@@ -1404,7 +1404,7 @@
     if (!global.LMCsTeam || !global.LMDmCard) return null;
     csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n), hits = new Set(O.map(r => r.s.num)).size; if (!all(n).length) return null;
     return { grade: LMDmCard.byStores(hits, n.stores.length), why: LMDmCard.why(hits, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "", v: O.length,
-      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) } : null; }, LMCsTeam.RULE + ":") : "Every GM and AGM is clocking in." };
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) + (n.kind === "dm" ? "" : ` at ${LMOrg.nums(g.stores.filter(s => L.some(r => r.s.num === s.num)))}`) } : null; }, LMCsTeam.RULE + ":") : "Every GM and AGM is clocking in." };
   }
   // the lines only Bench Plan has on a C-store's card (cstore.js), and what's under them
   function csLines(code) {
