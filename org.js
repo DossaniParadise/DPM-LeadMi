@@ -266,10 +266,12 @@
     const key = n.kind === "do" ? "dm" : "do";
     return [...new Set(L.map(s => s[key]))].map(k => { const G = L.filter(s => s[key] === k); return { name: k, stores: G, nums: new Set(G.map(s => s.num)) }; });
   }
+  // The stores behind a number on a hover: "#101, #205". A C-store without a number in its name (a car wash, a travel stop) goes by its name.
+  const nums = L => L.map(s => s.cs ? s.name.replace(/^Paradise Quick Stop\s*(?=#)/i, "") : "#" + s.num).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
   /* One line per group, worst first: f(group) -> { v: how bad (bigger first), t: the words } or null to leave it out.
      head goes on top, foot at the bottom; past max lines the rest is summed up as "and N more". */
   function tipLines(n, f, head, foot, max) {
-    max = max || 6;
+    max = max || 12;
     const rows = groups(n).map(g => { const r = f(g); return r ? Object.assign({ name: g.name }, r) : null; }).filter(Boolean).sort((a, b) => b.v - a.v || a.name.localeCompare(b.name));
     const out = [].concat(head || [], rows.slice(0, max).map(r => r.t ? `• ${r.name}: ${r.t}` : `• ${r.name}`));
     if (rows.length > max) out.push(`• and ${rows.length - max} more`);
@@ -296,5 +298,5 @@
     idealWhy: v => { const p = pctOf(v); return p == null ? "" : p > IDEAL_OVER ? "Too many hours for the sales. Cut hours where sales are slow." : p < -IDEAL_UNDER ? "Short on hours for the sales. Check that each shift was covered and everyone clocked in." : "Hours fit the sales."; },
   };
 
-  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, lines, bare, placeOf, groups, tipLines, tipAttr, NODO, NODM };
+  root.LMOrg = { stores, every, setShow, reach, storeByNum, place, at, here, go, on, chart, atCs, csView, bind, reveal, lines, bare, placeOf, groups, nums, tipLines, tipAttr, NODO, NODM };
 })(window);

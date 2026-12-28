@@ -16,3 +16,8 @@ test("nothing to judge has no color", () => { assert.deepEqual([T.ideal(null), T
 test("the words say which way is wrong", () => {
   assert.match(T.idealWhy(0.08), /Too many hours/); assert.match(T.idealWhy(-0.17), /Short on hours/); assert.match(T.idealWhy(-0.05), /fit/);
 });
+test("store numbers on a hover, in order; a C-store without a number goes by its name", () => {
+  const cs = name => ({ cs: true, name });
+  assert.equal(globalThis.LMOrg.nums([{ num: "1205", name: "Main St" }, { num: "310", name: "Oak" }]), "#310, #1205");
+  assert.equal(globalThis.LMOrg.nums([cs("Sample Car Wash"), cs("Paradise Quick Stop #17"), cs("Paradise Quick Stop #04")]), "#04, #17, Sample Car Wash");
+});
