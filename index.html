@@ -307,9 +307,12 @@ window.lmWait = (() => {
   /* gate */
   .gate { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--navy), #0f172a); padding: 20px; }
   .gate.hidden { display: none; }
-  .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+  .gate .box { background: #fff; border-radius: 12px; padding: 28px 26px; width: 100%; max-width: 400px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .gate .logo leadmi-logo { height: 150px; }
   .gate input, .gate select { width: 100%; font-size: 1rem; margin: 10px 0 0; }
+  .gate .userbox { display: flex; margin-top: 10px; }
+  .gate .userbox input { flex: 1; min-width: 0; margin: 0; padding: 7px 8px; border-radius: 6px 0 0 6px; }
+  .gate .userbox span { display: flex; align-items: center; padding: 0 7px; font-size: .74rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-2); border-left: 0; border-radius: 0 6px 6px 0; }
   .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; color: #fff; font-size: .76rem; font-weight: 700; }
   .who small { color: #c7c3f1; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
   .admin-only, .all-admin-only { display: none !important; } body.is-admin .admin-only, body.is-all-admin .all-admin-only { display: inline-flex !important; }
@@ -607,7 +610,7 @@ window.lmWait = (() => {
     <div class="logo"><leadmi-logo></leadmi-logo></div>
     <p style="font-size:.8rem;color:var(--muted);margin-top:6px;">Stores, people, certifications &amp; labor</p>
     <div id="gateMgr">
-      <input type="email" id="gEmail" placeholder="Work email (you@dossaniparadise.com)" autocomplete="username" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();$('gPw').focus();}">
+      <label class="userbox"><input type="text" id="gEmail" placeholder="Username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="const u=this.value.replace(/@dossaniparadise\.com\s*$/i,'');if(u!==this.value)this.value=u;" onkeydown="if(event.key==='Enter'){event.preventDefault();$('gPw').focus();}"><span>@dossaniparadise.com</span></label>
       <p id="gNoPw" style="display:none;font-size:.72rem;color:var(--muted);margin-top:8px;">Passwords aren't switched on yet: your email is enough. An admin can switch them on in Settings → Sign-in passwords.</p>
       <input type="password" id="gPw" placeholder="Role password (same as FixMi)" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();doLogin();}">
       <div class="err" id="gateErr"></div>
@@ -617,7 +620,7 @@ window.lmWait = (() => {
         <input type="text" id="gCode6" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="letter-spacing:.3em;text-align:center;font-size:1.2rem;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6);if(this.value.length===6)verifyCode();" onkeydown="if(event.key==='Enter'){event.preventDefault();verifyCode();}">
         <div class="err" id="gCodeErr"></div>
         <button class="btn primary" id="gVerifyBtn" onclick="verifyCode()">Sign in</button>
-        <p style="font-size:.72rem;margin-top:8px;"><a href="#" onclick="sendCode(true);return false;">Send a new code</a> · <a href="#" onclick="codeStep(false);return false;">Use a different email</a></p>
+        <p style="font-size:.72rem;margin-top:8px;"><a href="#" onclick="sendCode(true);return false;">Send a new code</a> · <a href="#" onclick="codeStep(false);return false;">Use a different username</a></p>
       </div>
       <p style="font-size:.7rem;color:var(--muted);margin-top:10px;">Your stores come live from FindMi. Trouble signing in? Contact IT Support.</p>
     </div>
@@ -1956,9 +1959,14 @@ window.saveAuthSetup = async function (px) {
   if (fromSettings) { toast("Sign-in passwords updated"); closeModal("setModal"); return; }
   $("gEmail").value = email; $("gPw").value = pw.admin; doLogin();
 };
+/* The sign-in box takes a username; the @dossaniparadise.com beside it is fixed. A full email still works. */
+function gateEmail() {
+  const u = $("gEmail").value.trim().toLowerCase();
+  return !u || u.includes("@") ? u : u + "@dossaniparadise.com";
+}
 window.doLogin = async function () {
   if (CODE_MODE) return sendCode(false);
-  const email = $("gEmail").value.trim().toLowerCase(), pw = $("gPw").value;
+  const email = gateEmail(), pw = $("gPw").value;
   $("gateErr").textContent = "";
   if (!email || (!pw && AUTH)) { $("gateErr").textContent = "Enter your email and password."; return; }
   const btn = $("gLoginBtn"); btn.disabled = true; btn.textContent = "Checking…";
@@ -2030,10 +2038,10 @@ window.codeStep = function (sent, email) {
   if (sent) { $("gCodeMsg").textContent = `We emailed a 6-digit code to ${email}. It works for 10 minutes.`; setTimeout(() => $("gCode6").focus(), 60); }
 };
 window.sendCode = async function (again) {
-  const email = $("gEmail").value.trim().toLowerCase();
+  const email = gateEmail();
   const err = again ? $("gCodeErr") : $("gateErr");
   $("gateErr").textContent = ""; $("gCodeErr").textContent = "";
-  if (!email) { err.textContent = "Enter your work email."; return; }
+  if (!email) { err.textContent = "Enter your username."; return; }
   const btn = $("gLoginBtn"); btn.disabled = true; btn.textContent = "Sending…";
   try {
     if (!COMPANY_EMAIL.test(email)) throw new Error("Use your @dossaniparadise.com email.");
@@ -2047,7 +2055,7 @@ window.sendCode = async function (again) {
   finally { btn.disabled = false; btn.textContent = "Email me a code"; }
 };
 window.verifyCode = async function () {
-  const email = $("gEmail").value.trim().toLowerCase(), code = $("gCode6").value.trim();
+  const email = gateEmail(), code = $("gCode6").value.trim();
   if (code.length !== 6) { $("gCodeErr").textContent = "Enter the 6-digit code from the email."; return; }
   const btn = $("gVerifyBtn"); if (btn.disabled) return; btn.disabled = true; btn.textContent = "Checking…";
   try {
@@ -2884,7 +2892,7 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="settings.js?v=20261228a"></script>
+<script src="settings.js?v=20261228b"></script>
 <script src="labor.js?v=20261225i"></script>
 <script src="uploads.js?v=20261225i"></script>
 <script src="cstore.js?v=20261228a"></script>
@@ -2913,7 +2921,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "212";
+window.LEADMI_VERSION = "213";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");
