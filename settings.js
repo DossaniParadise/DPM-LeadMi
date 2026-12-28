@@ -417,7 +417,7 @@
     $("lgInfo").innerHTML = `<b>${esc(roleName(p))}</b>${p.role === "manager" ? "" : " · " + esc(p.name)}. ${P.note}`;
     const first = p.role === "manager" ? "" : " " + String(personName(p.name) || "").split(/\s+/)[0], link = location.origin + location.pathname.replace(/index\.html$/, "");
     const how = CODE_MODE
-      ? `Email: ${p.email}\n\nTo sign in, open the link, enter your email and click "Email me a code". We'll email you a 6-digit code; type it in and you're in. There's no password to remember, and you'll stay signed in on that device.`
+      ? `Username: ${p.email.replace(/@dossaniparadise\.com$/i, "")}\n\nTo sign in, open the link, enter your username and click "Email me a code". We'll email you a 6-digit code; type it in and you're in. There's no password to remember, and you'll stay signed in on that device.`
       : `Username: ${p.email}\nPassword: ${P.pw || (P.required ? "[password]" : "none needed for now, just sign in with your email")}`;
     $("lgTo").value = p.email;
     $("lgSubj").value = "Your DPM LeadMi login";
