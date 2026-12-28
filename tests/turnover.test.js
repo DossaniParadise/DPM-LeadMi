@@ -33,11 +33,11 @@ test("C-store punches: the store is where they worked last, moving isn't leaving
   const L = T.csPeople([d("PQS05", { "01-05": "a,1,2,8,T,h;m,1,2,8,M,s", "04-01": "b,1,2,8,T,h", "07-01": "b,1,2,8,T,h", "08-01": "g,1,2,8,G,s" }), d("PQS06", { "06-01": "a,1,2,8,T,h" })]);
   assert.deepEqual(L.map(x => [x.store, x.first, x.last, x.sal]), [["PQS06", "2026-01-05", "2026-06-01", false], ["PQS05", "2026-04-01", "2026-07-01", false], ["PQS05", "2026-08-01", "2026-08-01", true]]);
 });
-test("good is up to 5 over the average for the same time, or under it; medium up to 8; poor is more", () => {
+test("good is up to 5 over the average, or under it; medium up to 8; poor is more", () => {
   const at = r => T.tone1(r, .36);
   assert.deepEqual([.10, .36, .41, .411, .44, .441].map(r => at(r)), ["ok", "ok", "ok", "warn", "warn", "bad"]);
-  const pace = .004; assert.deepEqual([100, 200].map(days => T.tone({ rate: .5, days }, pace)), ["bad", "ok"]);                 // each against its own period
-  assert.equal(T.tone({ rate: .9, days: 100 }, null), "na");
+  const pace = .004; assert.deepEqual([100, 200].map(days => T.tone({ rate: .5, days }, pace, 200)), ["bad", "ok"]);   // 50% in 100 days is 100% in 200
+  assert.equal(T.tone({ rate: .9, days: 100 }, null, 200), "na");
 });
 test("C-stores: a day off counts like a punch, and missing clock times are listed, but not from the report's last day", () => {
   const L = T.csPeople([{ store: "PQS05", year: "2026", punches: { "01-05": "a,1,2,8,T,h" } }, { store: "PQS05", year: "2026", off: { "03-01": "a,8,XX,T,h", "03-02": "m,8,XX,M,s" } }, null]);
@@ -47,8 +47,16 @@ test("C-stores: a day off counts like a punch, and missing clock times are liste
 });
 
 test("several stores together: everyone who left over everyone they usually have", () => {
-  const s = T.together([{ left: 6, avg: 10, days: 364 }, { left: 0, avg: 30, days: 182 }]);
-  assert.deepEqual([s.left, s.avg, s.rate, s.days], [6, 40, 0.15, 227.5]); assert.equal(T.together([]), null);
+  const s = T.together([{ left: 6, avg: 10, days: 364 }, { left: 0, avg: 30, days: 182 }], 364);
+  assert.deepEqual([s.left, s.avg, s.days, s.rate.toFixed(2)], [6, 40, 227.5, "0.24"]); assert.equal(T.together([], 364), null);
+});
+test("a store whose punches start later is scaled up, so every store of a kind shows the same average", () => {
+  const S = [{ left: 113, avg: 63.5, days: 364 }, { left: 55, avg: 35.5, days: 329 }].map(s => Object.assign(s, { rate: s.left / s.avg, from: "2025-11-10", to: "2026-11-08" }));
+  const [a, b] = S.map(s => T.pill(s, 1.76 / 364, 364, "C-store"));
+  for (const h of [a, b]) assert.match(h, /our C-store average of 176%\./);
+  assert.match(a, /<\/b> 178% in a year/); assert.doesNotMatch(a, /we have punches for/);
+  assert.match(b, /<\/b> 171% in a year/); assert.match(b, /That&#39;s 155% in the 47 weeks we have punches for, or 171% in a year\./);
+  assert.equal(T.calc(crew(10), span).days, 69);
 });
 test("who usually works each C-store hour: 6 full weeks, 30 minutes or more, after midnight on the next day, names only", () => {
   const T = require("../turnover.js");
