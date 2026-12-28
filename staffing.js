@@ -1005,7 +1005,7 @@
     const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
     const seat = (k, t) => LMOrg.tipLines(n, g => { const o = g.stores.filter(x => byNum[x.num] && !k(byNum[x.num])); return o.length ? { v: o.length, t: atDm ? "" : LMOrg.nums(o) } : null; },
       `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
-    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (up ? ` (${up} to consider promoting)` : "") } : null; };
+    const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (atDm ? "" : ` at ${LMOrg.nums(L(g).filter(shortOf))}`) + (up ? ` (${up} to consider promoting)` : "") } : null; };
     const T = a.up ? {} : {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
       agm: a.agmOpen ? seat(agmHeld, "AGM") : "",
