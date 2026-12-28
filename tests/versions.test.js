@@ -22,6 +22,7 @@ test("only this repository's own merge to main can save", async () => {
   assert.equal(await call(sign(OK, B)), 401, "signed by someone else"); assert.equal(await call(sign(OK, A, { alg: "none", kid: "k1" })), 401);
   for (const t of ["", "x", "a.b.c"]) assert.equal(await call(t), 401);
   assert.equal(await call(sign(OK), BODY, "GET"), 405);
+  assert.equal(await call("", null, "OPTIONS"), 204, "the page is on another address"); assert.equal(said, undefined); assert.equal(writes.length, 0);
 });
 test("it writes only to versions, only this version's fields, pictures first", async () => {
   await call(sign(OK), { entry: { ...BODY.entry, evil: "x" }, pics: { 300: PIC, "300s": PIC } });

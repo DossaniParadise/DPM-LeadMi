@@ -11,8 +11,9 @@
   "use strict";
   const FLIP = 600, READ = 2200;   // ms on a picture while playing, and on a speech bubble
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const API = "https://dpm-leadmi.vercel.app/api/versions";   // the page is on GitHub, its server on Vercel
   async function ask(body) {
-    const r = await fetch("/api/versions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, idToken: await fbUser.getIdToken() }) }), j = await r.json();
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, idToken: await fbUser.getIdToken() }) }), j = await r.json();
     if (!r.ok) throw new Error(j.error); return j;
   }
   let el = null, list = [], at = 0, timer = null, shots = {}, asked = 0;

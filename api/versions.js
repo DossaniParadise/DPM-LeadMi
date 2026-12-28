@@ -51,6 +51,9 @@ async function read(sa, id) {
 const saved = async sa => Object.values((await read(sa, "index")).list || {}).sort((a, b) => a.v - b.v);
 module.exports = async (req, res) => {
   const say = (code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.setHeader("Cache-Control", "no-store"); res.end(JSON.stringify(body)); };
+  // The page is on another address, so the browser asks first. What it gets still depends on the sign-in.
+  res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Access-Control-Allow-Headers", "Content-Type"); res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (req.method !== "POST") return say(405, { error: "POST only" });
   try {
     const b = typeof req.body === "string" ? JSON.parse(req.body) : req.body, sa = serviceAccount(); if (!sa) return say(503, { error: "The server isn't set up" });
