@@ -986,10 +986,10 @@
     const D = LMDmCard, list = n.stores.map(x => byNum[x.num]).filter(Boolean), w = a.ideal && a.ideal.pct != null ? a.ideal : null, off = w ? Math.round(w.pct * 100) : 0;
     const R = D.shared(Object.assign({}, n, { stores: n.all || n.stores }), num => byNum[num] ? unevenAt(byNum[num]) : null), idea = (v, text, k) => v ? { text: `${v} ${text}`, tip: T[k] } : null;
     const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), at = f => list.filter(f).length, by = f => D.byStores(at(f), list.length), open1 = s => !s.gm.length || !agmHeld(s), out1 = s => clockOut([s]).length;
-    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", v: a.hire, why: a.hire ? `${D.byHire(a.hire, a.n) === "poor" ? "Poor: 3 or more" : "Medium: fewer than 3"} people to hire a store, on average.` : "", tip: T.hire } : null;
-    R.seats = list.length ? { grade: by(open1), why: D.why(at(open1), list.length), note: seats.join(", "), v: a.gmOpen * 1.001 + a.agmOpen, tip: seats.length ? [T.gm, T.agm].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
-    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(out1), why: D.why(at(out1), list.length), note: LMClock.kinds(a.clock), v: a.clock.length, tip: a.clock.length ? T.clock : "Every GM and AGM is clocking in." } : null;
-    R.hours = w ? { grade: LMTone.idealGrade(w.pct), why: `${{ good: "Good", medium: "Medium", poor: "Poor" }[LMTone.idealGrade(w.pct)]}: ${Math.abs(off)}% ${off > 0 ? "more" : "fewer"} hours than BK Ideal.`, note: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", v: Math.abs(off), tip: `${idealTip(w, "", T.ideal)} ${LMTone.gradeRule}` } : null;
+    R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", v: a.hire, why: a.hire ? `${D.byHire(a.hire, a.n) === "poor" ? "Poor" : "Medium"}: ${a.hire} ${a.hire === 1 ? "person" : "people"} to hire, about ${tenth(a.hire / a.n)} a store.` : "", tip: T.hire } : null;
+    R.seats = list.length ? { grade: by(open1), why: D.why(at(open1), list.length, "an open GM or AGM seat"), note: seats.join(", "), v: a.gmOpen * 1.001 + a.agmOpen, tip: seats.length ? [T.gm, T.agm].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
+    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(out1), why: D.why(at(out1), list.length, LMClock.WHAT), note: LMClock.kinds(a.clock), v: a.clock.length, tip: a.clock.length ? T.clock : "Every GM and AGM is clocking in." } : null;
+    R.hours = w ? { grade: LMTone.idealGrade(w.pct), why: `${{ good: "Good", medium: "Medium", poor: "Poor" }[LMTone.idealGrade(w.pct)]}: hours are ${off ? `${Math.abs(off)}% ${off > 0 ? "over" : "under"}` : "on"} BK Ideal, ${idealFmt(w.from)} to ${idealFmt(w.to)}.`, note: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", v: Math.abs(off), tip: `An average week: ${Math.round(w.ah).toLocaleString()} hours worked, ${Math.round(w.ih).toLocaleString()} BK Ideal.${T.ideal ? "\n" + T.ideal : ""}` } : null;
     R.staff = list.length ? { note: `${a.shift}, goal ${a.target}`, v: a.target ? a.shift / a.target : null, tip: T.shift } : null;
     return D.html(R, n.kind === "dm" ? [idea(a.risk, "at risk", "risk"), idea(a.ready, "ready to move up", "ready"), idea(a.promo, "to consider promoting", "promo"), idea(a.near, "closer to home", "near")] : [], open);
   }
@@ -1004,12 +1004,12 @@
     const L = g => g.stores.map(x => byNum[x.num]).filter(Boolean), sum = (g, f) => L(g).reduce((t, s) => t + f(s), 0);
     const atDm = n.kind === "dm", pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
     const seat = (k, t) => LMOrg.tipLines(n, g => { const o = g.stores.filter(x => byNum[x.num] && !k(byNum[x.num])); return o.length ? { v: o.length, t: atDm ? "" : LMOrg.nums(o) } : null; },
-      `Hire ${t === "AGM" ? "an" : "a"} ${t} at:`, "");
+      `${t} needed:`);
     const hireLine = g => { const sh = sum(g, s => Math.max(0, -s.varShift)), tm = sum(g, s => Math.max(0, -s.varTeam)), up = sum(g, upCount); return sh + tm ? { v: sh + tm, t: [sh ? pl(sh, "shift manager") : "", tm ? pl(tm, "team member") : ""].filter(Boolean).join(", ") + (atDm ? "" : ` at ${LMOrg.nums(L(g).filter(shortOf))}`) + (up ? ` (${up} to consider promoting)` : "") } : null; };
     const T = a.up ? {} : {
       gm: a.gmOpen ? seat(s => s.gm.length, "GM") : "",
       agm: a.agmOpen ? seat(agmHeld, "AGM") : "",
-      hire: a.hire ? LMOrg.tipLines(n, hireLine, "Most needed first:", "")
+      hire: a.hire ? LMOrg.tipLines(n, hireLine)
         : "Every store has the people it needs.",
       ready: a.ready ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.R + s.counts.R1); return r ? { v: r, t: `${r} ready` } : null; }, "Ready to move up now or within a month:", "") : "",
       promo: a.promo ? LMOrg.tipLines(n, g => { const r = sum(g, upCount); return r ? { v: r, t: `${r} to consider promoting` } : null; }, `With us longer than ${PROMO_PCT}% of their peers, with an open seat above them at their own store:`, "Open Bench Plan and click \"Consider promoting\" for the names.") : "",
@@ -1017,7 +1017,7 @@
       risk: a.risk ? LMOrg.tipLines(n, g => { const r = sum(g, s => s.counts.AR); return r ? { v: r, t: `${r} at risk` } : null; }, "At risk of leaving. Talk with them this week:", "") : "",
     };
     const C = global.LMClock;
-    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = L(g).flatMap(s => clockOut([s]).map(e => `${titleName(e.name)} (${e.title}${atDm ? "" : `, #${s.num}`})`)); return o.length ? { v: o.length, t: o.join(", ") } : null; }, `${C.RULE}:`, "");
+    if (a.clock.length) T.clock = LMOrg.tipLines(n, g => { const o = L(g).flatMap(s => clockOut([s]).map(e => `${titleName(e.name)} (${e.title}${atDm ? "" : `, #${s.num}`})`)); return o.length ? { v: o.length, t: o.join(", ") } : null; });
     // shift managers: each store (or group) against its goal, short ones first
     const rows = LMOrg.groups(n).map(g => ({ name: g.name, have: tenth(sum(g, s => s.have.shift)), goal: sum(g, s => s.target), short: sum(g, s => Math.max(0, -s.varShift)), extra: sum(g, s => Math.max(0, s.varShift)) })).filter(r => r.goal || r.have);
     const sm = [].concat(rows.sort((x, y) => y.short - x.short || x.extra - y.extra || x.name.localeCompare(y.name)).slice(0, 8)
@@ -1403,8 +1403,8 @@
   function csOut(n) {
     if (!global.LMCsTeam || !global.LMDmCard) return null;
     csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n), hits = new Set(O.map(r => r.s.num)).size; if (!all(n).length) return null;
-    return { grade: LMDmCard.byStores(hits, n.stores.length), why: LMDmCard.why(hits, n.stores.length), note: O.length ? LMCsTeam.kinds(O) : "", v: O.length,
-      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) + (n.kind === "dm" ? "" : ` at ${LMOrg.nums(g.stores.filter(s => L.some(r => r.s.num === s.num)))}`) } : null; }, LMCsTeam.RULE + ":") : "Every GM and AGM is clocking in." };
+    return { grade: LMDmCard.byStores(hits, n.stores.length), why: LMDmCard.why(hits, n.stores.length, LMClock.WHAT), note: O.length ? LMCsTeam.kinds(O) : "", v: O.length,
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) + (n.kind === "dm" ? "" : ` at ${LMOrg.nums(g.stores.filter(s => L.some(r => r.s.num === s.num)))}`) } : null; }) : "Every GM and AGM is clocking in." };
   }
   // the lines only Bench Plan has on a C-store's card (cstore.js), and what's under them
   function csLines(code) {

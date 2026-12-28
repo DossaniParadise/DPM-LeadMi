@@ -12,7 +12,8 @@
    C-stores have no hiring goals, seats or BK Ideal, so their cards have No punches (on Bench Plan), Clock-ins, Turnover and Shifts.
    Ideas (ready to move up, consider promoting, closer to home) are one quiet line at the bottom of a District Manager's card.
    A line is { grade: "good" | "medium" | "poor", note, why, tip, v }, or null when there's nothing to judge yet. Each is a badge that sorts the cards (cardsort.js),
-   worst first: by the word, then by v, the number behind it. why ("Poor: 2 of 8 stores is ...") goes on top of the hover. */
+   worst first: by the word, then by v, the number behind it. why ("Poor: 2 of 8 stores have ...") goes on top of the hover. Hovers say what's wrong and
+   where, not how the word is worked out: that's here and in README.md. */
 (function (root) {
   "use strict";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,8 +21,8 @@
   const RANK = { clock: "habit", turn: "turnover", shifts: "nolead", hours: "ideal", staff: "shift" };   // what store cards call the same number, so a District Manager's line sorts their stores
   const TONE = { good: "ok", medium: "warn", poor: "bad" }, SHORT = 3;
   const byStores = (hits, of) => !hits ? "good" : hits >= 2 && hits / of >= 0.25 ? "poor" : "medium";
-  // why a line that goes by stores has its word
-  const why = (hits, of) => ({ good: "", medium: hits === 1 ? `Medium: it's 1 store of ${of}. Two or more that are at least a quarter of the stores is poor.` : `Medium: ${hits} of ${of} stores is under a quarter. From a quarter up is poor.`, poor: `Poor: ${hits} of ${of} stores is a quarter or more.` })[byStores(hits, of)];
+  // The top of a line's hover: its word, how many stores and what's wrong there. The stores are listed right under it. what: "an open GM or AGM seat"
+  const why = (hits, of, what) => hits ? `${{ medium: "Medium", poor: "Poor" }[byStores(hits, of)]}: ${hits} of ${of} stores ${hits === 1 ? "has" : "have"} ${what}.` : "";
   const byHire = (people, stores) => !people ? "good" : people / stores >= SHORT ? "poor" : "medium";
   const tipped = (cls, text, tip) => `<span class="${cls}"${tip ? ` tabindex="0" data-tip="${esc(tip)}"` : ""}>${text}</span>`;
   const value = x => x.grade ? ["good", "medium", "poor"].indexOf(x.grade) * 1e6 + (x.v || 0) : x.v;
@@ -41,8 +42,10 @@
   // The lines every kind of store has. n: a node from org.js; uneven(num): shifts.js's result for a Burger King, or null. Left out for C-stores.
   function shared(n, uneven) {
     const T = root.LMTurnover, H = root.LMHabits, S = root.LMShiftLead, lead = S ? S.group(n) : null, un = uneven && root.LMShift ? root.LMShift.group(n, uneven) : null;
-    const shifts = lead && un ? { grade: lead.grade === "good" ? "medium" : lead.grade, note: lead.grade === "good" ? un.note : lead.note, v: lead.grade === "good" ? -1 / un.v : lead.v, why: lead.grade === "good" ? "Medium: every shift has a manager, but experience is mostly on one shift at some stores." : lead.why,   // uneven comes after any store with no manager
-      tip: (lead.grade === "good" ? "" : lead.tip + "\n") + un.tip } : lead;
+    // Stores with no manager on set the word. Uneven crews come after any of them: they make a line with none medium, and otherwise only get a list of their own.
+    const crews = un && `${un.v} store${un.v === 1 ? " has" : "s have"} ${un.what}.`;
+    const shifts = !lead || !un ? lead : lead.grade === "good" ? { grade: "medium", note: un.note, v: -1 / un.v, why: `Medium: ${crews}`, tip: un.tip }
+      : Object.assign({}, lead, { tip: `${lead.tip}\nNot part of the grade: ${crews}\n${un.tip}` });
     return { clock: H ? H.group(n) : null, turn: T ? T.group(n) : null, shifts };
   }
   if (root.document) {
