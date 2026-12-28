@@ -45,11 +45,12 @@
     return part(`Fix in Paycom: ${F.open.length} missing clock time${F.open.length === 1 ? "" : "s"}`,
       `<ul>${shown.map(li).join("")}</ul>${F.open.length > shown.length ? `<details><summary>Show ${F.open.length - shown.length} more</summary><ul>${F.open.slice(8).map(li).join("")}</ul></details>` : ""}${sub("These hours aren't counted until they're fixed. They clear here with the next punch upload.")}`);
   }
-  // F.turnover: { left, avg, days, rate, quick, from, to } from turnover.js. F.pace: our C-stores' average share leaving in a day
+  // F.turnover: { left, avg, days, rate, quick, from, to } from turnover.js. F.pace: our C-stores' average share leaving in a day.
+  // F.days: how long the C-stores' whole period is. A store with fewer days is scaled up to it, as on the store cards.
   function turnover(F) {
     const s = F && F.turnover; if (!s) return part("Turnover", sub("Not enough punches yet to say."));
-    const pct = v => Math.round(v * 100) + "%", wks = Math.round(s.days / 7);
-    return part("Turnover", `<div class="gmv-week"><div><span class="gmv-n">${wks >= 52 ? "The past year" : `Over ${wks} weeks`}</span><strong>${pct(s.rate)}</strong>${sub(`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, of about ${Math.round(s.avg)}${s.quick ? `. ${s.quick} left within a month of starting` : ""}`)}${F.pace ? sub(`Average for our C-stores: ${pct(F.pace * s.days)}`) : ""}</div></div>`);
+    const pct = v => Math.round(v * 100) + "%", days = F.days || s.days, wks = Math.round(days / 7), own = Math.round(s.days / 7);
+    return part("Turnover", `<div class="gmv-week"><div><span class="gmv-n">${wks >= 52 ? "The past year" : `Over ${wks} weeks`}</span><strong>${pct(s.rate * days / s.days)}</strong>${sub(`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, of about ${Math.round(s.avg)}${s.quick ? `. ${s.quick} left within a month of starting` : ""}${own < wks ? `. That's in the ${own} weeks we have punches for, scaled up` : ""}`)}${F.pace ? sub(`Average for our C-stores: ${pct(F.pace * days)}`) : ""}</div></div>`);
   }
 
   /* ---------- the page ---------- */

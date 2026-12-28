@@ -4,7 +4,7 @@
      Open seats  GM and AGM seats nobody holds                  by stores
      No punches  GMs and AGMs who aren't clocking in (clockin.js, csteam.js)   by stores
      Clock-ins   stores with poor clock-ins (habits.js)         by stores; medium too when some are only fair
-     Turnover    people who left (turnover.js)                  against the average for the same kind of store over the same time (turnover.js, LIMIT)
+     Turnover    people who left (turnover.js)                  against the average for the same kind of store over the same period (turnover.js, LIMIT)
      Shifts      stores with no manager on some shifts (shiftlead.js)   by stores; medium too when experience is mostly on one shift (Burger King, shifts.js)
      Hours       hours worked against BK Ideal                  good is the green range (org.js, LMTone); medium is up to 5 points past it
      Shift managers   how many there are against the goal (Burger King, on Bench Plan). It has no good, medium or poor

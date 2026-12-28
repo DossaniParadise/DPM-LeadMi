@@ -13,7 +13,8 @@
    numbers in sales_daily/{code}_turnover, with the people whose clock times look auto-filled (autofill.js) whether experience sits on one shift (shifts.js), how well they clock in and out (habits.js), and hours with no manager (shiftlead.js). Everyone else reads that,
    for their own stores only. The same record lists the store's punches from the last 30 days with no clock-in or no clock-out.
    A day of paid or unpaid time off (timeoff_{code}_{year}) counts like a punch here, so someone on leave isn't taken for gone.
-   Each kind of store is compared only with its own kind. */
+   Each kind of store is compared only with its own kind, over the same period: that kind's whole period (a year, or as far back as its punches go).
+   A store whose punches start later is scaled up to it, so every card shows the same average. */
 (function (root) {
   "use strict";
   const GONE = 42, YEAR = 364, SETTLE = 14, QUICK = 30, MIN_DAYS = 28, MIN_PEOPLE = 4, OPEN_DAYS = 30, LATE = 18 * 60, V = 16;   // V: raise it when the math changes, so C-stores are worked out again
@@ -24,12 +25,17 @@
   const span = (a, b) => { const y = a.slice(0, 4) === b.slice(0, 4) ? () => "" : d => ", " + d.slice(0, 4); return `${day(a)}${y(a)} to ${day(b)}${y(b)}`; };
   const pct = v => Math.round(v * 100) + "%";
 
+  // o: { from, to } the punches cover -> the period turnover is counted over
+  function period(o) { const end = add(o.to, -GONE), year = add(end, -YEAR), start = o.from > year ? o.from : year; return { start, end, days: gap(start, end) + 1 }; }
+  const scaled = (s, days) => s.rate * days / s.days;   // a store's rate over that many days
+  const wksOf = days => Math.round(days / 7), over = days => wksOf(days) >= 52 ? "a year" : `${wksOf(days)} wks`;
+
   /* people: [{ store, first, last, sal, here }], one per person, at the store they work at (or last did). here: a GM said they still work there.
      o: { from, to, opened: {store: its first day of punches} }, the dates the punches cover.
-     Returns { by: {store: { from, to, days, left, quick, avg, rate }}, pace }. pace: the share of people who leave per day, over all these stores. */
+     Returns { by: {store: { from, to, days, left, quick, avg, rate }}, pace, days }. days: the whole period's, or one store's own. pace: the share of people who leave per day, over all these stores. */
   function calc(people, o) {
     const out = { by: {}, pace: null }; if (!o || !o.from || !o.to) return out;
-    const end = add(o.to, -GONE), start = o.from > add(end, -YEAR) ? o.from : add(end, -YEAR), at = {};
+    const { start, end, days } = period(o), at = {}; out.days = days;
     people.forEach(p => { if (p.store && p.first && p.last) (at[p.store] = at[p.store] || []).push(p); });
     let left = 0, personDays = 0;
     Object.entries(at).forEach(([num, all]) => {
@@ -77,8 +83,8 @@
   // For a GM's page: { to, open: [{ name, when, what }], turnover: this store's numbers or null, pace: our C-stores' average }, or null when it hasn't been worked out
   async function fixes(code) {
     const A = await average(); if (!A.csAt) return null;
-    const d = await root.LMCSales.readDoc(code + "_fix", A.csAt + "." + A.csV); if (!d) return null;
-    return { to: d.to, open: (d.open || []).map(x => ({ name: niceName(x.name), when: day(x.date), what: missed(x) })), turnover: d.turnover || null, pace: d.pace || null };
+    const [d, I] = await Promise.all([root.LMCSales.readDoc(code + "_fix", A.csAt + "." + A.csV), root.LMCSales.whole()]), P = I.cstorePunches; if (!d) return null;
+    return { to: d.to, open: (d.open || []).map(x => ({ name: niceName(x.name), when: day(x.date), what: missed(x) })), turnover: d.turnover || null, pace: d.pace || null, days: P && P.to ? period(P).days : 0 };
   }
   // District Managers, Directors and admins see it, so they can get the times fixed.
   function openPill(code) {
@@ -86,27 +92,30 @@
     const tip = ["Punches from the last 30 days with a clock time missing, so their hours aren't counted:"].concat(L.slice(0, 12).map(x => `• ${niceName(x.name)}, ${day(x.date)}: ${missed(x)}`), L.length > 12 ? [`and ${L.length - 12} more`] : [], "Fix them in Paycom. They clear here with the next punch upload.");
     return `<span class="pill warn tmtip lm-open" data-rank="open" data-rank0 style="text-decoration:none" tabindex="0" data-tip="${esc(tip.join("\n"))}">${L.length} missing clock time${L.length === 1 ? "" : "s"}</span>`;
   }
-  /* How turnover is graded, everywhere: how far it's over the average of the same kind of store over the same time. Up to `good` (or under the average) is
+  /* How turnover is graded, everywhere: how far it's over the average of the same kind of store over the same period. Up to `good` (or under the average) is
      good, up to `medium` is medium, more is poor. Points on the number: with a 36% average, up to 41% is good and up to 44% is medium. */
   const LIMIT = { good: 5, medium: 8 };
   const above = (rate, usual) => Math.round((rate - usual) * 1000) / 10;
   const tone1 = (rate, usual) => { const o = above(rate, usual); return o <= LIMIT.good ? "ok" : o <= LIMIT.medium ? "warn" : "bad"; };
-  const tone = (s, pace) => pace ? tone1(s.rate, pace * s.days) : "na";
-  // "Medium: 42% left, 6 points over our C-store average of 36% for the same time."
+  const tone = (s, pace, days) => pace ? tone1(scaled(s, days), pace * days) : "na";
+  // "Medium: 42% left, 6 points over our C-store average of 36%."
   function why(rate, usual, kind) {
     const o = above(rate, usual);
-    return `${{ ok: "Good", warn: "Medium", bad: "Poor" }[tone1(rate, usual)]}: ${pct(rate)} left, ${o ? `${Math.abs(o)} point${Math.abs(o) === 1 ? "" : "s"} ${o > 0 ? "over" : "under"}` : "the same as"} our ${kind} average of ${pct(usual)} for the same time.\nGood is up to ${LIMIT.good} points over, medium up to ${LIMIT.medium}, poor more.`;
+    return `${{ ok: "Good", warn: "Medium", bad: "Poor" }[tone1(rate, usual)]}: ${pct(rate)} left, ${o ? `${Math.abs(o)} point${Math.abs(o) === 1 ? "" : "s"} ${o > 0 ? "over" : "under"}` : "the same as"} our ${kind} average of ${pct(usual)}.\nGood is up to ${LIMIT.good} points over, medium up to ${LIMIT.medium}, poor more.`;
   }
-  function pill(s, pace, kind, auto) {   // auto: how many people there have clock times that look auto-filled
+  // "" unless its punches cover less than the whole period
+  const stretched = (s, days) => wksOf(s.days) < wksOf(days) ? `That's ${pct(s.left / s.avg)} in the ${wksOf(s.days)} weeks we have punches for, or ${pct(s.left / s.avg * days / s.days)} in ${over(days).replace("wks", "weeks")}.` : "";
+  function pill(s, pace, days, kind, auto) {   // auto: how many people there have clock times that look auto-filled
     if (!s) return "";
-    const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
+    const rate = scaled(s, days), t = tone(s, pace, days);
     const tip = [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left, ${span(s.from, s.to)}. The store usually has about ${Math.round(s.avg)}.`,
+      stretched(s, days),
       s.quick ? `${s.quick} of them left within ${QUICK} days of starting.` : "",
-      pace ? why(s.rate, pace * s.days, kind) : "",
+      pace ? why(rate, pace * days, kind) : "",
       `Left means no punches at any store for 6 weeks, so anyone who stopped after ${day(s.to)} isn't counted yet.`, "Salaried managers aren't counted.",
       auto ? `${auto === 1 ? "1 person's clock times look" : auto + " people's clock times look"} auto-filled. If they leave, their hours may keep coming and they won't count as left.` : ""].filter(Boolean).join("\n");
-    const word = { ok: "Good", warn: "Medium", bad: "Poor" }[tone(s, pace)];
-    return `<span class="pill ${tone(s, pace)} tmtip lm-turn" data-rank="turnover" data-rankv="${s.rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${word ? `<b>${word}</b> ` : ""}${pct(s.rate)} in ${over}</span>`;
+    const word = { ok: "Good", warn: "Medium", bad: "Poor" }[t];
+    return `<span class="pill ${t} tmtip lm-turn" data-rank="turnover" data-rankv="${rate}" style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">Turnover ${word ? `<b>${word}</b> ` : ""}${pct(rate)} in ${over(days)}</span>`;
   }
 
   /* ---------- the app's data ---------- */
@@ -129,7 +138,7 @@
     else if (saver() && r.pace) average().then(a => { const p = +r.pace.toFixed(6); if (me === run && a.bk !== p) return saveAvg({ bk: p }); }).catch(e => console.warn("turnover average", e));
     return B;
   }
-  function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, "Burger King") : ""; }
+  function bk(num) { const x = bkResult(); return x ? pill(x.r.by[num], full() ? x.r.pace : (AVG || {}).bk, x.r.days, "Burger King") : ""; }
 
   /* Punched hours in an average full week (Monday to Sunday), the latest 6 full weeks of the report: { store: { from, to, n, wk, sal, miss } }.
      wk: hourly people; sal: salaried (pay "s"). People above the store are in neither. csplan.js counts both against the weekly limit plus the manager's hours. */
@@ -183,12 +192,12 @@
       Object.keys(P.stores).forEach(c => b.set(FS.doc(FS.db, "sales_daily", c + "_fix"), { store: c, cs: true, to: P.to, open: open[c] || [], turnover: r.by[c] || null, pace, updatedAt: Date.now() }));   // all a store's own login may read of this
       b.set(FS.doc(FS.db, "config", "turnover_avg"), { cs: pace, csAt: P.at, csV: V, updatedAt: Date.now() }, { merge: true });
       b.commit().then(() => { AVG = Object.assign({}, AVG, { cs: pace, csAt: P.at, csV: V }); }).catch(e => console.warn("C-store turnover save", e));
-      return { by: r.by, pace, auto, open, clock, lead, team, hrs, who };
+      return { by: r.by, pace, days: r.days, auto, open, clock, lead, team, hrs, who };
     }
     if (!A.csAt) return null;
     const auto = {}, open = {}, clock = {}, lead = {}, team = {}, hrs = {}, who = {};
     await Promise.all(codes.map(async c => { const d = await X.readDoc(c + "_turnover", A.csAt + "." + A.csV); if (d && d.turnover) by[c] = d.turnover; if (d && d.auto) auto[c] = d.auto; if (d && d.open) open[c] = d.open; if (d && d.clock) clock[c] = d.clock; if (d && d.lead) lead[c] = d.lead; if (d && d.team) team[c] = d.team; if (d && d.hrs) hrs[c] = d.hrs; if (d && d.who) who[c] = d.who; }));
-    return me === run ? { by, pace: A.cs, auto, open, clock, lead, team, hrs, who } : null;
+    return me === run ? { by, pace: A.cs, days: period(P).days, auto, open, clock, lead, team, hrs, who } : null;
   }
   function csStart() {
     if (!csAsked && root.LMCSales && root.FS && FS.db && S()) {
@@ -202,25 +211,30 @@
   const whoOf = code => { csStart(); return (CS && (CS.who || {})[code]) || null; };   // for csplan.js: who usually works each hour
   const hrsOf = code => { csStart(); return (CS && (CS.hrs || {})[code]) || null; };   // for csplan.js: hours worked a week, hourly and salaried
   const teamOf = code => { csStart(); return (CS && (CS.team || {})[code]) || null; };   // for csteam.js
-  function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, "C-store", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
-  // Several stores together: everyone who left ÷ how many people those stores usually have.
-  function together(L) {
+  function cs(code) { const a = auto(code); return CS ? pill(CS.by[code], CS.pace, CS.days, "C-store", a && root.LMClock && root.LMClock.canSee() ? a.people.length : 0) : ""; }
+  // Several stores of one kind together: everyone who left ÷ how many people those stores usually have, scaled to `full` days.
+  function together(L, full) {
     const avg = L.reduce((t, s) => t + s.avg, 0); if (!avg) return null;
-    return { left: L.reduce((t, s) => t + s.left, 0), avg, days: L.reduce((t, s) => t + s.days * s.avg, 0) / avg, rate: L.reduce((t, s) => t + s.left, 0) / avg };
+    const left = L.reduce((t, s) => t + s.left, 0), days = L.reduce((t, s) => t + s.days * s.avg, 0) / avg;
+    return { left, avg, days, rate: left / avg * full / days };
   }
-  // one kind of store's numbers: { by, pace }, or null while they load
-  function numbers(isCs) { if (isCs) { csStart(); return CS; } const x = bkResult(); return x ? { by: x.r.by, pace: full() ? x.r.pace : (AVG || {}).bk } : null; }
+  // one kind of store's numbers: { by, pace, days }, or null while they load
+  function numbers(isCs) { if (isCs) { csStart(); return CS; } const x = bkResult(); return x ? { by: x.r.by, pace: full() ? x.r.pace : (AVG || {}).bk, days: x.r.days } : null; }
   // n: a node from org.js, for a card's Turnover line (dmcard.js). Each kind of store is held to its own average.
   function group(n) {
     if (!n.stores.length || !root.LMOrg) return null;
     const N = { true: null, false: null }; n.stores.forEach(s => { N[!!s.cs] = N[!!s.cs] || numbers(!!s.cs); });
-    const own = s => N[!!s.cs] && N[!!s.cs].by[s.num], of = L => together(L.map(own).filter(Boolean)), s = of(n.stores); if (!s) return null;
-    const usual = [true, false].reduce((t, k) => { const x = of(n.stores.filter(y => !!y.cs === k)); return !x ? t : N[k].pace ? t + N[k].pace * x.days * x.avg : NaN; }, 0); if (!usual) return null;
-    const wks = Math.round(s.days / 7), over = wks >= 52 ? "a year" : `${wks} wks`;
-    const tip = root.LMOrg.tipLines(n, g => { const x = of(g.stores); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left` } : null; },
-      `${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, ["Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
-    const u = usual / s.avg, kind = !N.false ? "C-store" : !N.true ? "Burger King" : "fast food and C-store";
-    return { grade: { ok: "good", warn: "medium", bad: "poor" }[tone1(s.rate, u)], why: why(s.rate, u, kind), note: `${pct(s.rate)} in ${over}`, v: s.rate, tip };
+    // Each kind over its own period. A card with both weighs them by how many people they have.
+    const of = L => {
+      const K = [true, false].filter(k => N[k]).map(k => { const M = N[k], x = together(L.filter(s => !!s.cs === k).map(s => M.by[s.num]).filter(Boolean), M.days); return x && Object.assign(x, { full: M.days, usual: M.pace ? M.pace * M.days : NaN }); }).filter(Boolean);
+      const avg = K.reduce((t, x) => t + x.avg, 0), mean = f => K.reduce((t, x) => t + x[f] * x.avg, 0) / avg;
+      return avg ? { left: K.reduce((t, x) => t + x.left, 0), avg, days: mean("days"), full: mean("full"), rate: mean("rate"), usual: mean("usual") } : null;
+    };
+    const s = of(n.stores); if (!s || !s.usual) return null;
+    const tip = root.LMOrg.tipLines(n, g => { const x = of(g.stores); return x && x.left ? { v: x.rate, t: `${pct(x.rate)}, ${x.left} of about ${Math.round(x.avg)} left${wksOf(x.days) < wksOf(x.full) ? ` in ${wksOf(x.days)} weeks` : ""}` } : null; },
+      [`${s.left} hourly ${s.left === 1 ? "person" : "people"} left. These stores usually have about ${Math.round(s.avg)}.`, stretched(s, s.full)], ["Left means no punches at any store for 6 weeks. Salaried managers aren't counted."]);
+    const kind = !N.false ? "C-store" : !N.true ? "Burger King" : "fast food and C-store";
+    return { grade: { ok: "good", warn: "medium", bad: "poor" }[tone1(s.rate, s.usual)], why: why(s.rate, s.usual, kind), note: `${pct(s.rate)} in ${over(s.full)}`, v: s.rate, tip };
   }
   if (root.addEventListener) {
     // An all-stores admin's browser keeps the saved numbers current whatever page it's on, so nobody else waits for an admin to open a store.
