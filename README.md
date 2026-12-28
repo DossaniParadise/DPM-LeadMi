@@ -210,6 +210,10 @@ Employee IDs from the punch and payroll files are stored only as a one-way hash 
 
 Cost = pay rate × regular hours + 1.5 × pay rate × OT hours. When the selected dates exactly match a payroll period, OT comes from payroll; otherwise it's estimated (hours past 40 in a Mon–Sun week). Salaried managers cost their salary from the HR report, spread over the days. That is what an admin sees. Everyone else's cost is hours × the store's blended cost per hour for the pay period (`labor_cost_store`), so whole pay periods match the admin's total and shorter ranges are close.
 
+## Version slideshow
+
+itsupport@ can click the version badge for a slideshow of how LeadMi changed (`versions.js`, downloaded only on that click). It keeps itself up to date: after each merge to `main`, `.github/workflows/versions.yml` pictures every version that isn't saved yet with a made-up company (`tools/versions/`) and sends it to `api/versions.js`, which checks GitHub's own signature that it came from that workflow. The first run does every version since the first; a missed one is caught up by the next. The pictures are kept in the Firestore collection `versions`, which no database rule opens: `api/versions.js` hands them to itsupport@'s sign-in only. No keys to set up. The words are the pull request's `Problem:` and `Fix:` lines, or `tools/versions/words.json` for versions from before pull requests had them.
+
 ## Database rules
 
 Paste [`firestore.rules`](firestore.rules) into Firebase console → **dpm-trainmi** → Firestore Database → **Rules**, then **Publish**. Nothing in this repository publishes them.
