@@ -1,4 +1,4 @@
-/* AGMs count as team members, and a store without one isn't short for it. Run: node --test tests/agm-team.test.js */
+/* AGMs count as team members. Run: node --test tests/agm-team.test.js */
 const test = require("node:test"), assert = require("node:assert");
 globalThis.window = globalThis; globalThis.addEventListener = () => {}; globalThis.dispatchEvent = () => {}; globalThis.SESSION = { role: "admin", scope: "all" };
 require("../staffing.js");

@@ -1,7 +1,7 @@
 /* LeadMi: what a District Manager's, a Director's and the company's card say. Every card has the same lines in the same order, and every line says
    good, medium or poor, so cards can be compared at a glance. What's behind the word is next to it, and the stores (or District Managers) are on hover.
      Hire        shift managers and team members to hire        medium: anyone. poor: 3 or more a store, on average
-     Open seats  GM seats nobody holds                          by stores
+     Open seats  GM and AGM seats nobody holds                  by stores
      No punches  GMs and AGMs who aren't clocking in (clockin.js, csteam.js)   by stores
      Clock-ins   stores with poor clock-ins (habits.js)         by stores; medium too when some are only fair
      Turnover    people who left (turnover.js)                  against the average for the same kind of store over the same period (turnover.js, LIMIT)
@@ -21,7 +21,7 @@
   const RANK = { clock: "habit", turn: "turnover", shifts: "nolead", hours: "ideal", staff: "shift" };   // what store cards call the same number, so a District Manager's line sorts their stores
   const TONE = { good: "ok", medium: "warn", poor: "bad" }, SHORT = 3;
   const byStores = (hits, of) => !hits ? "good" : hits >= 2 && hits / of >= 0.25 ? "poor" : "medium";
-  // The top of a line's hover: its word, how many stores and what's wrong there. The stores are listed right under it. what: "an open GM seat"
+  // The top of a line's hover: its word, how many stores and what's wrong there. The stores are listed right under it. what: "an open GM or AGM seat"
   const why = (hits, of, what) => hits ? `${{ medium: "Medium", poor: "Poor" }[byStores(hits, of)]}: ${hits} of ${of} stores ${hits === 1 ? "has" : "have"} ${what}.` : "";
   const byHire = (people, stores) => !people ? "good" : people / stores >= SHORT ? "poor" : "medium";
   const tipped = (cls, text, tip) => `<span class="${cls}"${tip ? ` tabindex="0" data-tip="${esc(tip)}"` : ""}>${text}</span>`;
