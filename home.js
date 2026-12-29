@@ -765,7 +765,7 @@
      slider's percentage for each year the store's crew is newer than the company average (fewer when more experienced),
      capped at 30%. Shift managers: 2 under $1.5M a year, 3 from $1.5M, plus 1 for a store open 24 hours.
      A year of sales = the last 52 weeks loaded; with less history, the weeks there are scaled up to a year (and said so).
-     GM and AGM aren't counted here: the store has them either way. Hours (SPMH and the sliders) don't change this. */
+     AGMs count as team members (staffing.js, have.team). The GM isn't counted: the store has one either way. Hours (SPMH and the sliders) don't change this. */
   const LOW = 1.2e6, HIGH = 1.5e6, DIV_LOW = 1200, DIV_HIGH = 1500;
   function yearSales(S, asOf) {
     if (!S || !asOf) return null;
@@ -800,7 +800,7 @@
       parts: p.avg ? { raw: p.avg.raw, exp: p.avg.exp, newh: p.avg.newh, floor: p.avg.floorTop, fixed: p.avg.fixed, rush: p.avg.rush, salesPct: +G.expPct || +G.newPct || +G.salesPct ? +G.salesPct || 0 : 0,
         expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null } : null });
     return { mix: mixOf(G.mix), sp, hours, open, sales, year: A, expYrs: es && es.n ? es.avg : null, coYrs: E ? E.avg : null, expPct: +G.expPct || 0, yearFull: Y ? Y.full : false, yearDays: Y ? Y.days : 0, div, base, te, expOn: !!+G.expPct && !!G._exp && G._exp[p.num] != null, open24, shift, crew,
-             have: bh || (R ? { crew: R.crew.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf) };
+             have: bh || (R ? { crew: R.crew.length + R.agm.length, shift: R.shift.length, gm: R.gm.length, agm: R.agm.length } : hf) };
   }
   /* The other way to count people, from hours: the week's suggested hours (sales ÷ the SPMH target, with the tuner's
      other settings, Team Exp included) turned into people. Managers on the clock per open hour, and hours a week per
@@ -814,7 +814,7 @@
     if (m === 100) return { crew: Q.crew, shift: Q.shift, why: spmhWhy(Q), label: "by Sales by Man Hour", way: "hours", mix: 100 };
     const f = m / 100, crew = Math.round(N.crew * (1 - f) + Q.crew * f), shift = Math.round(N.shift * (1 - f) + Q.shift * f);
     return { crew, shift, label: mixLabel(m), way: "mix", mix: m,
-      why: [`Goal: ${crew} team members and ${shift} shift managers. (GM and AGM not counted)`, `LeadMi blends its two counts: ${mixLabel(m)}.`,
+      why: [`Goal: ${crew} team members and ${shift} shift managers. (AGMs count as team members. GM not counted)`, `LeadMi blends its two counts: ${mixLabel(m)}.`,
         `Team members: ${N.crew} by weekly sales, ${Q.crew} by Sales by Man Hour, so ${crew}.`, `Shift managers: ${N.shift} by weekly sales, ${Q.shift} by Sales by Man Hour, so ${shift}.`].join("\n") };
   }
   const mixOf = v => v == null || v === "" || isNaN(+v) ? 100 : Math.max(0, Math.min(100, +v));
@@ -915,7 +915,7 @@
     return st.join("\n");
   }
   function spmhWhy(Q) {
-    return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (GM and AGM not counted)`,
+    return [`Goal: ${Q.crew} team members and ${Q.shift} shift managers. (AGMs count as team members. GM not counted)`,
       Q.avgW ? `Average week: $${nf0.format(Q.sales)} in sales, from the ${Q.avgW.n} full week${Q.avgW.n === 1 ? "" : "s"} ${dlab(Q.avgW.from, { month: "short", day: "numeric" })} – ${dlab(Q.avgW.to, { month: "short", day: "numeric" })}.` : "",
       Q.parts ? hoursSteps(Q) : `This week needs ${nf0.format(Q.hours)} labor hours: sales ÷ ${usd(Q.spmh)} per hour, plus the other Tune settings.`,
       `Salaried managers first: the GM and AGM work about ${nf0.format(Q.sal)} hours a week${Q.gmAsk ? ` (the GM doesn't clock in, so counted as ${nf0.format(Q.gmA)})` : Q.salFromPunches ? ", from their punches" : " (a guess until punches load)"}.`,
@@ -932,7 +932,7 @@
   const lyPct = (v, t, after) => v == null ? "" : `<span class="pill ${LMTone.ly(v)}"${t ? ` tabindex="0" data-tip="${attr(t)}"` : ""}>${pctS(v)}${after || ""}</span>`;
   const toned = (cls, t) => `<b class="c-${cls || "na"}">${t}</b>`;
   function needWhy(N) {   // the working, one plain point a line (shown on hover or tap)
-    const M = v => "$" + (v / 1e6).toFixed(2) + "M", L = [`Goal: ${N.crew} team members and ${N.shift} shift managers. (GM and AGM not counted)`];
+    const M = v => "$" + (v / 1e6).toFixed(2) + "M", L = [`Goal: ${N.crew} team members and ${N.shift} shift managers. (AGMs count as team members. GM not counted)`];
     L.push(`This store sells about ${M(N.year)} a year, so plan 1 team member for every ${usd(N.div)} of weekly sales.`);
     if (N.year > LOW && N.year < HIGH) L.push(`Stores between $1.2M and $1.5M slide from $1,200 to $1,500; this one lands on ${usd(N.div)}.`);
     L.push(`${usd(N.sales)} a week ÷ ${usd(N.div)} = ${nf1(N.base)} team members.`);

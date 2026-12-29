@@ -265,7 +265,7 @@
       const targets = storeTargets(fnum, LM);
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || (bp && bp.unit.replace(/#\s*\d+\s*/, "")) || st.label || "Store";
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || (bp && bp.dm ? bp.dm + " (bench plan)" : "") || "Unassigned";
-      const short = { gm: Math.max(0, targets.gm - gm.length), agm: gm.length >= 2 ? 0 : Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length) };
+      const short = { gm: Math.max(0, targets.gm - gm.length), agm: gm.length >= 2 ? 0 : Math.max(0, targets.agm - agm.length), shift: Math.max(0, targets.shift - shift.length), team: Math.max(0, targets.team - crew.length - agm.length) };
       const status = short.gm ? "bad" : (short.agm || short.shift >= 3) ? "warn" : short.shift ? "watch" : "ok";
       rows.push({ num, name, dm, doName: (lmS && lmS.doName) || "", gm, agm, gmSrc, shift, joined, left, otherSal, crew, targets, short, status, ready, bench: bp || null,
                   hasPunches: !!stores[num], gapHours: cov.gap, maybeHours: cov.maybe, gapRed: !!cov.red, gapFew: !!cov.few, gapWk: !!week, gapByDowHour: cov.byDowHour, heat: cov.heat, empCount: emps.length });
@@ -574,7 +574,9 @@
   function shiftsOf(s) { if (!global.LMShift || s.T.counting) return null; return s._sh || (s._sh = LMShift.store(s, tenureMo, expCut())); }
   const splitWords = (s, k) => { const R = shiftsOf(s); return R && R[k] ? LMShift.words(R[k]) : ""; };
   const splitWhy = (s, k) => { const R = shiftsOf(s); return R && R[k] ? "\n" + LMShift.why(R[k], R.when) : ""; };
-  // Variance to fill = hourly people on the plan (shift managers + team members) minus their targets, like the store bench plan sheets
+  // AGMs are part of the team: they count toward the team member goal, as well as holding the AGM seat. "19 with 1 AGM"
+  const teamHas = s => s.have.team + (s.agm.length ? ` with ${s.agm.length} AGM${s.agm.length === 1 ? "" : "s"}` : "");
+  // Variance to fill = hourly people on the plan (shift managers + team members, AGMs included) minus their targets, like the store bench plan sheets
   // One line per point, in plain words: what to do, then the numbers.
   function varianceTip(s) {
     const line = (v, one, many, have, goal) => {
@@ -590,7 +592,7 @@
       line(s.varShift, "shift manager", "shift managers", s.have.shift, s.target),
       by(R && R.shift),
       U.length ? moveUpWords(U) : "",
-      line(s.varTeam, "team member", "team members", s.have.team, s.T.team),
+      line(s.varTeam, "team member", "team members", teamHas(s), s.T.team),
       by(R && R.tm),
     ].filter(Boolean).join("\n");
   }
@@ -910,7 +912,7 @@
       // Someone who works at several stores counts at each by their share of hours (floaters.js), so what a store has can be a part
       // number. The gap stays whole people, to the nearest one: a small share neither makes a hire nor hides one.
       const s = stores[stores.length - 1], F = global.LMFloat, add = F ? F.adds(s) : { shift: 0, tm: 0 }, sum = (L, x) => tenth(L.reduce((a, p) => a + (F ? F.share(p.eid, num) : 1), x));
-      s.have = { shift: sum(shift, add.shift), team: sum(tm, add.tm) };
+      s.have = { shift: sum(shift, add.shift), team: sum(tm.concat(agm), add.tm) };
       s.varShift = noPunch ? 0 : whole(s.have.shift - target); s.varTeam = noPunch ? 0 : whole(s.have.team - T.team); s.variance = s.varShift + s.varTeam;
     });
     // Within each District Manager, the stores that need the most help come first.
@@ -1242,7 +1244,7 @@
       ["Shift managers", [wait,
         s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}${(w => w ? `: ${w}` : "")(splitWords(s, "shift"))}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})${splitWhy(s, "shift")}` } : null], "✓ Full"],
       ["Team members", [wait,
-        s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}${(w => w ? `: ${w}` : "")(splitWords(s, "tm"))}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${s.have.team}, goal ${s.T.team})${splitWhy(s, "tm")}` } : null], "✓ Full"],
+        s.varTeam < 0 && !s.T.counting ? { text: `Hire ${n(-s.varTeam, "team member")}${(w => w ? `: ${w}` : "")(splitWords(s, "tm"))}`, tone: "bad", tip: `You should have ${-s.varTeam} more team member${s.varTeam === -1 ? "" : "s"}. (Have ${teamHas(s)}, goal ${s.T.team})${splitWhy(s, "tm")}` } : null], "✓ Full"],
       ["People", [
         s.counts.AR ? { text: `${s.counts.AR} at risk`, tone: "warn", tip: "People coded AR may leave soon.\nCheck in with them this week." } : null,
         ready ? { text: `${ready} ready to move up`, tone: "ok", tip: "People coded R (ready now) or R1 (ready within a month).\nPlan their next step." } : null,
@@ -1362,7 +1364,7 @@
       <div class="stf-board">
         ${edit || s.hipo.length ? bucket("hipo", "★ High Potential", s.hipo, s.hipo.length, null) : ""}${bucket("gm", "General Manager", s.gm, s.gm.length, "gm")}${bucket("agm", "Assistant General Manager", s.agm, s.agm.length, "agm")}
         ${bucket("shift", "Shift Managers", s.shift, s.have.shift, "shift")}
-        ${bucket("tm", "Team Members", s.tm, team, "team")}
+        ${bucket("tm", "Team Members", s.tm, team, "team", s.agm.length ? `· includes ${s.agm.length} AGM${s.agm.length === 1 ? "" : "s"}` : "")}
       </div>
       ${habits("panel", s.num)}
       ${targetPanel}
@@ -1851,7 +1853,7 @@
         ${countCell(r.gm, r.targets.gm)}${countCell(r.agm, r.targets.agm)}
         <td class="n"><b>${r.shift.length}</b>${tgt(r.targets, "shift")}${r.joined.length || r.left.length ? `<div class="stf-who" title="Compared with ${esc(fmtDay(res.prevFrom))} – ${esc(fmtDay(res.prevTo))}">${r.joined.length ? `<span style="color:var(--ok,#15803d)">+${r.joined.length} joined</span> ` : ""}${r.left.length ? `<span style="color:var(--bad,#b91c1c)">−${r.left.length} left</span>` : ""}</div>` : ""}</td>
         <td class="n">${r.ready.length ? `<b>${r.ready.length}</b>` : `<span class="stf-muted">0</span>`}</td>
-        <td class="n"><b>${r.crew.length}</b>${tgt(r.targets, "team")}</td>
+        <td class="n"><b>${r.crew.length + r.agm.length}</b>${tgt(r.targets, "team")}</td>
         <td class="n">${r.hasPunches ? (r.gapHours ? `<b${r.gapRed ? ' style="color:var(--bad,#b91c1c)"' : ""}>${r.gapHours}</b>` : r.maybeHours ? "?" : `<span style="color:var(--ok,#15803d)">0</span>`) : "—"}</td>
         <td>${statusChip(r)}</td></tr>`;
     });
@@ -1949,7 +1951,7 @@
       <div class="lh"><span class="kind store">Store</span><div class="grow"><div class="ttl">${esc(r.name)} <span class="stf-muted" style="font-weight:600">#${esc(r.num)}</span></div></div></div>
       <div class="sub">GM ${who(r.gm, "GM")}<br>AGM ${who(r.agm, "AGM")}</div>
       <div class="stf-pills">${gapPill(r, "hour", "no manager", "✓ Always a manager")}${statusChip(r)}</div>
-      <div class="foot"><span>Shift managers ${r.shift.length}/${r.targets.shift} · crew ${r.crew.length}</span><span>${r.ready.length ? `${r.ready.length} ready` : ""}</span></div></div>`;
+      <div class="foot"><span>Shift managers ${r.shift.length}/${r.targets.shift} · crew ${r.crew.length + r.agm.length}</span><span>${r.ready.length ? `${r.ready.length} ready` : ""}</span></div></div>`;
   }
   function covOrg(res, sel) {
     const doOf = r => r.doName || NODO, rows = res.rows.filter(r => r.hasPunches || r.bench);
@@ -1993,7 +1995,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         return `<div class="sub">GM ${who(r.gm, "GM")}<br>AGM ${who(r.agm, "AGM")}</div>
           <div class="stf-pills">${gapPill(r, "hour", "no manager", "✓ Always a manager")}${statusChip(r)}</div>
-          <div class="foot"><span><span data-rank="shift">Shift managers ${r.shift.length}/${r.targets.shift}</span> · <span data-rank="crew">crew ${r.crew.length}</span></span><span>${r.ready.length ? `<span data-rank="ready" data-rank0>${r.ready.length} ready</span>` : ""}</span></div>`;
+          <div class="foot"><span><span data-rank="shift">Shift managers ${r.shift.length}/${r.targets.shift}</span> · <span data-rank="crew">crew ${r.crew.length + r.agm.length}</span></span><span>${r.ready.length ? `<span data-rank="ready" data-rank0>${r.ready.length} ready</span>` : ""}</span></div>`;
       },
       focus: f => { const a = covAgg(listOf(f)); return `<div class="fm"><div class="stf-pills">${covPills(a)}</div><span class="sub">Shift managers ${a.shift}/${a.target}</span></div>`; },
       chip: n => { const r = byNum[n.num]; return !r || !r.hasPunches ? "" : r.gapHours ? `<span${r.gapRed ? ' class="c-bad"' : ""}>${r.gapHours} h</span>` : r.maybeHours ? "?" : '<span class="c-ok">✓</span>'; },
