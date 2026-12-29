@@ -154,7 +154,7 @@
     if (root.LMClock && root.LMClock.store) { const c = root.LMClock.store(s.num); ((c && c.gm) || []).forEach(x => { if (x.assumed) sal[0] += +x.h || 0; }); }
     const N = goal && !goal.loading && goal.need ? dayNeed(goal.need, co, sal) : null, one = e => { const w = S.who[e]; return w && !w.auto && w.shifts >= 3 ? w.d / (w.d + w.n) : null; };
     if (N) [["tm", s.T.team, -s.varTeam], ["shift", s.target, -s.varShift]].forEach(([k, g, gap]) => {
-      const L = s[k].map(p => ({ w: F ? F.share(p.eid, s.num) : 1, d: one(p.eid) })).concat(F ? F.into(s).filter(r => F.boxOf(r, s.num) === k).map(r => ({ w: F.shareOf(r, s.num), d: one(r.e) })) : []);
+      const L = (k === "tm" ? s.tm.concat(s.agm) : s[k]).map(p => ({ w: F ? F.share(p.eid, s.num) : 1, d: one(p.eid) })).concat(F ? F.into(s).filter(r => F.boxOf(r, s.num) === k).map(r => ({ w: F.shareOf(r, s.num), d: one(r.e) })) : []);
       out[k] = split(g, N[k], L.filter(x => x.w > 0), gap);
     });
     out.exp = exper(s, tenure, cut);

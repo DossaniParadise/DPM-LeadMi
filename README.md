@@ -53,7 +53,7 @@ The database enforces the store limits (see Database rules). It also enforces tw
 **A C-store GM's page** (`gmview.js`): one page and no tabs: the next 7 days' transactions, punches to fix in Paycom, turnover, the store's traffic as a District Manager sees it (last week, the transactions chart, 8 weeks), and the team. No suggested hours. Admins can see it with View as. Clock-in badges, auto-filled times, shifts without a manager, Coverage, are for District Managers and up, and `firestore.rules` keeps the punches and `_turnover` records from store logins. The list to fix and the turnover numbers are saved apart, in `sales_daily/{code}_fix`. Burger King GMs keep the tabs; `KINDS` in the file is the switch.
 - Tests: `node --test tests/gmview.test.js`.
 
-**Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`).
+**Staffing**: GM / AGM / shift manager seats against Bench Planning targets, plus on-clock coverage (`staffing.js`). AGMs also count as team members toward the team member goal.
 
 **C-store forecast** (`cstore-forecast.js`): the next 7 days on an opened C-store's Traffic tab, in transactions. It suggests no hours: C-stores have no staffing rule yet. The formula and how it was tested are at the top of the file.
 - Needs daily transaction counts from the last 28 days (Sales → Import).

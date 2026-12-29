@@ -118,7 +118,7 @@
         const r = LMHR.find(p.eid, p.name, s.num), home = r && r.z && zipLL(r.z); if (!home) return;
         const d1 = milesLL(home, ownLL); if (d1 >= FAR && !LMAddr.ok(p.eid, r.z, s.num)) return;   // nobody has checked the address yet
         const base = { e: p.eid, n: p.name, p: box, from: s.num, fn: sfull(s.num), d1: Math.round(d1), z: r.z, ...(d1 >= FAR ? { ok: 1 } : {}),
-          dm: /^No District Manager$/.test(s.dm || "") ? "" : s.dm || "", dn: s.doName || "", have: s[box].length, goal: box === "shift" ? s.target : s.T.team };
+          dm: /^No District Manager$/.test(s.dm || "") ? "" : s.dm || "", dn: s.doName || "", have: s[box].length + (box === "tm" ? s.agm.length : 0), goal: box === "shift" ? s.target : s.T.team };
         const ups = grow.has(p) ? growTo(home, d1, node, OPEN[ABOVE[box].seat]) : [];
         if (ups.length) { const u = ups[0]; rows.push(Object.assign(base, { k: "grow", to: u.to, tn: u.tn, d2: u.d2, need: u.need, opts: ups })); return; }
         const side = nearest(home, d1, node, OPEN[box], MILES.side);
