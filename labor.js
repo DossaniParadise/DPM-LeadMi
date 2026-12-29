@@ -493,7 +493,7 @@
   };
   window.laborLine = function (n) {
     const a = window.laborForNode(n); if (!a) return "";
-    return `<div class="lbr" title="Labor ${esc(dayLabel(ui.from, true))} – ${esc(dayLabel(ui.to, true))}"><span>⏱ <b>${nf0.format(a.hours)}</b> hrs</span><span>OT <span class="pill ${otClass(a.otPct)}">${nf1.format(a.otPct)}%</span></span><span><b>${usd0.format(a.cost)}</b></span><span><b>${a.hc}</b> on clock</span></div>`;
+    return `<div class="lbr" title="Labor ${esc(dayLabel(ui.from, true))} – ${esc(dayLabel(ui.to, true))}"><span>⏱ <b>${nf0.format(a.hours)}</b> hrs</span><span>OT <span class="pill ${otClass(a.otPct)}">${nf1.format(a.otPct)}%</span></span>${typeof SESSION !== "undefined" && SESSION && SESSION.role === "manager" ? "" : `<span><b>${usd0.format(a.cost)}</b></span>`}<span><b>${a.hc}</b> on clock</span></div>`;
   };
   window.openLaborStore = function (num) { ui.sel = num; ui.dm = ""; ui.q = ""; if (window.setTab) window.setTab("labor"); };
 
@@ -577,6 +577,8 @@
     const admin = typeof isAllAdmin === "function" && isAllAdmin(), some = !admin && typeof canSeePay === "function" && canSeePay();
     const none = { field: "none", values: [] };
     if (!admin) await FSync.keepOnly("labor_payroll", none);   // pay rates
+    const gm = typeof CLAIMS !== "undefined" && !!CLAIMS && CLAIMS.lmRole === "manager";   // a store's login doesn't get its average pay per hour (firestore.rules)
+    if (gm) await FSync.keepOnly("labor_cost_store", none);
     await FSync.keepOnly("labor_admin_store", some ? sc : none);
     $("labNote").textContent = "Loading labor data…";
     try {
@@ -588,7 +590,7 @@
       const own = mine.length > 0;
       const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates, addrOk] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : own ? joinPay([].concat(...mine.map(d => Object.values(d.pay || {})))) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
         admin ? {} : own ? mine.map(d => ({ store: d.store, cs: d.cs, rows: d.hr })) : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
-        admin || own ? null : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates"), hrDoc("addr_ok")]);
+        admin || own ? null : gm ? {} : FSync.load("labor_cost_store", sc).catch(e => { console.warn("cost copies", e); return {}; }), hrDoc("old_rates"), hrDoc("addr_ok")]);
       LM.costs = costs;   // null for an admin, who works costs out from the pay rates
       LM.oldRates = oldRates && oldRates.exists() ? oldRates.data().rates || {} : Object.fromEntries([].concat(...mine.map(d => d.old || [])).map(o => [o.e, { rate: o.rate, role: o.role }]));
       LM.addrOk = addrOk && addrOk.exists() ? addrOk.data().ok || {} : {};
