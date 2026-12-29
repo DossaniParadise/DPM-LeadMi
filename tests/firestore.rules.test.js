@@ -146,21 +146,25 @@ test("C-stores: a District Manager reads and flags people at their own C-stores 
   await assertFails(setDoc(doc(cgm, "bench", "cs_PQS05_a-one"), { ...hp, hipoBy: "cgm@x.com" }, { merge: true })); await assertFails(setDoc(doc(cgm, "bench", "cs_PQS05_b-two"), { fmStore: "PQS05", ...who, ...hp, hipoBy: "cgm@x.com" }));
   await assertFails(setDoc(doc(cad, "bench", "d101"), { comments: "x" }, { merge: true }));   // not a Burger King
 });
-test("comments: GMs read all at their store and write on anyone but the GM, DMs and Directors on everyone at theirs, signed, in both divisions", async () => {
-  let n = 0; const c = (by, store, o) => Object.assign({ eid: "e1", store, name: "Crew One", gm: false, text: "Good week", by, byName: "Someone", at: Date.now(), updatedAt: Date.now() }, o);
+test("comments: each role reads and leaves them only on people below it, at its own stores, signed, in both divisions", async () => {
+  let n = 0; const c = (by, store, o) => Object.assign({ eid: "e1", store, name: "Someone", text: "Good week", by, byName: "Someone", at: Date.now(), updatedAt: Date.now() }, o);
   const put = (db, col, by, store, o) => setDoc(doc(db, col, "c" + n++), c(by, store, o)), read = (db, col, L) => getDocs(query(collection(db, col), where("store", "in", L)));
-  const csGm = as("manager", ["PQS05"], { lmEmail: "cgm@x.com" }), csDm = as("coach", ["", "PQS05", "PQS06"], { lmEmail: "cdm@x.com" }), bkDm = as("coach", ["", "101", "102"], { lmEmail: "dm2@x.com" });
-  for (const [g, gBy, d, dBy, mine, other] of [[gm(), "manager@x.com", bkDm, "dm2@x.com", "101", "103"], [csGm, "cgm@x.com", csDm, "cdm@x.com", "PQS05", "PQS07"]]) {
-    await assertSucceeds(put(g, "comments", gBy, mine)); await assertSucceeds(put(d, "comments", dBy, mine)); await assertSucceeds(put(d, "comments", dBy, mine, { gm: true }));
-    if ((await assertSucceeds(read(g, "comments", [mine]))).size !== 3) throw new Error("the GM reads the DM's too, about themself included");
-    await assertSucceeds(getDocs(query(collection(g, "comments"), where("store", "in", [mine]), where("updatedAt", ">", 1))));
-    await assertFails(put(g, "comments", gBy, mine, { gm: true })); await assertFails(put(g, "comments", gBy, mine, { gm: "no" }));   // not about the GM
-    for (const db of [g, d]) { const by = db === g ? gBy : dBy; await assertFails(put(db, "comments", by, other)); await assertFails(read(db, "comments", [other])); await assertFails(put(db, "comments", by, "")); }
-    await assertFails(put(g, "comments", dBy, mine));                                                                   // signed by themselves
-    await assertFails(put(g, "comments", gBy, mine, { text: "" })); await assertFails(put(g, "comments", gBy, mine, { text: "x".repeat(4001) })); await assertFails(put(g, "comments", gBy, mine, { hipo: true }));
+  const who = (role, L, by) => ({ db: as(role, L, { lmEmail: by }), by, own: L.filter(Boolean)[0] }), COLS = ["comments", "comments_gm", "comments_dm", "comments_do"];
+  for (const [mine, other] of [["101", "103"], ["PQS05", "PQS07"]]) {
+    await env.withSecurityRulesDisabled(async x => { for (const col of COLS) await setDoc(doc(x.firestore(), col, "seed" + mine), c("z@x.com", mine)); });
+    for (const [w, below] of [[who("manager", [mine], "g@x.com"), 1], [who("coach", ["", mine], "d2@x.com"), 2], [who("director", ["", mine], "o@x.com"), 3]]) {
+      for (let i = 0; i < COLS.length; i++) {
+        const may = i < below ? assertSucceeds : assertFails;
+        await may(put(w.db, COLS[i], w.by, mine)); await may(read(w.db, COLS[i], [mine])); await may(getDoc(doc(w.db, COLS[i], "seed" + mine)));
+        await may(getDocs(query(collection(w.db, COLS[i]), where("store", "in", [mine]), where("updatedAt", ">", 1))));
+        await assertFails(put(w.db, COLS[i], w.by, other)); await assertFails(read(w.db, COLS[i], [other])); await assertFails(put(w.db, COLS[i], w.by, ""));
+      }
+      for (const o of [{ by: "z@x.com" }, { text: "" }, { text: "x".repeat(4001) }, { hipo: true }, { gm: true }]) await assertFails(put(w.db, "comments", w.by, mine, o));
+    }
   }
-  await assertSucceeds(put(DO(), "comments", "director@x.com", "103", { gm: true }));
-  await assertSucceeds(read(as("viewer"), "comments", ["101"])); await assertFails(put(as("viewer"), "comments", "viewer@x.com", "101"));
+  const ed = as("manager", ["101"], { lmEmail: "coach@x.com" }); await assertFails(put(ed, "comments_gm", "coach@x.com", "101")); await assertFails(read(ed, "comments_gm", ["101"]));   // a GM ticked as an editor
+  await assertSucceeds(put(gm(), "comments", "manager@x.com", "101", { gm: false }));   // a tab from before
+  for (const col of COLS) { await assertSucceeds(read(as("viewer"), col, ["101"])); await assertFails(put(as("viewer"), col, "viewer@x.com", "101")); await assertSucceeds(put(admin(), col, "admin@x.com", "101")); await assertSucceeds(read(bk(), col, ["101"])); await assertFails(read(bk(), col, ["103"])); }
   await assertFails(put(gm({ lmExp: 1 }), "comments", "manager@x.com", "101")); await assertFails(getDocs(collection(nobody(), "comments")));
 });
 test("comments: the writer or an editor takes one back, and nobody rewrites or deletes one", async () => {
@@ -170,7 +174,7 @@ test("comments: the writer or an editor takes one back, and nobody rewrites or d
   await assertFails(back(gm(), "theirs")); await assertFails(back(gm(), "mine", { text: "New" })); await assertFails(back(gm(), "mine", { gone: false })); await assertFails(back(gm(), "mine", { store: "102" }));
   await assertFails(deleteDoc(doc(gm(), "comments", "mine"))); await assertSucceeds(back(gm(), "mine"));
   await assertSucceeds(back(dm(), "theirs"));   // a ticked editor
-  await assertSucceeds(setDoc(doc(admin(), "comments", "moved"), { eid: "e1", store: "101", text: "Hi", by: "", at: 0, updatedAt: 3 })); await assertSucceeds(deleteDoc(doc(admin(), "comments", "mine")));
+  await assertSucceeds(setDoc(doc(admin(), "comments_gm", "moved"), { eid: "e1", store: "101", text: "Hi", by: "", at: 0, updatedAt: 3 })); await assertSucceeds(deleteDoc(doc(admin(), "comments", "mine")));
 });
 test("not right now: DMs and Directors, not GMs, switch a could-move-up flag at their own stores, and change nothing else", async () => {
   const mu = (email, no, o) => Object.assign({ moveUpNo: no, moveUpBy: email, moveUpName: "Someone", moveUpAt: Date.now(), updatedAt: Date.now() }, o);
