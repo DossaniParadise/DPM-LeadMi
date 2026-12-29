@@ -388,6 +388,24 @@ test("pay by store is for that store's admins only", async () => {
   await assertSucceeds(setDoc(doc(admin(), "labor_admin_store", "101"), { store: "101", hr: [] }, { merge: true }));
 });
 
+test("a store's Director and District Manager read its pay; its GM, support, viewers and other stores' leaders don't", async () => {
+  await env.withSecurityRulesDisabled(async c => { for (const s of ["101", "103", "PQS05", ""]) await setDoc(doc(c.firestore(), "labor_lead_store", s || "none"), { store: s, v: 2, updatedAt: 5 }); });
+  const one = (db, s) => getDoc(doc(db, "labor_lead_store", s)), csdm = as("coach", ["", "PQS05"]), csgm = as("manager", ["PQS05"]);
+  for (const db of [dm(), DO(), bk(), admin()]) await assertSucceeds(one(db, "101"));
+  await assertSucceeds(getDocs(query(collection(dm(), "labor_lead_store"), where("store", "in", ["101"]))));
+  await assertSucceeds(one(csdm, "PQS05"));
+  for (const db of [nobody(), gm(), support(), as("viewer"), csdm, csgm, cs()]) await assertFails(one(db, "101"));
+  await assertFails(one(csgm, "PQS05"));
+  for (const db of [dm(), bk()]) { await assertFails(one(db, "103")); await assertFails(getDocs(collection(db, "labor_lead_store"))); }
+  await assertFails(one(dm(), "none"));
+  for (const db of [dm(), DO(), bk(), gm()]) await assertFails(setDoc(doc(db, "labor_lead_store", "101"), { store: "101", v: 2 }, { merge: true }));
+  await assertSucceeds(setDoc(doc(admin(), "labor_lead_store", "101"), { store: "101", v: 2, hr: [] }, { merge: true }));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "config", "pay"), { admins: false }));   // the Salaries switch covers them too
+  for (const db of [dm(), DO(), bk()]) await assertFails(one(db, "101"));
+  await assertSucceeds(one(admin(), "101"));
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(), "config", "pay")));
+});
+
 test("changing an admin's stores ends the old access at once; a token from before admins had stores opens nothing", async () => {
   const one = db => getDoc(doc(db, "employees", "d101")), ref = db => doc(db, "config", "admins"), roster = db => getDoc(doc(db, "labor_hr", "roster"));
   await assertSucceeds(one(bk()));

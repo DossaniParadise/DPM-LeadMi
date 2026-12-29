@@ -113,7 +113,7 @@
   /* ---------- loading ---------- */
   const PLAN = {}, PAY = {}, ASK = {};
   const S = () => typeof SESSION !== "undefined" ? SESSION || {} : {};
-  const payOK = () => typeof root.canSeePay === "function" && root.canSeePay();
+  const payOK = () => S().role === "admin" && typeof root.canSeePay === "function" && root.canSeePay();   // the plan's labor dollars stay with admins
   function load(code) {
     if (code in PLAN) return Promise.resolve(fit(PLAN[code], code));
     return (ASK[code] || (ASK[code] = FS.getDoc(FS.doc(FS.db, "cs_plans", code)).then(s => PLAN[code] = s.exists() ? toPlan(s.data()) : null).finally(() => { delete ASK[code]; }))).then(P => fit(P, code));

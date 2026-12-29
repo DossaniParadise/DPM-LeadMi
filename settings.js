@@ -49,8 +49,8 @@
           `<div id="admList" class="set-list"></div>
           <div class="set-add"><select id="admPick" aria-label="Person to make an admin"></select><select id="admScope" aria-label="Stores they are admin for"></select><button class="btn xs" id="admAdd">+ Make admin</button></div>
           <div class="err" id="admErr"></div>`)}
-        ${block("Salaries", "Only admins ever see what someone earns, at Burger Kings and C-stores alike.\nOff hides salaries and hourly rates from every admin except IT Support.\nOnly IT Support can change this. It saves right away.",
-          `<div class="set-list"><label class="set-row"><input type="checkbox" id="paySwitch"><span class="pn">Admins can see salaries<small>Salaries and hourly rates, in both divisions</small></span><span class="tagx" id="payTag"></span></label></div>
+        ${block("Salaries", "Admins, Directors and District Managers see what people at their own stores earn, at Burger Kings and C-stores alike. GMs never do.\nOff hides salaries and hourly rates from everyone except IT Support.\nOnly IT Support can change this. It saves right away.",
+          `<div class="set-list"><label class="set-row"><input type="checkbox" id="paySwitch"><span class="pn">Show salaries<small>To admins, Directors and District Managers, in both divisions</small></span><span class="tagx" id="payTag"></span></label></div>
           <div class="err" id="payErr"></div>`)}
         ${block("Who sets C-store hours limits", "Each C-store's coverage plan has a weekly limit of hourly hours.\nAdmins can always change it. Tick anyone else who should, like a VP or a Director.\nEveryone else with the store sees the limit but can't change it.\nChanges save right away.",
           `<input type="search" id="limSearch" placeholder="Search people" aria-label="Search people"><div id="limList" class="set-list"></div><div class="err" id="limErr"></div>`, { right: `<span id="limCount"></span>` })}
@@ -316,7 +316,7 @@
     const cb = $("paySwitch"), on = cb.checked; cb.disabled = true; $("payErr").textContent = "";
     try {
       await FS.setDoc(FS.doc(FS.db, "config", "pay"), { admins: on, updatedAt: Date.now(), updatedBy: sessionName() });
-      PAY_ON = on; toast(on ? "Admins can see salaries" : "Salaries are hidden from other admins");
+      PAY_ON = on; toast(on ? "Salaries are showing" : "Salaries are hidden from everyone else");
     } catch (e) { $("payErr").textContent = "Couldn't save: " + e.message; }
     drawPay();
   }
