@@ -2060,6 +2060,7 @@ window.verifyCode = async function () {
   const btn = $("gVerifyBtn"); if (btn.disabled) return; btn.disabled = true; btn.textContent = "Checking…";
   try {
     const r = await loginApi({ action: "verify", email, code });
+    markActive();
     await useToken(r.token);
     if (!findmi) await loadFindMi();
     const s = resolveSession(email, { code: true });
@@ -2095,10 +2096,28 @@ async function keepAccessFresh() {
   try { await renewAccess(); syncEmployeeWatch(); }   // a changed store list reloads the data
   catch (e) { if (e.gone) { signOut(); $("gateErr").textContent = e.message; } else console.warn("renew access", e); }
 }
+/* A GM's login is signed out after 15 minutes without a tap, click, key or scroll, since store computers are shared. The last one is kept in
+   localStorage, so every LeadMi tab on the computer counts as one, and closing LeadMi for 15 minutes signs them out too.
+   An admin's "View as" isn't a GM's login. */
+const IDLE_MS = 15 * 60 * 1000, IDLE_KEY = "leadmi_active", IDLE_MSG = "You were signed out after 15 minutes without activity. Sign in again.";
+let activeAt = 0;   // this tab's own, for a browser that blocks localStorage
+function lastActive() { let t = 0; try { t = +localStorage.getItem(IDLE_KEY) || 0; } catch (e) {} return Math.max(t, activeAt); }
+function markActive() { activeAt = Date.now(); try { localStorage.setItem(IDLE_KEY, String(activeAt)); } catch (e) {} }
+const idleTooLong = () => Date.now() - lastActive() >= IDLE_MS;
+function checkIdle(e) {
+  if (!SESSION || REAL_SESSION || SESSION.role !== "manager") return;
+  if (idleTooLong()) { signOut(); $("gateErr").textContent = IDLE_MSG; }   // checked first, so the tap that wakes a sleeping computer doesn't keep them in
+  else if (e && Date.now() - activeAt > 5000) markActive();
+}
+["pointerdown", "keydown", "wheel", "touchmove"].forEach(t => window.addEventListener(t, checkIdle, { capture: true, passive: true }));
+setInterval(checkIdle, 15000);   // no event passed: only looks
+document.addEventListener("visibilitychange", () => checkIdle());
 function restoreCodeSession() {
   if (!fbUser || !findmi || SESSION) return false;
   fbUser.getIdTokenResult().then(async t => {
     CLAIMS = t.claims;
+    if (CLAIMS.lmRole === "manager" && idleTooLong()) { FA.signOut(FA.auth).catch(() => {}); $("gateErr").textContent = IDLE_MSG; return; }
+    markActive();   // opening LeadMi counts as activity
     if (accessAge() > ACCESS_RENEW_S || !CLAIMS.lmRole || (CLAIMS.lmRole === "admin" && !CLAIMS.lmScope)) {   // lmScope: signed in before admins had stores
       try { await renewAccess(); }
       catch (e) {
@@ -2240,8 +2259,9 @@ function hipoFlag(e) {
   if (d && d.hipo === false) return false;
   return !!e && (talentRec(e).talent || {}).level === "high";
 }
-function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (talentRec(e).talent || {}).level || ""; return l === "high" ? "" : l; }
-function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = talentRec(e).talent || {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
+const seesPromo = () => !(SESSION && SESSION.role === "manager");   // promotions (promotable, readiness, next role) are for District Managers and up
+function talentLevel(e) { if (hipoFlag(e)) return "high"; const l = (talentRec(e).talent || {}).level || ""; return l === "high" || (l === "promo" && !seesPromo()) ? "" : l; }
+function talentPill(e) { if (!canSeeTalent(e)) return ""; const t = TALENT[talentLevel(e)], tt = seesPromo() ? talentRec(e).talent || {} : {}; return t ? `<span class="pill ${t.cls}" title="${esc(READY[tt.ready] || "")}${tt.next ? " · next: " + esc(posLabel(tt.next)) : ""}">${t.label}</span>` : ""; }
 function talentCount(n) {
   // one person can be on the roster twice (two stores, or two employee numbers): name them once and say so
   const by = {}; nodeEmployees(n).filter(e => canSeeTalent(e) && talentLevel(e) === "high").forEach(e => { const k = normName(e.name); (by[k] = by[k] || []).push(e); });
@@ -2303,14 +2323,14 @@ function hrKv(e) {
 function talentSection(e) {
   if (!canSeeTalent(e)) return "";
   if (e._ghost) return `<div class="sect">Talent &amp; notes</div><div class="empty" style="padding:6px;">Add this person to the roster to track potential and notes.</div>`;
-  const rec = talentRec(e), t = rec.talent || {}, notes = (rec.notes || []).slice().sort((a, b) => b.at - a.at);
+  const rec = talentRec(e), promo = seesPromo(), t = promo ? rec.talent || {} : {}, notes = (rec.notes || []).slice().sort((a, b) => b.at - a.at);
   const opt = (obj, cur, blank) => `<option value="">${blank}</option>` + Object.entries(obj).map(([k, v]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
   let h = `<div class="sect">Talent &amp; notes</div><div class="talent">`;
   h += `<div class="row">${talentPill(e) || '<span class="pill na">Not assessed</span>'}${t.ready ? `<span>${esc(READY[t.ready])}</span>` : ""}${t.next ? `<span>· next role <b>${esc(posLabel(t.next))}</b></span>` : ""}${t.by ? `<span class="sub">· set by ${esc(t.by)}${t.at ? " " + new Date(t.at).toLocaleDateString() : ""}</span>` : ""}</div>`;
   h += `<div class="row edit-only block" style="margin-top:8px;">
-      <select onchange="setTalent(${jsq(e.id)},'level',this.value)">${opt(TALENT, talentLevel(e), "Potential…")}</select>
+      <select onchange="setTalent(${jsq(e.id)},'level',this.value)">${opt(promo ? TALENT : { high: TALENT.high, watch: TALENT.watch }, talentLevel(e), "Potential…")}</select>${!promo ? "" : `
       <select onchange="setTalent(${jsq(e.id)},'ready',this.value)">${opt(READY, t.ready, "Readiness…")}</select>
-      <select onchange="setTalent(${jsq(e.id)},'next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>`;
+      <select onchange="setTalent(${jsq(e.id)},'next',this.value)"><option value="">Next role…</option>${POSITIONS.map(p => `<option value="${p.key}"${t.next === p.key ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</select>`}</div>`;
   h += notes.map(n => `<div class="note">${esc(n.text)}<div class="by">${esc(n.by || "")} · ${new Date(n.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}<button class="edit-only" onclick="deleteNote(${jsq(e.id)},${n.at})">Delete</button></div></div>`).join("") || `<div class="sub" style="margin-top:6px;">No notes yet.</div>`;
   h += `<div class="note-add edit-only block" style="margin-top:8px;"><textarea id="noteText" placeholder="Add a note: strengths, coaching, a conversation, next steps…"></textarea><div style="text-align:right;margin-top:4px;"><button class="btn xs primary" onclick="addNote(${jsq(e.id)})">Add note</button></div></div>`;
   if (!unlocked) h += `<div class="sub" style="margin-top:6px;">Read-only for your role.</div>`;
@@ -2893,7 +2913,7 @@ function syncEmployeeWatch() {
 </script>
 <script src="fsync.js?v=20261224a"></script>
 <script src="settings.js?v=20261228b"></script>
-<script src="labor.js?v=20261225i"></script>
+<script src="labor.js?v=20261229h"></script>
 <script src="uploads.js?v=20261225i"></script>
 <script src="cstore.js?v=20261229d"></script>
 <script src="saleswhen.js?v=20261228a"></script>
@@ -2906,7 +2926,7 @@ function syncEmployeeWatch() {
 <script src="cardsort.js?v=20261229b" onerror="this.remove()"></script>
 <script src="org.js?v=20261229g"></script>
 <script src="csteam.js?v=20261225h"></script>
-<script src="staffing.js?v=20261229v220" onerror="this.remove()"></script>
+<script src="staffing.js?v=20261229v221" onerror="this.remove()"></script>
 <script src="clockin.js?v=20261224z" onerror="this.remove()"></script>
 <script src="autofill.js?v=20261224m" onerror="this.remove()"></script>
 <script src="shifts.js?v=20261229v220" onerror="this.remove()"></script>
@@ -2921,7 +2941,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "220";
+window.LEADMI_VERSION = "221";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

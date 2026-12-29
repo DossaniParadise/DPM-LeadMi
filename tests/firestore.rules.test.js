@@ -51,6 +51,7 @@ test("not signed in, not a LeadMi token, or lapsed: nothing", async () => {
 test("each person reads their own stores and no others", async () => {
   for (const [db, mine, not] of [[gm(), ["101"], ["102", "103"]], [dm(), ["101", "102"], ["103"]], [DO(), ["101", "102", "103"], []]]) {
     for (const [col, f] of Object.entries(SCOPED)) {
+      if (col === "labor_cost_store" && mine.length === 1) { await assertFails(getDocs(query(collection(db, col), where(f, "in", mine)))); await assertFails(getDoc(doc(db, col, "d101"))); continue; }   // average pay per hour: DMs and up
       // the queries fsync.js makes
       const ok = await assertSucceeds(getDocs(query(collection(db, col), where(f, "in", mine))));
       if (ok.size !== mine.length) throw new Error(col + " returned " + ok.size);
@@ -175,19 +176,20 @@ test("comments: the writer or an editor takes one back, and nobody rewrites or d
   await assertSucceeds(back(dm(), "theirs"));   // a ticked editor
   await assertSucceeds(setDoc(doc(admin(), "comments_gm", "moved"), { eid: "e1", store: "101", text: "Hi", by: "", at: 0, updatedAt: 3 })); await assertSucceeds(deleteDoc(doc(admin(), "comments", "mine")));
 });
-test("not right now: GMs, DMs and Directors switch a could-move-up flag at their own stores, and change nothing else", async () => {
+test("not right now: DMs and Directors, not GMs, switch a could-move-up flag at their own stores, and change nothing else", async () => {
   const mu = (email, no, o) => Object.assign({ moveUpNo: no, moveUpBy: email, moveUpName: "Someone", moveUpAt: Date.now(), updatedAt: Date.now() }, o);
   const dmNE = () => as("coach", ["", "101", "102"], { lmEmail: "dm2@x.com" });
-  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", true), { merge: true }));
-  await assertSucceeds(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", false), { merge: true }));
-  await assertSucceeds(setDoc(doc(gm(), "bench", "mu1"), mu("manager@x.com", true, { fmStore: "101", name: "Crew One", role: "Crew" })));
+  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", true), { merge: true }));   // promotions aren't for GMs
+  await assertFails(setDoc(doc(gm(), "bench", "mu1"), mu("manager@x.com", true, { fmStore: "101", name: "Crew One", role: "Crew" })));
   await assertSucceeds(setDoc(doc(dmNE(), "bench", "d101"), mu("dm2@x.com", true), { merge: true }));
+  await assertSucceeds(setDoc(doc(dmNE(), "bench", "d101"), mu("dm2@x.com", false), { merge: true }));
+  await assertSucceeds(setDoc(doc(dmNE(), "bench", "mu1"), mu("dm2@x.com", true, { fmStore: "101", name: "Crew One", role: "Crew" })));
   await assertSucceeds(setDoc(doc(DO(), "bench", "d103"), mu("director@x.com", true), { merge: true }));
-  await assertFails(setDoc(doc(gm(), "bench", "d102"), mu("manager@x.com", true), { merge: true }));                 // not another store
-  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("someone@else.com", true), { merge: true }));              // signed by themselves
-  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", true, { code: "R" }), { merge: true }));  // nothing but the switch
-  await assertFails(setDoc(doc(gm(), "bench", "d101"), mu("manager@x.com", "yes"), { merge: true }));
-  await assertFails(setDoc(doc(gm(), "bench", "mu2"), mu("manager@x.com", true, { fmStore: "101", slot: "gm" })));
+  await assertFails(setDoc(doc(dmNE(), "bench", "d103"), mu("dm2@x.com", true), { merge: true }));                 // not another store
+  await assertFails(setDoc(doc(dmNE(), "bench", "d101"), mu("someone@else.com", true), { merge: true }));              // signed by themselves
+  await assertFails(setDoc(doc(dmNE(), "bench", "d101"), mu("dm2@x.com", true, { code: "R" }), { merge: true }));  // nothing but the switch
+  await assertFails(setDoc(doc(dmNE(), "bench", "d101"), mu("dm2@x.com", "yes"), { merge: true }));
+  await assertFails(setDoc(doc(dmNE(), "bench", "mu2"), mu("dm2@x.com", true, { fmStore: "101", slot: "gm" })));
   await assertFails(setDoc(doc(as("viewer"), "bench", "d101"), mu("viewer@x.com", true), { merge: true }));
 });
 

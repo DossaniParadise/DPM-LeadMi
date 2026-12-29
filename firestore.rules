@@ -84,10 +84,10 @@ service cloud.firestore {
         && (claims().lmRole != 'manager' || (d.hipoLvl != 'gm' && (resource == null || resource.data.get('hipoLvl', '') != 'gm')));
     }
     function hipoKeys() { return ['hipo', 'hipoBy', 'hipoName', 'hipoAt', 'hipoLvl', 'updatedAt']; }
-    // "Could move up" switched to "Not right now" (and back): the same people, at their own stores, and nothing else.
+    // "Could move up" switched to "Not right now" (and back) by DMs and Directors, at their own stores, and nothing else. Promotions aren't for GMs.
     function moveUpFlag() {
       let d = request.resource.data;
-      return signedIn() && claims().lmRole in ['manager', 'coach', 'director'] && d.moveUpNo is bool && d.moveUpBy == claims().lmEmail && d.moveUpAt is number;
+      return signedIn() && claims().lmRole in ['coach', 'director'] && d.moveUpNo is bool && d.moveUpBy == claims().lmEmail && d.moveUpAt is number;
     }
     function moveUpKeys() { return ['moveUpNo', 'moveUpBy', 'moveUpName', 'moveUpAt', 'updatedAt']; }
     // Comments on people (comments.js), one document each, signed with the writer's sign-in email, in a collection per level like talent_* above:
@@ -180,7 +180,8 @@ service cloud.firestore {
     match /labor_people/{id}     { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if adminOf(request.resource.data.store) && (resource == null || adminOf(resource.data.store)) && !('rate' in request.resource.data); }
     match /labor_pay_store/{id}  { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
     match /labor_hr_store/{id}   { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
-    match /labor_cost_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
+    // the store's average pay per hour: not for its own login
+    match /labor_cost_store/{id} { allow read: if everyStore() || (myStore(resource.data.store) && claims().lmRole != 'manager'); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }
     match /labor_roster_store/{id} { allow read: if everyStore() || myStore(resource.data.store); allow delete: if allAdmin(); allow create, update: if allAdmin() && request.resource.data.v == 2; }   // store averages only, from an all-stores admin's browser
     // Who lives closer to another store that needs them (closer.js), one document per store, written by an all-stores admin's
     // browser: the store's admins, District Manager and Director may read it (home ZIPs of their own people included,

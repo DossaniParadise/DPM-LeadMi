@@ -654,7 +654,7 @@
   // Who to consider promoting: high potential first, then the longest with the company. "No Promotion now" leaves them out (all: keep them).
   function promoOf(s, all, role) {
     role = role || "tm";
-    const C = promoCut(s.num, role); if (!C) return [];
+    const C = seesPromo() && promoCut(s.num, role); if (!C) return [];
     const hp = new Set(s.hipo || []);
     return s[role].filter(p => { const m = tenureMo(p); return m != null && m > C.m && (all || !p.doc.moveUpNo); })
       .sort((a, b) => hp.has(b) - hp.has(a) || tenureMo(b) - tenureMo(a));
@@ -901,7 +901,7 @@
       fillHipo({ gm, agm, shift, hipo, people: all });
       const T = storeTargets(num, LM), target = T.shift;
       const counts = {}; CODES.forEach(c => counts[c] = 0);
-      all.forEach(p => { const c = p.doc.code; if (counts[c] != null) counts[c]++; });
+      all.forEach(p => { const c = shownCode(p.doc); if (counts[c] != null) counts[c]++; });
       const candidates = [...shift, ...tm].filter(p => /^(R|R1|R2)$/.test(p.doc.code || "")).length;
       const name = (lmS && String(lmS.name || "").replace(/\s*·?\s*#\s*\d+\s*$/, "").trim()) || (fmS && fmS.fullName.replace(/burger\s*king|#?\s*\d{3,6}/gi, "").replace(/[-•\s]+$|^[-•\s]+/g, "").trim()) || ("Store " + num);
       const dm = (lmS && lmS.dmName) || (fmS && fmS.dmNames.join(", ")) || "No District Manager";
@@ -963,6 +963,9 @@
     const S = G.session(), r = S && S.role;
     return r === "manager" ? "gm" : r === "coach" ? "dm" : r === "director" ? "do" : "all";
   }
+  // Promotions are for District Managers and up: a GM never sees who to consider, who's ready to move up, or the readiness codes.
+  const seesPromo = () => viewer() !== "gm", READY_CODE = /^(R|R1|R2)$/;
+  const shownCode = d => d.code && (seesPromo() || !READY_CODE.test(d.code)) ? d.code : "";
   // One row per District Manager, for DOs and the office: where are the open seats?
   // Bench as an org chart, like People & Certs: tiles with a summary; click one and what's under it drops down.
   const NODO = "No Director of Operations";
@@ -1091,7 +1094,7 @@
         const co = clockOut([st]), see = !!(global.LMClock && LMClock.canSee()), w = IDEAL.data[st.num], off = w && w.pct != null ? Math.round(w.pct * 100) : 0;
         return `<div class="sub org-who">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}<span hidden data-rank="seats" data-rankv="${(st.gm.length ? 0 : 1.001) + (agmHeld(st) ? 0 : 1)}"></span></div>
           ${LMDmCard.lines([["Hire", hireBadge(st)], see && ["No punches", LMClock.result() ? outBadge(co.length, co.length && LMClock.kinds(co), co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) : ""], see && ["Clock-ins", habits("bare", st.num)], ["Turnover", LMOrg.bare(turnPill(st.num), "Turnover ")], ["Shifts", leads("line", st.num)],
-            ["Hours", w && w.pct != null ? LMDmCard.badge(off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "On Ideal", LMTone.ideal(w.pct), idealTip(w), "ideal", w.pct) : ""], ["Promote", promoBadge(upCount(st), varianceTip(st))]].filter(Boolean))}
+            ["Hours", w && w.pct != null ? LMDmCard.badge(off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "On Ideal", LMTone.ideal(w.pct), idealTip(w), "ideal", w.pct) : ""], seesPromo() && ["Promote", promoBadge(upCount(st), varianceTip(st))]].filter(Boolean))}
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span></div>${moreLine(st.counts.R + st.counts.R1, st.counts.AR)}`;
       },
       focus: f => { const a = benchAgg(listOf(f)), T = benchTips(f, byNum, a); return cardRows(f, byNum, a, T, true); },
@@ -1236,8 +1239,8 @@
     const wait = s.T.counting ? { text: "Counting the goal…", tone: "info", tip: "LeadMi is still loading sales, punches or HR for this store." } : null;
     return LMOrg.lines([
       ["Open seats", [
-        !s.gm.length ? { text: "⚠ Hire a GM", tip: "Nobody holds the GM seat in FindMi.\nHire or promote a GM." } : null,
-        !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: "Nobody holds the AGM seat in FindMi.\nHire or promote an AGM." } : null], "✓ None"],
+        !s.gm.length ? { text: "⚠ Hire a GM", tip: `Nobody holds the GM seat in FindMi.\nHire${seesPromo() ? " or promote" : ""} a GM.` } : null,
+        !agmHeld(s) ? { text: "⚠ Hire an AGM", tip: `Nobody holds the AGM seat in FindMi.\nHire${seesPromo() ? " or promote" : ""} an AGM.` } : null], "✓ None"],
       ["Shift managers", [wait,
         s.varShift < 0 && !s.T.counting ? { text: `Hire ${n(-s.varShift, "shift manager")}${(w => w ? `: ${w}` : "")(splitWords(s, "shift"))}`, tip: `You should have ${-s.varShift} more shift manager${s.varShift === -1 ? "" : "s"}. (Have ${s.have.shift}, goal ${s.target})${splitWhy(s, "shift")}` } : null], "✓ Full"],
       ["Team members", [wait,
@@ -1286,8 +1289,8 @@
       const tags = [promoSet.has(p) && !copy ? (d.moveUpNo
         ? `<span class="pill na stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`Marked No Promotion now${d.moveUpName ? " by " + d.moveUpName : ""}.${canMu ? "\nClick to undo." : ""}`)}">No Promotion now</span>`
         : `<span class="pill ok stf-mu"${canMu ? ` role="button" data-mu="${esc(p.eid)}"` : ""} tabindex="0" data-tip="${esc(`This employee has been with us longer than ${PROMO_PCT}% of ${s.cs ? "C-store " : ""}${ROLE_WORD[sec] || "team members"}.${upWhere(p, sec)}${canMu ? "\nNot a fit right now? Click to switch to No Promotion now." : ""}`)}">⬆ Consider Promoting?</span>`) : "", s.cs ? (copy ? "" : csTags(p)) : [!copy && global.LMFloat ? LMFloat.badge(p.eid, p, s.num) : "", !copy && global.LMHome ? LMHome.personBadge(p.eid, p.name, s.num) : "", (!copy && global.LMClock && LMClock.tilePill(s.num, p)) || (p.ghost ? '<span class="pill info" title="FindMi lists this manager, but they have no punches at this store">no punches</span>' : ""), !copy && global.LMAuto ? LMAuto.bkPill(p.eid) : "", !copy ? habits("bkPerson", s.num, p.eid) : "", p.salaried && !(pay && pay.y) ? '<span class="pill na" title="Salaried punches; FindMi doesn\'t list them as GM or AGM here">salaried</span>' : "", p.train ? '<span class="pill train">training</span>' : "", p.moved && !copy ? `<span class="pill info" title="Moved here from ${esc(SLOT_NAME[p.moved])}">moved</span>` : ""].join(""), copy ? `<span class="pill na">${esc(SLOT_TITLE[secOf(p)] || p.role || "")}</span>` : hp ? '<span class="pill stf-hp" title="Also in High Potential">★ HiPo</span>' : ""].join("");
-      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(d.code || "")} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${d.code ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!s.cs && !copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
-        <div class="nm"><span>${esc(p.name)}</span>${d.code ? codePill(d.code) : ""}</div>
+      return `<div class="stf-tile ${edit ? "can" : ""} ${copy ? "hp-copy" : ""} c-${esc(shownCode(d))} ${state.bpick === p.eid ? "pick" : ""}" tabindex="0" role="button" aria-label="${esc(p.name)}${shownCode(d) ? ", " + esc(CODE_LABEL[d.code] || d.code) : ""}. ${edit ? "Press Enter to edit, Alt and an arrow key to change the order." : "Press Enter for details."}" data-eid="${esc(p.eid)}" data-name="${esc(p.name)}" data-role="${esc(p.role || "")}" data-sec="${sec}"${copy ? " data-copy" : ""}${!s.cs && !copy && promoSet.has(p) && !d.moveUpNo && (sec === "tm" ? s.varShift < 0 : sec === "shift" ? !s.agm.length : false) ? ` data-up="${sec === "tm" ? "shift" : "agm"}"` : ""}>
+        <div class="nm"><span>${esc(p.name)}</span>${shownCode(d) ? codePill(d.code) : ""}</div>
         <div class="sub">${sub}${tags}</div>
         ${said ? `<div class="mt" title="${esc(said)}">${esc(said)}</div>` : d.mentor ? `<div class="mt">Mentor: ${esc(d.mentor)}</div>` : ""}</div>`;
     };
@@ -1331,7 +1334,7 @@
             <label class="chk stf-hp-chk"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label></div>` : ""}
         ${!edit && canFlag(sec) ? `<label class="chk stf-hp-chk" style="margin:2px 0 8px"><input type="checkbox" data-hp ${hipoSet.has(p) ? "checked" : ""}> ★ High potential</label>` : ""}
         ${hipoSet.has(p) && d.hipoAt ? `<div class="stf-note" style="margin:-2px 0 8px">★ Flagged by ${esc(d.hipoName || d.hipoBy || "")} · ${esc(new Date(d.hipoAt).toLocaleDateString())}</div>` : ""}
-        <div class="two"><div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>
+        <div class="two">${d.code && !shownCode(d) ? "" : `<div><span class="lbl">Code</span>${edit ? `<select data-bf="code" data-eid="${esc(p.eid)}"><option value="">—</option>${CODES.filter(c => seesPromo() || !READY_CODE.test(c)).map(c => `<option value="${c}" ${d.code === c ? "selected" : ""}>${c} · ${esc(CODE_LABEL[c])}</option>`).join("")}</select>` : codePill(d.code)}</div>`}
           <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || (hrD && hrD.n) || "")}"${!d.hired && hrD && hrD.n ? ' class="from-hr"' : ""}>` : hireCell(p, M.trackFrom)}</div></div>
         ${edit && !d.hired ? (hrD && hrD.n ? `<div class="stf-note"><span tabindex="0" data-tip="${esc(LMHR.tip(hrD))}">From HR report</span>. Type over it to correct it here; clear it to go back to the HR date.</div>` : p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : "") : ""}
         <span class="lbl">Mentor</span>${val("mentor", `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor">`)}
@@ -1704,9 +1707,9 @@
         ${card("gm", tot.gmOpen ? "bad" : "ok", "GM seats open", tot.gmOpen, tot.gmOpen ? `<b class="c-bad">Hire ${tot.gmOpen}</b>` : "&nbsp;")}
         ${card("agm", tot.agmOpen ? "bad" : "ok", "AGM seats open", tot.agmOpen, tot.agmOpen ? `<b class="c-bad">Hire ${tot.agmOpen}</b>` : "&nbsp;")}
         ${card("shift", tot.target - tot.shift > 0.5 ? "bad" : "ok", "Shift managers", tot.shift, `goal ${tot.target} · ${tot.target - tot.shift > 0.5 ? `hire ${Math.round(tot.target - tot.shift)}` : "full"}`)}
-        ${card("ready", tot.ready ? "ok" : "", "Ready ≤1 mo", tot.ready, "&nbsp;")}
+        ${seesPromo() ? card("ready", tot.ready ? "ok" : "", "Ready ≤1 mo", tot.ready, "&nbsp;") : ""}
         ${card("risk", tot.risk ? "bad" : "", "At risk", tot.risk, "&nbsp;")}
-        ${lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? "open seat above" : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
+        ${!seesPromo() ? "" : lcard("promo", "ok", "⬆ Consider promoting", promoL.length, promoL.length ? "open seat above" : "Nobody right now", `With us longer than ${PROMO_PCT}% of their peers, and their own store has an open seat above them.\n"No Promotion now" takes someone off.\nClick for the names.`)}
         ${homeOn() ? lcard("near", "lmhome", "📍 Closer to home", nearL.length, nearL.length ? "store can spare them" : (LMHome.ready() ? "Nobody right now" : "Loading…"), `Live ${LMHome.MIN}+ miles closer to a store of the same brand that's short in their job, or ready to move up with no room at their store and an open seat above them within ${LMHome.GROW} miles of home.\nOnly when their own store has more than it needs.\nClick for the names.`) : ""}
         ${fl ? lcard("float", fl.over ? "warn" : "ok", "⇄ Floaters", fl.n, fl.over ? `<b class="c-bad">${fl.over} often over 40 hours</b>` : fl.n ? "work at 2 or more stores" : "Nobody right now", `Worked 3 or more shifts at each of 2 or more stores in the last 6 weeks.\nEach counts at every store by their share of hours there.\nClick for the names.`) : ""}
       </div>`}
@@ -1718,7 +1721,7 @@
         ${solo || P ? "" : `<select data-act="bdm"><option value="">All District Managers</option>${dms.map(d => `<option ${d === state.bdm ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
         <input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">`}${P && !solo ? `<input type="search" placeholder="Search store or person…" value="${esc(state.bq)}" data-act="bq">` : ""}
         <span class="grow"></span>
-        <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span>${tip(`Click a card to zoom in. Click a store to open its bench sheet${G.canEdit() ? " and set goals, codes, comments and mentors" : ""}.\nGoals are suggested from the punches until someone sets one.`)}
+        <span class="stf-note tmtip" tabindex="0" data-tip="${esc(CODES.filter(c => seesPromo() || !READY_CODE.test(c)).map(c => c + ": " + CODE_LABEL[c]).join("\n"))}">Codes</span>${tip(`Click a card to zoom in. Click a store to open its bench sheet${G.canEdit() ? " and set goals, codes, comments and mentors" : ""}.\nGoals are suggested from the punches until someone sets one.`)}
       </div>
       ${P ? (state.bq || state.bf ? `<div class="stf-panel">${benchRollup(M)}</div>` : "") + benchLadder(M, sel) : org ? (state.bq || state.bf ? `<div class="stf-panel">${benchRollup(M)}</div>` : "") + (sel && sel.dm !== state.bdm ? benchSheet(sel, M) : "") + orgChart(M, who, sel) : ""}
       ${org ? "" : sel ? benchSheet(sel, M) : ""}
