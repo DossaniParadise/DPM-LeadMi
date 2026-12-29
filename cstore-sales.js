@@ -194,10 +194,11 @@
     const len = Math.max(0, Math.min(7, Math.round((Date.parse(to) - Date.parse(mon)) / 864e5) + 1)), now = root.LMSalesWhen.thisWeek(), ahead = mon > now;
     const lyLen = Math.max(0, Math.min(7, Math.round((Date.parse(to) - Date.parse(ly)) / 864e5) + 1));   // a year ahead, "last year" is a week still going
     const none = together({}, [], mon), W = await weekCounts(mine), a = len ? together(D, mine, mon, len, W) : none, b = lyLen ? together(D, mine, ly, lyLen) : none, c = together(D, mine, ly2);
-    // a whole week whose days aren't loaded: its week totals, when nearly every store open that week has one
+    // a whole week whose days aren't loaded: its week totals, when nearly every store open that week has one. A store CStorePro has no past
+    // weeks for at all (Riverfront) doesn't hold back the others, but still counts as days missing.
     [[a, mon, len], [b, ly, lyLen], [c, ly2, 7]].forEach(([t, m, n]) => {
       if (n < 7 || t.counted) return; const L = mine.filter(x => week(D[x], m).gaps < 7), have = L.map(x => (W[x] || {})[m]).filter(v => v > 0);
-      if (have.length && L.length - have.length <= 0.1 * L.length) { t.t = have.reduce((x, v) => x + v, 0); t.tgaps = 7 * (L.length - have.length); t.counted = true; }
+      const late = L.filter(x => Object.keys(W[x] || {}).length); if (have.length && late.length - have.length <= 0.1 * late.length) { t.t = have.reduce((x, v) => x + v, 0); t.tgaps = 7 * (L.length - have.length); t.counted = true; }
     });
     const dash = "–", T = t => t.counted ? nf.format(t.t) : dash, when = m => root.LMSalesWhen.span(m);
     const M = t => t.n && !t.nom && t.gaps < 7 * t.n ? nf.format(t.mc) : dash, mo = a.mwas > 0 ? a.mnow / a.mwas - 1 : null;   // traffic, so how many were sold, not how much

@@ -219,3 +219,16 @@ test("a store's card sorts by seven average days when a day is missing, and mone
   assert.deepEqual(out.PQS01.map(x => x.slice(1)), [["transactions", "700", "700"], ["transactions vs ly", "-20", "−20%"], ["orders", "7", "7"], ["orders vs ly", "-7", "−7"]]);
   assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "840", "About 840"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"]]);
 });
+test("a store with no past weeks at all doesn't blank the others' week, but one missing week out of a few does", async () => {
+  const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), mon = "2026-02-02", codes = ["PQS01", "PQS02", "PQS03"], docs = {}, span = { from: "2025-06-23", to: "2026-12-20" }, stores = Object.fromEntries(codes.map(c => [c, span]));
+  codes.forEach(c => { docs[c + "_2026"] = { days: Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), { i: 100, mc: 0, ma: 0, s: "" }])) }; });
+  const weeks = (...M) => ({ traffic: Object.fromEntries(M.map(m => [m, { from: m, to: shift(m, 6), h: Array(24).fill(10) }])) });
+  Object.assign(docs, { PQS01_traffic: weeks(mon, "2026-02-09"), PQS02_traffic: weeks(mon, "2026-02-09") });
+  const I = { cstore: { to: "2026-12-20", stores, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores }, cstoreTraffic: { at: 1, stores: { PQS01: span, PQS02: span } } }, was = globalThis.FS;
+  globalThis.LeadMiSalesIndex = I; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
+  const fresh = () => { delete require.cache[require.resolve("../cstore-sales.js")]; return require("../cstore-sales.js").weekHtml("card", codes, I.cstore, mon, "2026-12-20"); };
+  try {
+    const h = await fresh(); assert.match(h, /480/); assert.match(h, /7 days of transactions missing/);
+    docs.PQS02_traffic = weeks("2026-02-09"); assert.match(await fresh(), /No transaction counts for this week/);
+  } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
+});
