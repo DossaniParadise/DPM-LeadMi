@@ -345,10 +345,10 @@
     }
     ["punches", "payroll", "people", "payrollPeriods"].forEach(k => all[k + "_view"] = LM[k]);
   }
-  LM.rateOf = eid => (payIdx[eid] && payIdx[eid].rate) || null;   // admins only: nobody else's data has rates
+  LM.rateOf = eid => (payIdx[eid] && payIdx[eid].rate) || null;   // admins, Directors and District Managers: a GM's data has no rates
   function rebuildIndexes() {
     applyScope(); rebuildHr();
-    // rate + role: each person's newest payroll row. Only an admin's rows carry rates; everyone else gets the role and hours.
+    // rate + role: each person's newest payroll row. Rows without rates (a GM's) still give the role and hours.
     payIdx = {}; (LM.payrollPeriods || []).forEach(pp => pp.rows.forEach(r => payIdx[r.empId] = r));
     Object.entries(LM.people || {}).forEach(([eid, p]) => {
       const old = (LM.oldRates || {})[eid], cur = payIdx[eid]; if (cur && (cur.rate || !old)) return;
@@ -572,21 +572,22 @@
     }
     if (window.payReady) await payReady();
     // An admin for every store reads the company-wide documents. An admin for some stores reads those stores' pay from
-    // labor_admin_store instead; until an all-stores admin's browser has written it, or while
-    // Settings hides salaries from admins, they load what a Director does, so no pay reaches the browser.
+    // labor_admin_store instead, and a Director or District Manager from labor_lead_store (no home ZIPs). Until an all-stores
+    // admin's browser has written it, or while Settings hides salaries, they load the copies without pay, so none reaches the browser.
     const admin = typeof isAllAdmin === "function" && isAllAdmin(), some = !admin && typeof canSeePay === "function" && canSeePay();
     const none = { field: "none", values: [] };
     if (!admin) await FSync.keepOnly("labor_payroll", none);   // pay rates
     const gm = typeof CLAIMS !== "undefined" && !!CLAIMS && CLAIMS.lmRole === "manager";   // a store's login doesn't get its average pay per hour (firestore.rules)
     if (gm) await FSync.keepOnly("labor_cost_store", none);
-    await FSync.keepOnly("labor_admin_store", some ? sc : none);
+    const payCol = typeof CLAIMS !== "undefined" && CLAIMS && CLAIMS.lmRole === "admin" ? "labor_admin_store" : "labor_lead_store";
+    for (const c of ["labor_admin_store", "labor_lead_store"]) await FSync.keepOnly(c, some && c === payCol ? sc : none);
     $("labNote").textContent = "Loading labor data…";
     try {
       const rows = o => Object.entries(o).map(([id, d]) => Object.assign({ _id: id }, d));
       // Payroll periods and the HR report cover every store in one document, with pay rates and salaries, so only admins read those.
       // Everyone else reads the per-store copies without pay that an admin's browser keeps up to date (syncStoreCopies).
       const hrDoc = id => admin ? FS.getDoc(FS.doc(FS.db, "labor_hr", id)).catch(() => null) : null;
-      const mine = some ? Object.values(await FSync.load("labor_admin_store", sc).catch(e => { console.warn("admin copies", e); return {}; })) : [];
+      const mine = some ? Object.values(await FSync.load(payCol, sc).catch(e => { console.warn("pay copies", e); return {}; })) : [];
       const own = mine.length > 0;
       const [peopleById, pays, imps, hr, hrl, hrCopies, costs, oldRates, addrOk] = await Promise.all([FSync.load("labor_people", sc), admin ? FSync.load("labor_payroll").then(rows) : own ? joinPay([].concat(...mine.map(d => Object.values(d.pay || {})))) : FSync.load("labor_pay_store", sc).then(o => joinPay(rows(o))), FSync.load("labor_imports").then(rows), hrDoc("roster"), hrDoc("links"),
         admin ? {} : own ? mine.map(d => ({ store: d.store, cs: d.cs, rows: d.hr })) : FSync.load("labor_hr_store", sc).catch(e => { console.warn("hr copies", e); return {}; }),
@@ -621,13 +622,15 @@
     return Object.values(by).filter(p => p.rows.length);
   }
   /* Per-store copies of the documents that cover every store, with pay taken out, so the database rules can hand each
-     person only their own stores and nobody but an admin can download what someone earns:
+     person only their own stores and a GM can't download what someone earns:
        labor_pay_store/{from}_{to}_{store}   payroll hours, no rates
        labor_hr_store/{store}                start dates, no salaries or home ZIPs
        labor_cost_store/{store}              rates: {"{from}_{to}": cost per hour worked, hourly and salaried together}
      One more copy keeps the pay, and only that store's admins can read it:
        labor_admin_store/{store}             pay: {"{from}_{to}": {from, to, rows}}, hr: with salaries and home ZIPs, old: rates from before payroll files;
                                            a C-store: hr with salaries and hourly rates, cs: true
+     And one more for its Director and District Manager:
+       labor_lead_store/{store}              the same without home ZIPs, or the pay of anyone the HR report lists above store level
      Runs when an admin loads. labor_hr/store_copies remembers what was written, so nothing is written twice.
      The rules refuse copies without v: COPY_V, so a tab still running an older version can't put pay back. */
   const COPY_V = 2;
@@ -645,11 +648,17 @@
     });
     return out;
   }
+  // A row of the admins' copy as a Director or District Manager gets it: no home ZIP, and no pay for someone above store level.
+  function leadRow(r) {
+    const { z, ok, ...x } = r, hr = r.e && hrIdx[r.e];
+    if (/above store|district|area coach|director/i.test((hr && hr.d) || r.d || "")) ["rate", "y", "r"].forEach(k => { if (typeof x[k] === "number") x[k] = 0; });
+    return x;
+  }
   async function syncStoreCopies() {
     if (!(typeof isAllAdmin === "function" && isAllAdmin()) || LM.costs) return;
     const ref = FS.doc(FS.db, "labor_hr", "store_copies"), snap = await FS.getDoc(ref);
     let was = snap.exists() ? snap.data() : {}; const again = was.v !== COPY_V;   // copies from before pay was taken out: write them all again
-    const next = { v: COPY_V, pay: Object.assign({}, was.pay), hr: was.hr || {}, cost: Object.assign({}, was.cost), adm: Object.assign({}, was.adm), roster: was.roster || "" }, ops = [], now = Date.now();
+    const next = { v: COPY_V, pay: Object.assign({}, was.pay), hr: was.hr || {}, cost: Object.assign({}, was.cost), adm: Object.assign({}, was.adm), lead: Object.assign({}, was.lead), roster: was.roster || "" }, ops = [], now = Date.now();
     const byStore = (rows, key) => { const o = {}; rows.forEach(r => { const s = String(key(r) || ""); if (s && !s.includes("/")) (o[s] = o[s] || []).push(r); }); return o; };
     const copy = (old, groups, sig, col, id, extra) => {
       if (old && old.sig === sig && !again) return old;
@@ -675,23 +684,28 @@
     const cost = {};
     Object.entries(blendedRates()).forEach(([k, o]) => { const sig = hash(JSON.stringify(o)); if (next.cost[k] === sig) return; next.cost[k] = sig; Object.entries(o).forEach(([s, v]) => (cost[s] = cost[s] || {})[k] = v); });
     Object.entries(cost).forEach(([s, rates]) => ops.push(["labor_cost_store", s, { v: COPY_V, store: s, rates, updatedAt: now }]));
-    // the admins' copy: one document per store, holding only what changed
-    const adm = {}, storeOf = eid => (LM.people[eid] || {}).store, eids = Object.keys(LM.people || {}).sort();
+    // the admins' copy, and the one for Directors and District Managers: one document per store, holding only what changed
+    const adm = {}, lead = {}, storeOf = eid => (LM.people[eid] || {}).store, eids = Object.keys(LM.people || {}).sort();
+    const changed = (done, out, key, groups, put, empty) => {
+      const sig = hash(JSON.stringify(groups)), old = done[key], stores = Object.keys(groups).sort(); if (old && old.sig === sig) return;
+      new Set(stores.concat((old && old.stores) || [])).forEach(s => put(out[s] = out[s] || {}, groups[s] || empty));
+      done[key] = { sig, stores };
+    };
     const forAdmins = (key, groups, put, empty) => {
-      const sig = hash(JSON.stringify(groups)), old = next.adm[key], stores = Object.keys(groups).sort(); if (old && old.sig === sig) return;
-      new Set(stores.concat((old && old.stores) || [])).forEach(s => put(adm[s] = adm[s] || {}, groups[s] || empty));
-      next.adm[key] = { sig, stores };
+      changed(next.adm, adm, key, groups, put, empty);
+      changed(next.lead, lead, key, Object.fromEntries(Object.entries(groups).map(([s, rows]) => [s, rows.map(leadRow)])), put, empty);
     };
     (LM.payrollPeriods || []).forEach(p => { const k = p.from + "_" + p.to; forAdmins(k, byStore(p.rows.map(packR), r => r.store), (d, rows) => { (d.pay = d.pay || {})[k] = { from: p.from, to: p.to, rows }; }, []); });
     if ((LM.hrRows || []).length) forAdmins("hr", byStore(eids.filter(e => hrIdx[e]).map(e => { const r = hrIdx[e]; return { e, l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "", y: r.y || 0, z: r.z || "", ...(LM.addrOk[e] ? { ok: LM.addrOk[e].z + "|" + LM.addrOk[e].s } : {}) }; }), r => storeOf(r.e)), (d, rows) => { d.hr = rows; }, []);
     if ((LM.hrRows || []).length && window.LMCStore && LMCStore.known()) forAdmins("cs", LMCStore.copies(LM.hrRows, true), (d, rows) => { d.hr = rows; d.cs = true; }, []);
     forAdmins("old", byStore(eids.filter(e => LM.oldRates[e]).map(e => ({ e, rate: LM.oldRates[e].rate || 0, role: LM.oldRates[e].role || "" })), r => storeOf(r.e)), (d, list) => { d.old = list; }, []);
     Object.entries(adm).forEach(([s, d]) => ops.push(["labor_admin_store", s, Object.assign(d, { store: s, updatedAt: now })]));
+    Object.entries(lead).forEach(([s, d]) => ops.push(["labor_lead_store", s, Object.assign(d, { v: COPY_V, store: s, updatedAt: now })]));
     if (!ops.length) return;
     // the note of what was written goes last, so an interrupted run starts over next time
     ops.push(["labor_hr", "store_copies", Object.assign(next, { updatedAt: now })]);
     for (let i = 0; i < ops.length; i += 200) {
-      const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d, c === "labor_cost_store" || c === "labor_admin_store" ? { merge: true } : {})); await b.commit();
+      const b = FS.writeBatch(FS.db); ops.slice(i, i + 200).forEach(([c, id, d]) => b.set(FS.doc(FS.db, c, id), d, ["labor_cost_store", "labor_admin_store", "labor_lead_store"].includes(c) ? { merge: true } : {})); await b.commit();
     }
     console.info("LeadMi: updated " + (ops.length - 1) + " per-store copies");
   }
@@ -1176,7 +1190,7 @@
     fillDmFilter(all); fillPeriods();
     const q = ui.q.toLowerCase();
     const shown = all.filter(s => (!ui.dm || (s.info.dmId || s.info.dmName) === ui.dm) && (!q || s.num.includes(q) || s.info.name.toLowerCase().includes(q) || String(s.info.dmName).toLowerCase().includes(q)));
-    if (LM.costs) $("labNote").innerHTML = tipHtml(`Hours come from time punches. ${usePayrollOT() ? "Overtime comes from the payroll file." : `Overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week.`} Cost = hours × the store's average cost per hour for that pay period, hourly and salaried staff together. Individual pay is visible to admins only.`, "How it's calculated");
+    if (LM.costs) $("labNote").innerHTML = tipHtml(`Hours come from time punches. ${usePayrollOT() ? "Overtime comes from the payroll file." : `Overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week.`} Cost = hours × the store's average cost per hour for that pay period, hourly and salaried staff together.`, "How it's calculated");
     else $("labNote").innerHTML = usePayrollOT()
       ? tipHtml("Hours come from time punches and overtime from the payroll file. Cost = pay rate × regular hours + 1.5× pay rate on overtime. People with no payroll rate yet use their store's typical rate for their role. Salaried managers cost their annual salary from the HR report, spread over the days shown and split by hours if they work at more than one store.", "How it's calculated")
       : tipHtml(`This date range doesn't match a payroll period, so overtime is estimated from punches: hours over ${OT_THRESHOLD} in a ${OT_WEEK_START === 1 ? "Mon–Sun" : "Sun–Sat"} week. Salaried managers cost their annual salary from the HR report, spread over the days shown.`, "Overtime estimated");
@@ -1291,7 +1305,7 @@
       <div><div class="l">Headcount</div><div class="v">${s.hc}</div></div><div><div class="l">OT %</div><div class="v"><span class="pill ${otClass(s.otPct)}">${nf1.format(s.otPct)}%</span></div></div><div><div class="l">Punch fixes</div><div class="v">${s.adj}</div></div></div>`;
     h += `<div class="sect">Hours by day</div>${dayChart(s.days, "labChartStore", 460)}`;
     h += `<div class="sect">People (${emps.length}) <span style="text-transform:none;letter-spacing:0;font-weight:600;">· “This wk” = hours in the week of ${dayLabel(lastWk, true)}</span></div>`;
-    const pay = typeof canSeePay === "function" && canSeePay();   // individual pay is admin-only
+    const pay = typeof canSeePay === "function" && canSeePay();
     h += `<div class="tbl-wrap"><table class="t"><thead><tr><th class="l">Name</th>${pay ? "<th>Rate</th>" : ""}<th>Hours</th><th>OT</th><th>This wk</th>${pay ? "<th>Cost</th>" : ""}</tr></thead><tbody>`;
     emps.forEach(e => {
       const wk = e.weeks[lastWk] || 0;

@@ -1748,10 +1748,10 @@ function isAdmin() { return !!SESSION && SESSION.role === "admin"; }
 function adminScope() { return isAdmin() ? SESSION.adminScope || "all" : null; }          // "all" | "bk" | "cstore"
 function isAllAdmin() { return adminScope() === "all"; }                                  // uploads, Settings and anything that covers every store
 function adminStores() { return isAdmin() && !isAllAdmin() ? SESSION.stores : null; }     // null = every store, else a Set of store numbers
-/* What a person earns (salary or hourly rate), in both divisions: admins only, each for their own stores. Settings → People & access has one
-   switch for every admin but the owner, saved in config/pay { admins: false }. Not known yet, or couldn't be read: hidden. */
+/* What a person earns (salary or hourly rate), in both divisions: admins, Directors and District Managers, each for their own stores. Never GMs.
+   Settings → People & access has one switch for everyone but the owner, saved in config/pay { admins: false }. Not known yet, or couldn't be read: hidden. */
 let PAY_ON = null, payAsk = null;
-function canSeePay() { return isAdmin() && (PAY_ON === true || SESSION.email === OWNER_EMAIL); }
+function canSeePay() { return !!SESSION && ["admin", "director", "coach"].includes(SESSION.role) && (PAY_ON === true || SESSION.email === OWNER_EMAIL); }
 window.payReady = () => payAsk = payAsk || FS.getDoc(FS.doc(FS.db, "config", "pay")).then(s => { PAY_ON = payOnIn(s); }).catch(e => { console.warn("pay switch", e); PAY_ON = null; payAsk = null; });
 const payOnIn = snap => !(snap.exists() && snap.data().admins === false);
 function canSeeTalent(e) { if (!SESSION) return false; if (seesAll()) return true; return talentRank(e) > ROLE_RANK[SESSION.role]; }
@@ -2626,7 +2626,7 @@ let adminStop = null, payStop = null;
 function watchAdmins() {
   if (!payStop && window.FS && FS.db) payStop = FS.onSnapshot(FS.doc(FS.db, "config", "pay"), snap => {
     const was = PAY_ON, me = REAL_SESSION || SESSION; PAY_ON = payOnIn(snap);
-    if (was !== null && was !== PAY_ON && me && me.role === "admin" && me.email !== OWNER_EMAIL) return location.reload();   // so no pay already loaded stays on screen
+    if (was !== null && was !== PAY_ON && me && ["admin", "director", "coach"].includes(me.role) && me.email !== OWNER_EMAIL) return location.reload();   // so no pay already loaded stays on screen
     LMSettings.refreshPay();
   }, e => { console.warn("pay switch", e); payStop = null; });
   if (adminStop || !window.FS || !FS.db) return;
@@ -2912,16 +2912,16 @@ function syncEmployeeWatch() {
 })();
 </script>
 <script src="fsync.js?v=20261224a"></script>
-<script src="settings.js?v=20261228b"></script>
-<script src="labor.js?v=20261229h"></script>
+<script src="settings.js?v=20261229pay"></script>
+<script src="labor.js?v=20261229pay"></script>
 <script src="uploads.js?v=20261225i"></script>
-<script src="cstore.js?v=20261229d"></script>
+<script src="cstore.js?v=20261229pay"></script>
 <script src="saleswhen.js?v=20261228a"></script>
 <script src="cstore-sales.js?v=20261229e"></script>
 <script src="comments.js?v=20261229k"></script>
 <script src="gmview.js?v=20261229a"></script>
 <script src="cstore-labor.js?v=20261226t"></script>
-<script src="csplan.js?v=20261229e"></script>
+<script src="csplan.js?v=20261229pay"></script>
 <script src="cstore-forecast.js?v=20261226t"></script>
 <script src="cardsort.js?v=20261229b" onerror="this.remove()"></script>
 <script src="org.js?v=20261229g"></script>
@@ -2941,7 +2941,7 @@ function syncEmployeeWatch() {
 <!-- Version badge: bump LEADMI_VERSION with every change merged to main, so anyone can check they have the latest after a refresh -->
 <div id="verBadge" style="position:fixed;right:8px;bottom:6px;z-index:100000;font:600 10px/1.4 system-ui,sans-serif;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px;opacity:.85;pointer-events:auto;cursor:default;"></div>
 <script>
-window.LEADMI_VERSION = "221";
+window.LEADMI_VERSION = "222";
 (function () {
   const files = [...document.scripts].map(s => (s.getAttribute("src") || "").match(/^([\w.-]+\.js)\?v=(\w+)/)).filter(Boolean).map(m => m[1] + " " + m[2]);
   const el = document.getElementById("verBadge");

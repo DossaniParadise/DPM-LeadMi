@@ -92,8 +92,8 @@
      BK's hourly rates come from RTI payroll. canSeePay (index.html) says who sees it. The rows other people read (copies, below) don't have it. */
   const seesPay = () => { try { return typeof canSeePay === "function" && canSeePay(); } catch (e) { return false; } };
   const payOf = r => !seesPay() ? "" : r.r > 0 ? `<span>$${(+r.r).toFixed(2)}</span>` : r.y > 0 ? `<span class="tmtip" tabindex="0" data-tip="$${Math.round(r.y).toLocaleString("en-US")} a year">salary</span>` : "";
-  // what a store's Director and District Manager may read: never the hourly rate (r), salary (y) or home ZIP (z)
-  // pay: the copy for that store's admins, with r and y
+  // what everyone at a store may read: never the hourly rate (r), salary (y) or home ZIP (z)
+  // pay: the copy for that store's admins, Director and District Manager, with r and y
   function copies(hr, pay) {
     const g = group(hr); Object.keys(g).forEach(c => { g[c] = g[c].map(r => Object.assign({ l: r.l, f: r.f, d: r.d || "", h: r.h || "", n: r.n || "" }, pay && r.r ? { r: r.r } : {}, pay && r.y ? { y: r.y } : {})); }); return g;
   }
