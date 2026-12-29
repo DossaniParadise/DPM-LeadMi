@@ -1333,7 +1333,7 @@
           <div><span class="lbl">Date of hire</span>${edit ? `<input type="date" data-bf="hired" data-eid="${esc(p.eid)}" value="${esc(d.hired || (hrD && hrD.n) || "")}"${!d.hired && hrD && hrD.n ? ' class="from-hr"' : ""}>` : hireCell(p, M.trackFrom)}</div></div>
         ${edit && !d.hired ? (hrD && hrD.n ? `<div class="stf-note"><span tabindex="0" data-tip="${esc(LMHR.tip(hrD))}">From HR report</span>. Type over it to correct it here; clear it to go back to the HR date.</div>` : p.firstSeen ? `<div class="stf-note">${hireCell(p, M.trackFrom)}</div>` : "") : ""}
         <span class="lbl">Mentor</span>${val("mentor", `<input type="text" list="${listId}" data-bf="mentor" data-eid="${esc(p.eid)}" value="${esc(d.mentor || "")}" placeholder="Mentor">`)}
-        <span class="lbl">Comments</span>${LMComments.box(who(p))}
+        ${LMComments.sees(who(p), G.session()) ? `<span class="lbl">Comments</span>${LMComments.box(who(p))}` : ""}
         ${d.at ? `<div class="stf-note" style="margin-top:8px">Last edit: ${esc(d.by || "")} · ${esc(new Date(d.at).toLocaleDateString())}</div>` : ""}
       </div>`;
     };
