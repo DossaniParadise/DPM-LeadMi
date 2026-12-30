@@ -309,21 +309,31 @@
      have brought GAP or more customers, going by the middle count for each hour on the store's other days in the file. With under 3 other days to go by,
      each blank hour stands for the quieter of the two hours beside the hole. A slow night hour or an early close stays. */
   const GAP = 10;
-  function csHole(H, others) {
-    const busy = H.flatMap((v, h) => v ? [h] : []); let most = 0;
+  function csHole(H, others) {   // -> the blank hours that make up a hole, [] when there's none
+    const busy = H.flatMap((v, h) => v ? [h] : []), out = [];
     for (let k = 1; k < busy.length; k++) {
       const a = busy[k - 1], b = busy[k]; let lost = 0;
       for (let h = a + 1; h < b; h++) { const v = others.map(o => o[h]).sort((x, y) => x - y), m = v.length >> 1; lost += v.length < 3 ? Math.min(H[a], H[b]) : v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }
-      most = Math.max(most, lost);
+      if (lost >= GAP) for (let h = a + 1; h < b; h++) out.push(h);
     }
-    return most >= GAP;
+    return out;
+  }
+  /* A day with a hole is still counted when most of it is there: each blank hour gets the store's usual count for that hour (the middle one of its complete days,
+     the same weekday when it has 3), and the day is marked with how much of it is a guess. It's left out when the guess would be more than what was counted, or
+     when the day still comes out under 70% of a usual one, since then more than the blank hours is missing. */
+  const LOW = 0.7;
+  function csFill(H, hole, iso, days) {   // days: [[iso, hours]], the store's complete days
+    const wd = d => new Date(d + "T12:00:00Z").getUTCDay(), same = days.filter(([d]) => wd(d) === wd(iso)), L = (same.length >= 3 ? same : days).map(x => x[1]); if (L.length < 3) return null;
+    const mid = a => { a.sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }, sum = A => A.reduce((a, v) => a + v, 0);
+    const got = sum(H), e = Math.round(hole.reduce((a, h) => a + mid(L.map(o => o[h])), 0));
+    return e <= got && got + e >= LOW * mid(L.map(sum)) ? e : null;
   }
   const isDayHours = h => ["store", "date", "hour starting", "transactions"].every(x => h.includes(x));
   function csDayHours(rows, codeOf) {
     const hi = rows.slice(0, 10).findIndex(r => isDayHours((r || []).map(norm))); if (hi < 0) return null;
     const h = rows[hi].map(norm), c = { store: h.indexOf("store"), date: h.indexOf("date"), hour: h.indexOf("hour starting"), n: h.indexOf("transactions") };
     const hourOf = v => { const m = v.match(/^(\d{1,2})(?::00)?\s*([ap])m$/i); return m ? (+m[1] >= 1 && +m[1] <= 12 ? +m[1] % 12 + (/p/i.test(m[2]) ? 12 : 0) : -1) : /^([01]?\d|2[0-3])$/.test(v) ? +v : -1; };
-    const by = new Map(), strangers = new Set(), docs = {}, spans = {}, stores = new Set(), left = { partial: 0, empty: 0, holes: [] }; let bad = 0, dupes = 0, total = 0, days = 0, from = "", to = "";
+    const by = new Map(), strangers = new Set(), docs = {}, spans = {}, stores = new Set(), left = { partial: 0, empty: 0, holes: [] }, filled = []; let bad = 0, dupes = 0, total = 0, days = 0, from = "", to = "";
     for (let k = hi + 1; k < rows.length; k++) {
       const r = rows[k] || [], cell = j => String(r[c[j]] == null ? "" : r[c[j]]).trim(); if (r.every(v => !String(v == null ? "" : v).trim())) continue;
       const name = cell("store"), iso = isoDate(r[c.date]), hour = hourOf(cell("hour")), n = cell("n").replace(/,/g, "");
@@ -332,16 +342,20 @@
       const id = code + "|" + iso, H = by.get(id) || by.set(id, Array(24).fill(null)).get(id); if (H[hour] != null) dupes++; H[hour] = +n || 0;
     }
     const full = {}; by.forEach((H, id) => { if (!H.includes(null) && H.some(v => v)) (full[id.split("|")[0]] = full[id.split("|")[0]] || []).push(H); });
+    const holes = new Map(), good = {};
+    by.forEach((H, id) => { const [code, iso] = id.split("|"); if (H.includes(null) || !H.some(v => v)) return; const x = csHole(H, full[code].filter(o => o !== H)); if (x.length) holes.set(id, x); else (good[code] = good[code] || []).push([iso, H]); });
     by.forEach((H, id) => {
       const [code, iso] = id.split("|"), y = iso.slice(0, 4), md = iso.slice(5), t = H.reduce((a, v) => a + (v || 0), 0);
       if (H.includes(null)) { left.partial++; return; } if (!t) { left.empty++; return; }
-      if (csHole(H, full[code].filter(o => o !== H))) { left.holes.push({ code, iso }); return; }
+      const e = holes.has(id) ? csFill(H, holes.get(id), iso, good[code] || []) : 0; if (e == null) { left.holes.push({ code, iso }); return; }
+      if (e) filled.push({ code, iso, e });
       const put = (key, what) => docs[key] || (docs[key] = Object.assign({ store: code, year: y, cs: true }, what));
-      put(code + "_" + y, { days: {} }).days[md] = { t }; put(code + "_" + y + "_hours", { hours: {} }).hours[md] = H.map(v => v || "").join(",");
+      put(code + "_" + y, { days: {} }).days[md] = { t: t + e, e };   // e: always there, so loading a corrected day clears an old guess
+      if (!e) put(code + "_" + y + "_hours", { hours: {} }).hours[md] = H.map(v => v || "").join(",");
       const s = spans[code] || (spans[code] = { from: iso, to: iso }); if (iso < s.from) s.from = iso; if (iso > s.to) s.to = iso;
       stores.add(code); total += t; days++; if (!from || iso < from) from = iso; if (!to || iso > to) to = iso;
     });
-    return { docs, stores: [...stores], strangers: [...strangers], spans, left, bad, dupes, total, days, from, to };
+    return { docs, stores: [...stores], strangers: [...strangers], spans, left, filled, bad, dupes, total, days, from, to };
   }
   /* Paycom's Time Detail Report, one row per C-store punch, as it downloads
      -> {docId: {store, year, cs, people: {key: "Last, First"}, punches: {"MM-DD": "key,in,out,hours,role,pay;..."}}}, one record per store per year.
@@ -652,7 +666,8 @@
     if (P.strangers.length) warn.push(`Left out, because they aren't C-stores in FindMi: ${esc(P.strangers.join(", "))}.`);
     if (P.left.partial) warn.push(`${n(P.left.partial)} store-days don't have all 24 hours and were left out, so no day counts too low.`);
     if (P.left.empty) warn.push(`${n(P.left.empty)} store-days have no transactions at all and were left out.`);
-    if (P.left.holes.length) warn.push(`<details><summary>${n(P.left.holes.length)} ${P.left.holes.length === 1 ? "store-day has" : "store-days have"} no counts for hours that are normally busy, so the register data looks incomplete. ${P.left.holes.length === 1 ? "It was" : "They were"} left out, so no day counts too low.</summary><div style="padding:4px 0 0 14px;">${P.left.holes.slice(0, 30).map(x => esc(storeName(x.code)) + " · " + dLabel(x.iso)).join("<br>")}${P.left.holes.length > 30 ? "<br>and " + n(P.left.holes.length - 30) + " more" : ""}</div></details>`);
+    if (P.filled.length) warn.push(`${n(P.filled.length)} ${P.filled.length === 1 ? "store-day is" : "store-days are"} missing an hour or more in CStorePro. Those hours use the store's usual count, about ${n(P.filled.reduce((a, x) => a + x.e, 0))} transactions in all, and weeks with them say "About".`);
+    if (P.left.holes.length) warn.push(`<details><summary>${n(P.left.holes.length)} ${P.left.holes.length === 1 ? "store-day has" : "store-days have"} too many hours missing to fill in. ${P.left.holes.length === 1 ? "It was" : "They were"} left out, so no day counts too low.</summary><div style="padding:4px 0 0 14px;">${P.left.holes.slice(0, 30).map(x => esc(storeName(x.code)) + " · " + dLabel(x.iso)).join("<br>")}${P.left.holes.length > 30 ? "<br>and " + n(P.left.holes.length - 30) + " more" : ""}</div></details>`);
     if (P.bad) warn.push(`${n(P.bad)} rows had no store, date or hour, or a count that isn't a number, and were skipped.`);
     if (P.dupes) warn.push(`${n(P.dupes)} repeated rows in the file were skipped, so only one copy was kept.`);
     return `<div class="simp-file"><span class="k">C-store counts</span><span>${esc(P.file)}<br>

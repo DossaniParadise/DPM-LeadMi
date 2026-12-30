@@ -157,7 +157,7 @@ test("counts by day and hour join the daily sales, and a day with hours missing 
   const AP = Array.from({ length: 24 }, (_, h) => (h % 12 || 12) + (h < 12 ? "AM" : "PM")), H = ["Store", "Date", "Day", "Hour starting", "Transactions"];
   const day = (d, f, s) => AP.map((x, h) => [s || "PQS #05 - Hope", d, "", x, f(h)]), rows = [H].concat(day("2026-01-05", h => h < 5 ? "" : "10"), day("2026-01-06", () => "1").slice(1), day("2026-01-07", () => ""), day("2026-01-08", () => 2, "Burger King Hope"), [["PQS #05 - Hope", "2026-01-05", "", "25PM", "3"]]);
   const r = S.csDayHours(rows, C.codeByName);
-  assert.deepEqual(r.docs, { PQS05_2026: { store: "PQS05", year: "2026", cs: true, days: { "01-05": { t: 190 } } }, PQS05_2026_hours: { store: "PQS05", year: "2026", cs: true, hours: { "01-05": ",,,,," + Array(19).fill(10).join(",") } } });
+  assert.deepEqual(r.docs, { PQS05_2026: { store: "PQS05", year: "2026", cs: true, days: { "01-05": { t: 190, e: 0 } } }, PQS05_2026_hours: { store: "PQS05", year: "2026", cs: true, hours: { "01-05": ",,,,," + Array(19).fill(10).join(",") } } });
   assert.deepEqual([r.left, r.bad, r.strangers, r.days, r.total], [{ partial: 1, empty: 1, holes: [] }, 1, ["Burger King Hope"], 1, 190]);
   assert.equal(S.isSales([[H]]), true); assert.deepEqual(S.csSheets([[HEAD, row("PQS #05 - Hope", "2026-01-05", 1000)], rows], C.codeByName).map(x => x.kind), ["cstore", "cstoreHours"]);
 });
@@ -165,15 +165,18 @@ test("a week shows its transactions only when nearly every store-day has a count
   const wk = n => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-01-05", k), k < n ? { i: 100, s: "", t: 50 } : { i: 100, s: "" }]));
   assert.deepEqual([[7, 7], [7, 6], [7, 0], [1, 0]].map(([a, b]) => V.together({ A: wk(a), B: wk(b) }, ["A", "B"], "2026-01-05").counted), [true, true, false, false]);
 });
-test("a day with a hole in its busy hours is left out, and slow nights and early closes stay", () => {
+test("a day with a hole in its busy hours is filled in and marked, or left out when too much is gone; slow nights and early closes stay", () => {
   const rows = [["Store", "Date", "Hour starting", "Transactions"]], put = (d, f, s) => { for (let h = 0; h < 24; h++) rows.push([s || "PQS #05 - Hope", d, h, f(h) || ""]); };
   const usual = h => h < 5 ? 2 : 20;
   for (let k = 5; k < 10; k++) put("2026-01-0" + k, usual);
   put("2026-01-10", h => h > 6 && h < 12 ? 0 : usual(h)); put("2026-01-11", h => h === 8 ? 0 : usual(h)); put("2026-01-12", h => h > 0 && h < 5 ? 0 : usual(h)); put("2026-01-13", h => h > 17 ? 0 : usual(h));
   put("2026-01-10", h => h > 6 && h < 12 ? 0 : 20, "Scarborough Travel Stop");
   const r = S.csDayHours(rows, C.codeByName);
-  assert.deepEqual(r.left.holes, [{ code: "PQS05", iso: "2026-01-10" }, { code: "PQS05", iso: "2026-01-11" }, { code: "STS", iso: "2026-01-10" }]);
-  assert.deepEqual([Object.keys(r.docs.PQS05_2026.days), Object.keys(r.docs.PQS05_2026_hours.hours)], Array(2).fill(["01-05", "01-06", "01-07", "01-08", "01-09", "01-12", "01-13"])); assert.equal(r.docs.STS_2026, undefined);
+  assert.deepEqual([r.left.holes, r.filled], [[{ code: "STS", iso: "2026-01-10" }], [{ code: "PQS05", iso: "2026-01-10", e: 100 }, { code: "PQS05", iso: "2026-01-11", e: 20 }]]);
+  assert.deepEqual([r.docs.PQS05_2026.days["01-10"], r.docs.PQS05_2026.days["01-11"], r.docs.PQS05_2026.days["01-12"].e], [{ t: 390, e: 100 }, { t: 390, e: 20 }, 0]);
+  put("2026-01-14", h => h > 6 && h < 20 ? 0 : usual(h)); put("2026-01-15", h => h === 8 ? 0 : usual(h) / 2);
+  assert.deepEqual(S.csDayHours(rows, C.codeByName).left.holes.filter(x => x.code === "PQS05").map(x => x.iso), ["2026-01-14", "2026-01-15"], "more guess than count, and a day that's low in its other hours too");
+  assert.deepEqual(Object.keys(r.docs.PQS05_2026_hours.hours), ["01-05", "01-06", "01-07", "01-08", "01-09", "01-12", "01-13"], "the hour-by-hour record keeps complete days only"); assert.equal(r.docs.STS_2026, undefined);
 });
 test("approvals and a different home store are kept apart from the punches, without approver names or codes", () => {
   const H = ["Lastname", "Firstname", "Pay Class", "InPunchTime", "OutPunchTime", "EarnCode", "EarnHours", "Employee Approved", "Supervisor Approved", "Home Store Desc", "Dist Department Desc", "Dist Store Desc"];
@@ -206,7 +209,7 @@ test("C-stores show transactions, never dollars, and say so when a week has no c
     assert.match(seen[0], /class="pill info tmtip"[^>]*data-rank="transactions" data-rankv="2100"[^>]*>2,100</, "a badge that sorts by the week's total"); assert.match(seen[1], /2,100/); assert.match(seen[2], /No transaction counts for this week/); assert.match(seen[3], /no count for this week/);
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
-test("a store's card sorts by seven average days when a day is missing, and money orders by how many more or fewer than last year", async () => {
+test("a store's card sorts by its counted days plus an average day when a day is missing, and money orders by how many more or fewer than last year", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), days = (mon, t, mc, skip) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, lo: 1, li: 1, mc, ma: 5, mf: 1, s: "" }, k === skip ? {} : { t })]));
   const docs = { PQS01_2026: { days: days("2026-12-14", 100, 1) }, PQS01_2025: { days: days("2025-12-15", 125, 2) }, PQS02_2026: { days: days("2026-12-14", 90, 6, 3) }, PQS02_2025: { days: days("2025-12-15", 90, 4) }, PQS02_traffic: { traffic: { a: { from: "2026-06-23", to: "2026-12-20", h: Array(24).fill(181 * 5) } } } };
   const span = { from: "2025-01-01", to: "2026-12-20" }, stores = { PQS01: span, PQS02: span }, was = globalThis.FS;
@@ -217,7 +220,7 @@ test("a store's card sorts by seven average days when a day is missing, and mone
   try { for (const c of Object.keys(stores)) out[c] = [...(await card(c)).matchAll(/class="pill (\w+)[^>]*?data-rank="([^"]+)" data-rankv="([^"]+)"[^>]*>([^<]+)</g)].map(m => m.slice(1)); }
   finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
   assert.deepEqual(out.PQS01.map(x => x.slice(1)), [["transactions", "700", "700"], ["transactions vs ly", "-20", "−20%"], ["orders", "7", "7"], ["orders vs ly", "-7", "−7"]]);
-  assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "840", "About 840"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"]]);
+  assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "660", "About 660"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"]]);
 });
 test("a store with no past weeks at all doesn't blank the others' week, but one missing week out of a few does", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), mon = "2026-02-02", codes = ["PQS01", "PQS02", "PQS03"], docs = {}, span = { from: "2025-06-23", to: "2026-12-20" }, stores = Object.fromEntries(codes.map(c => [c, span]));
@@ -230,5 +233,18 @@ test("a store with no past weeks at all doesn't blank the others' week, but one 
   try {
     const h = await fresh(); assert.match(h, /480/); assert.match(h, /7 days of transactions missing/);
     docs.PQS02_traffic = weeks("2026-02-09"); assert.match(await fresh(), /No transaction counts for this week/);
+  } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
+});
+test("a filled-in day says About, and a blank that's there for good says why", async () => {
+  const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), wk = (mon, f) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, mc: 0, ma: 0, s: "" }, f(k))]));
+  const docs = { PQS01_2026: { days: wk("2026-12-14", k => k ? { t: 100, e: 0 } : { t: 100, e: 10 }) }, PQS01_2025: { days: wk("2025-12-15", () => ({ t: 140 })) }, PQS02_2026: { days: wk("2026-12-14", () => ({ t: 50 })) }, PQS03_2026: { days: wk("2026-12-14", () => ({ t: 60 })) }, PQS03_2025: { days: wk("2025-12-15", k => k === 6 ? { s: "z", i: 0 } : {}) } };
+  const span = { from: "2024-01-01", to: "2026-12-20" }, stores = { PQS01: span, PQS02: { from: "2026-07-07", to: "2026-12-20" }, PQS03: span }, was = globalThis.FS;
+  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-20", stores, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores } }; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
+  delete require.cache[require.resolve("../cstore-sales.js")]; const F = require("../cstore-sales.js"), card = code => new Promise(res => F.fill({ querySelectorAll: () => [{ dataset: { cssales: "card", codes: code }, closest: () => null, set innerHTML(h) { res(h); } }] }));
+  try {
+    const [a, b, c, d] = await Promise.all(["PQS01", "PQS02", "PQS03", "PCW01"].map(card));
+    assert.match(a, />About 700</); assert.match(a, /About 10 of this is the usual count/); assert.match(a, />−29%</); assert.match(a, />Same</, "none sold either year is still a count"); assert.doesNotMatch(a, /missing<|avg/);
+    assert.equal(b.match(/>Not open then</g).length, 2); assert.match(c, />No counts then</); assert.match(c, />Days missing then</); assert.match(d, /CStorePro has no traffic for this location/);
+    assert.doesNotMatch([b, c].join().replace(/data-tip="[^"]*"/g, "").match(/<span class="tmtip"[^>]*>[^<]*/g).join(), /"[^"]*"[^>]*>[^<]*\d/, "no digits, or the card would sort by them");
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
