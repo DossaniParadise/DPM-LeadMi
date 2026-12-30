@@ -23,13 +23,13 @@
   // nol, nom: days with sales but no lottery or money order report loaded.
   // tgaps counts days without a transaction count. It's separate from the dollar gaps: a day can have one without the other.
   function week(days, mon, len = 7) {   // len: only the first so many days, for a week still going
-    const w = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, late: 0 };
+    const w = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, late: 0 };
     const at = k => (days || {})[add(mon, k)], missed = x => !!x && (x.s === "z" || x.s === "n");
     for (let k = 0; k < len; k++) {
       const x = at(k);
       if (!x || x.i == null || missed(x)) w.gaps++;
       else if (x.s === "c") { let b = k - 1; while (missed(at(b))) b--; if (b < -1 || k === 0) w.late++; else w.gaps -= k - 1 - b; }   // the missed days' money is in this week after all, unless some were last week's
-      if (!x || !x.t) w.tgaps++;
+      if (!x || !x.t) w.tgaps++; else w.e += +x.e || 0;   // e: how much of the day's count fills in hours CStorePro is missing (sales.js, csFill)
       if (x && x.i != null) { if (x.lo == null) w.nol++; if (x.ma == null) w.nom++; }
       if (x) KEYS.forEach(j => w[j] += +x[j] || 0);
     }
@@ -38,10 +38,10 @@
   // several stores' week together, and the change from last year over the stores with both weeks complete
   // W: { code: { Monday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
   function together(byCode, codes, mon, len = 7, W) {
-    const t = { t: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };   // mnow, mwas: money orders sold
+    const t = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };   // mnow, mwas: money orders sold
     codes.forEach(c => {
       const w = week(byCode[c], mon, len); if (w.gaps === len && w.tgaps === len) return;
-      const y = week(byCode[c], lastYear(mon), len); t.n++; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
+      const y = week(byCode[c], lastYear(mon), len); t.n++; t.e += w.e; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
       if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } }
       const was = y.tgaps ? len === 7 && ((W || {})[c] || {})[lastYear(mon)] : y.t;
       if (!w.tgaps && was > 0) { t.tnow += w.t; t.twas += was; t.tcompared++; }
@@ -66,7 +66,7 @@
     const h = Array(7).fill(0), dates = [], per = [];   // h: Monday first
     codes.forEach(c => {
       const sum = Array(7).fill(0), n = Array(7).fill(0), mine = [];
-      Object.entries((byCode || {})[c] || {}).forEach(([iso, x]) => { if (!(x.t > 0) || iso < from || iso > to) return; const k = (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7; sum[k] += +x.t; n[k]++; mine.push(iso); });
+      Object.entries((byCode || {})[c] || {}).forEach(([iso, x]) => { if (!(x.t > 0) || x.e || iso < from || iso > to) return; const k = (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7; sum[k] += +x.t; n[k]++; mine.push(iso); });
       if (n.some(v => !v)) return;
       sum.forEach((v, k) => h[k] += v / n[k]); per.push(mine.length); dates.push(...mine);
     });
@@ -147,9 +147,21 @@
   const tile = (l, v, s) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   const avgTile = t => tile("Transactions a day", nf.format(t.day), `average, ${day(t.from)} to ${day(t.to)}`);
   /* Badges on the cards, like Bench Plan's. rank: what cardsort.js sorts a District Manager's stores by, v: the number.
-     A store with a day missing shows an estimate, its average day times 7, so its number and its place line up with the stores that have a full week. */
+     A store with a day missing shows an estimate, its counted days plus its average day for each missing one, so its number and its place line up with the stores that have a full week. */
   const badge = (text, tone, tip, rank, v) => `<span class="pill ${tone} tmtip" style="text-decoration:none" tabindex="0"${rank ? ` data-rank="${rank}" data-rankv="${v}"` : ""} data-tip="${esc(tip)}">${text}</span>`;
-  const countBadge = (n, tip, rank) => badge(nf.format(n), "info", tip, rank, n);
+  const about = t => (t.e ? "About " : "") + nf.format(t.t), guess = t => t.e ? `\nCStorePro is missing some hours. About ${nf.format(t.e)} of this is the usual count for those hours.` : "";
+  const countBadge = (n, tip, rank, text) => badge(text || nf.format(n), "info", tip, rank, n);
+  // Why a store's line is blank, when it won't fill in by itself. No digits in the words: cardsort.js would sort by them.
+  const says = (text, tip) => `<span class="tmtip" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
+  function why(what, t, codes, D, I, mon) {
+    if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = ((I.stores || {})[c] || {}).from || "", ly = lastYear(mon), days = n => `${n} ${n === 1 ? "day" : "days"}`;
+    if (from > add(ly, 6)) return says("Not open then", `This store's first sales in CStorePro are from ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
+    if (what === "t") return t.tgaps ? says("Days missing", `CStorePro has too little for ${days(t.tgaps)} of this week, so it can't be compared fairly.`) : says("No counts then", "CStorePro has no complete transaction count for this store for the same week last year.");
+    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : "";
+  }
+  const unentered = t => t.gaps ? `\n${t.gaps} ${t.gaps === 1 ? "day isn't" : "days aren't"} entered in CStorePro, so this may be low.` : "";
+  // a store the CStorePro files don't cover, like the car washes
+  const absent = I => Object.keys(I.stores || {}).length ? `<div class="foot"><span>CStorePro has no traffic for this location</span></div>` : NONE;
   const lyBadge = (v, tip, rank) => badge(pct(v), root.LMTone ? root.LMTone.ly(v) : "na", tip, rank, Math.round(v * 100));
   // One store sells too few money orders for a percent, so its badge is how many more or fewer than last year. It gets a color only from FEW up.
   function ordersBadge(t, tip) {
@@ -160,6 +172,7 @@
   // a card's lines, always these four: a count and how it compares with last year (dmcard.js)
   const lines = (tx, txLy, mo, moLy) => root.LMDmCard ? root.LMDmCard.lines([["Transactions", tx], ["vs last year", txLy], ["Money orders", mo], ["vs last year", moLy]], "far") : [tx, txLy, mo, moLy].join(" ");
   const avgBadge = (t, codes) => (badge(`About ${nf.format(t.day * 7)}`, "info", `An estimate for a week, not a count: the average day (${nf.format(t.day)}, ${day(t.from)} to ${day(t.to)}) times 7.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`, "transactions", t.day * 7));
+  const partBadge = (t, avg) => { const v = t.t + avg.day * t.tgaps; return badge(`About ${nf.format(v)}`, "info", `An estimate: ${nf.format(t.t)} counted, plus the store's average day (${nf.format(avg.day)}) for each of the ${t.tgaps} missing.\n${COVERS}`, "transactions", v); };
   const COVERS = "Counts purchases with something other than gas in them. Lottery is included. Pay-at-the-pump and gas-only customers aren't counted.";
   const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], VIEW = "leadmi_cs_chart";
@@ -189,7 +202,7 @@
   /* A week picked with the back and forward buttons (saleswhen.js), beside the same week in past years. A week still going is
      compared over the days loaded so far; a week still to come is blank, with the past years filled in. */
   async function weekHtml(kind, codes, I, mon, to) {
-    const mine = codes.filter(c => (I.stores || {})[c]); if (!mine.length) return NONE;
+    const mine = codes.filter(c => (I.stores || {})[c]); if (!mine.length) return absent(I);
     const ly = lastYear(mon), ly2 = lastYear(ly), D = await load(mine, [mon, ly, ly2].flatMap(m => [m, add(m, 6)]).map(d => d.slice(0, 4)));
     const len = Math.max(0, Math.min(7, Math.round((Date.parse(to) - Date.parse(mon)) / 864e5) + 1)), now = root.LMSalesWhen.thisWeek(), ahead = mon > now;
     const lyLen = Math.max(0, Math.min(7, Math.round((Date.parse(to) - Date.parse(ly)) / 864e5) + 1));   // a year ahead, "last year" is a week still going
@@ -198,17 +211,17 @@
     // weeks for at all (Riverfront) doesn't hold back the others, but still counts as days missing.
     [[a, mon, len], [b, ly, lyLen], [c, ly2, 7]].forEach(([t, m, n]) => {
       if (n < 7 || t.counted) return; const L = mine.filter(x => week(D[x], m).gaps < 7), have = L.map(x => (W[x] || {})[m]).filter(v => v > 0);
-      const late = L.filter(x => Object.keys(W[x] || {}).length); if (have.length && late.length - have.length <= 0.1 * late.length) { t.t = have.reduce((x, v) => x + v, 0); t.tgaps = 7 * (L.length - have.length); t.counted = true; }
+      const late = L.filter(x => Object.keys(W[x] || {}).length); if (have.length && late.length - have.length <= 0.1 * late.length) { t.t = have.reduce((x, v) => x + v, 0); t.e = 0; t.tgaps = 7 * (L.length - have.length); t.counted = true; }
     });
-    const dash = "–", T = t => t.counted ? nf.format(t.t) : dash, when = m => root.LMSalesWhen.span(m);
+    const dash = "–", T = t => t.counted ? about(t) : dash, when = m => root.LMSalesWhen.span(m);
     const M = t => t.n && !t.nom && t.gaps < 7 * t.n ? nf.format(t.mc) : dash, mo = a.mwas > 0 ? a.mnow / a.mwas - 1 : null;   // traffic, so how many were sold, not how much
     const state = ahead ? "still to come" : !len ? "not loaded yet" : len < 7 ? `loaded through ${day(to)}` : "", soFar = lyLen && lyLen < 7 ? `, through ${day(to)}` : "";
     const some = n => n < codes.length ? `\nCompared at ${n} of ${codes.length} stores, the ones with ${len < 7 ? "the same days" : "both weeks"} complete.` : "", seen = a.counted || b.counted || c.counted;
     if (kind === "card") {
       const tip = (l, f, n) => `${l} vs the same week last year, ${when(ly)}${soFar}.${b.n && f(b) !== dash ? `\n${f(b)} last year.` : ""}${c.n && f(c) !== dash ? `\n${f(c)} two years ago.` : ""}${some(n)}`;
       const past = (f, v, rank) => b.n && f(b) !== dash ? badge(`${f(b)} last year`, "na", `${when(ly)}${soFar}.`, rank, v) : "";
-      const L = lines(a.counted ? countBadge(a.t, `${when(mon)}.\n${COVERS}`, "transactions") : "", a.counted && a.tvs != null ? lyBadge(a.tvs, tip("Transactions", T, a.tcompared), "transactions vs ly") : past(T, b.t, "transactions last year"),
-        a.n && M(a) !== dash ? countBadge(a.mc, `${when(mon)}.\nHow many money orders were sold.`, "orders") : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M, b.mc, "orders last year"));
+      const L = lines(a.counted ? countBadge(a.t, `${when(mon)}.\n${COVERS}${guess(a)}`, "transactions", about(a)) : "", a.counted && a.tvs != null ? lyBadge(a.tvs, tip("Transactions", T, a.tcompared), "transactions vs ly") : past(T, b.t, "transactions last year") || why("t", a, codes, D, I, mon),
+        a.n && M(a) !== dash ? countBadge(a.mc, `${when(mon)}.\nHow many money orders were sold.${unentered(a)}`, "orders") : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M, b.mc, "orders last year") || why("m", a, codes, D, I, mon));
       return L + (seen ? missingLine(a.n ? a.tgaps : 0, "transactions") : NOCOUNT) + (state && !ahead ? `<div class="foot"><span>${state[0].toUpperCase() + state.slice(1)}</span></div>` : "");
     }
     const sub = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || state || "&nbsp;", Y = t => t.n ? t : null;
@@ -216,7 +229,7 @@
     const rows = [seen && ["Transactions", T, a.counted ? a.tvs : null], ["Money orders sold", M, mo]].filter(Boolean);
     const table = `<div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">${ahead ? "Week to come" : "Compared with past years"}</th><th>${day(mon)} to ${day(add(mon, 6))}</th><th>vs last year</th><th>Last year</th><th>2 years ago</th></tr></thead><tbody>${rows.map(([l, f, ch]) => `<tr><td class="l">${l}</td><td>${past(f, a)}</td><td>${vs(ch, "") || dash}</td><td>${past(f, b)}</td><td>${past(f, c)}</td></tr>`).join("")}</tbody></table></div>`;
     // day by day, beside the same weekday last year where last year's days are loaded
-    const at = (m, k) => mine.reduce((s, x) => { const v = +(D[x][add(m, k)] || {}).t; return v > 0 ? (s || 0) + v : s; }, null), cell = v => v == null ? dash : nf.format(v);
+    const at = (m, k) => mine.reduce((s, x) => { const d = D[x][add(m, k)] || {}; return d.t > 0 ? { t: (s ? s.t : 0) + +d.t, e: (s ? s.e : 0) + (+d.e || 0) } : s; }, null), cell = v => v == null ? dash : about(v);
     const col = [[mon, "Transactions"], [ly, "Last year"], [ly2, "2 years ago"]];   // the same columns every week, so nothing moves
     const daily = col.some(([m]) => DAYS.some((n, k) => at(m, k) != null)) ? `<div class="htbl" style="margin-top:12px"><table class="hst cs-weeks hfix"><thead><tr><th class="l">Day</th>${col.map(x => `<th>${x[1]}</th>`).join("")}</tr></thead><tbody>${DAYS.map((n, k) => `<tr><td class="l">${n.slice(0, 3)} ${day(add(mon, k))}</td>${col.map(([m]) => `<td>${cell(at(m, k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "";
     const older = (l, t, m, more) => tile("Transactions " + l, past(T, t), past(T, t) !== dash ? when(m) + more : "no count loaded");
@@ -224,32 +237,34 @@
     return `<div class="strip" style="margin-top:10px">${tiles.join("")}</div>
       <div class="sub" style="margin:0 0 10px">${when(mon)}${state ? ", " + state : ""}.${len && len < 7 ? " Compared with the same days last year." : ""} ${COVERS}${b.n && soFar ? ` Last year is loaded through ${day(to)}.` : ""}${b.n && b.nom ? " Last year's money orders aren't loaded in full." : ""}</div>${table}${daily}`;
   }
+  // "Last week" only when it is: with older counts it's the newest full week loaded, and says where they stop
+  const newest = (mon, to) => !root.LMSalesWhen || mon >= add(root.LMSalesWhen.thisWeek(), -7) ? `Last week, ${span(mon)}` : `Newest full week loaded, ${span(mon)}. Counts stop at ${day(to)}`;
   async function html(kind, codes) {
     const at = root.LMSalesWhen && !(root.LMGm && root.LMGm.on()) ? root.LMSalesWhen.week() : null;   // a GM's page has no week buttons
     const I = await index(), to = through(await whole()); if (at && to && at !== lastWeek(to)) return weekHtml(kind, codes, I, at, to);
     const mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
-      const t = addUp(await traffic(codes)); if (!t) return NONE;
+      const t = addUp(await traffic(codes)); if (!t) return absent(I);
       return kind === "card" ? lines(avgBadge(t, codes)) + `<div class="foot"><span>An average week</span></div>` : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${chart(t, null, codes)}`;
     }
     const mon = lastWeek(to);
     if (kind === "card") {
       const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, 7, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n && !avg) return NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
-      const wk = `<div class="foot"><span>Last week, ${span(mon)}</span></div>`;
-      const mo = t.n && !t.nom && (t.mc || t.mwas);
-      return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}`, "transactions") : avg ? avgBadge(avg, codes) : "",
-        t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : "",
-        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) : "") + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
+      const wk = `<div class="foot"><span>${newest(mon, to)}</span></div>`;
+      const mo = t.n && !t.nom;
+      return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}${guess(t)}`, "transactions", about(t)) : avg ? (codes.length === 1 && t.t ? partBadge(t, avg) : avgBadge(avg, codes)) : "",
+        t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : why("t", t, codes, D, I, mon),
+        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.${unentered(t)}`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) || why("m", t, codes, D, I, mon) : "") + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), W = await weekCounts(mine), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m, 7, W))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
     const back = avg ? Array.from({ length: +avg.to.slice(0, 4) - +avg.from.slice(0, 4) + 1 }, (_, k) => String(+avg.from.slice(0, 4) + k)) : [];
     const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
     const change = (v, n, none) => [vs(v, " vs last year") || none, missing(n)].filter(Boolean).join(" · ") || "&nbsp;";
-    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", nf.format(a.t), change(a.tvs, a.tgaps, "no count from last year yet")) : avg ? avgTile(avg) : ""}${tile("Money orders sold", orders(a), a.nom ? "not loaded for this week" : ordersVs(a, " vs last year") || "&nbsp;")}</div>
-      <div class="sub" style="margin:0 0 10px">${span(mon)}.${a.counted ? "" : a.t ? ` Last week is ${missing(a.tgaps)}, so its total isn't shown.` : " No transaction counts for last week."}</div>${avg ? chart(avg, wk, codes) : ""}
-      <div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">Week</th><th>Transactions</th><th>vs last year</th><th>Money orders sold</th><th>vs last year</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.tgaps ? `<div class="sub">${t.t ? missing(t.tgaps) : "no counts"}</div>` : ""}</td><td>${t.counted ? nf.format(t.t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td><td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td></tr>`).join("")}</tbody></table></div>`;
+    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", about(a), change(a.tvs, a.tgaps, "no count from last year yet")) : avg ? avgTile(avg) : ""}${tile("Money orders sold", orders(a), a.nom ? "not loaded for this week" : ordersVs(a, " vs last year") || "&nbsp;")}</div>
+      <div class="sub" style="margin:0 0 10px">${newest(mon, to)}.${a.counted ? "" : a.t ? ` That week is ${missing(a.tgaps)}, so its total isn't shown.` : " No transaction counts for that week."}</div>${avg ? chart(avg, wk, codes) : ""}
+      <div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">Week</th><th>Transactions</th><th>vs last year</th><th>Money orders sold</th><th>vs last year</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.tgaps ? `<div class="sub">${t.t ? missing(t.tgaps) : "no counts"}</div>` : ""}</td><td>${t.counted ? about(t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td><td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store traffic
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading traffic…</span></div></div>`;
