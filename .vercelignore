@@ -1,0 +1,10 @@
+# Only the page's own files and the server functions go to Vercel. Everything else in the repository stays out of the site,
+# new files included, unless it's listed here. Keep in step with _config.yml, which does the same for GitHub Pages.
+/*
+!/index.html
+!/*.js
+!/*.png
+!/favicon.ico
+!/favicon.svg
+!/site.webmanifest
+!/api
