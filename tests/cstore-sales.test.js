@@ -246,5 +246,10 @@ test("a filled-in day says About, and a blank that's there for good says why", a
     assert.match(a, />About 700</); assert.match(a, /About 10 of this is the usual count/); assert.match(a, />−29%</); assert.match(a, />Same</, "none sold either year is still a count"); assert.doesNotMatch(a, /missing<|avg/);
     assert.equal(b.match(/>Not open then</g).length, 2); assert.match(c, />No counts then</); assert.match(c, />Days missing then</); assert.match(d, /CStorePro has no traffic for this location/);
     assert.doesNotMatch([b, c].join().replace(/data-tip="[^"]*"/g, "").match(/<span class="tmtip"[^>]*>[^<]*/g).join(), /"[^"]*"[^>]*>[^<]*\d/, "no digits, or the card would sort by them");
+    const W = globalThis.LMSalesWhen, now = W.thisWeek;
+    try {
+      W.thisWeek = () => "2026-12-21"; assert.match(await card("PQS01"), />Last week, Dec 14 to Dec 20</);
+      W.thisWeek = () => "2026-12-28"; assert.match(await card("PQS01"), />Newest full week loaded, Dec 14 to Dec 20\. Counts stop at Dec 20</, "older counts aren't called last week");
+    } finally { W.thisWeek = now; }
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });

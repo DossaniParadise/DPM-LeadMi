@@ -4,7 +4,7 @@
      Fix in Paycom   punches from the last 30 days with a clock-in or clock-out missing
      Your team       who works there, by job, how long they've been with us, and comments on them (comments.js)
      Turnover        how many people left, and the average for our C-stores
-     Traffic         the same as a District Manager sees for one store (cstore-sales.js): last week against last year, transactions by hour and day, and 8 weeks
+     Traffic         the same as a District Manager sees for one store (cstore-sales.js): the newest full week against last year, transactions by hour and day, and 8 weeks
    Left to District Managers, Directors and admins: the clock-in badge, auto-filled times, shifts without a manager, experience by shift,
    Coverage. firestore.rules also keeps the punches and turnover records from a store's login.
    To give Burger King GMs a page like this, add their kind to KINDS and a page for it: on() is the only switch the rest of the app asks. */
@@ -70,7 +70,7 @@
       ${root.LMCForecast ? root.LMCForecast.slot(r.code, true) : ""}
       ${root.LMCsPlan ? root.LMCsPlan.slot(r.code) : ""}
       <div class="gmv-two"><div data-gmfix="${esc(r.code)}">${part("Fix in Paycom", sub("Loading…"))}</div><div data-gmturn="${esc(r.code)}">${part("Turnover", sub("Loading…"))}</div></div>
-      ${root.LMCSales ? part("Traffic last week", root.LMCSales.slot("panel", [r.code])) : ""}
+      ${root.LMCSales ? part("Traffic", root.LMCSales.slot("panel", [r.code])) : ""}
       ${team(jobs, r.managers, code, idOf)}</div>`;
   }
   // org.js calls this once the page is on screen

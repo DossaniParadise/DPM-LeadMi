@@ -237,6 +237,8 @@
     return `<div class="strip" style="margin-top:10px">${tiles.join("")}</div>
       <div class="sub" style="margin:0 0 10px">${when(mon)}${state ? ", " + state : ""}.${len && len < 7 ? " Compared with the same days last year." : ""} ${COVERS}${b.n && soFar ? ` Last year is loaded through ${day(to)}.` : ""}${b.n && b.nom ? " Last year's money orders aren't loaded in full." : ""}</div>${table}${daily}`;
   }
+  // "Last week" only when it is: with older counts it's the newest full week loaded, and says where they stop
+  const newest = (mon, to) => !root.LMSalesWhen || mon >= add(root.LMSalesWhen.thisWeek(), -7) ? `Last week, ${span(mon)}` : `Newest full week loaded, ${span(mon)}. Counts stop at ${day(to)}`;
   async function html(kind, codes) {
     const at = root.LMSalesWhen && !(root.LMGm && root.LMGm.on()) ? root.LMSalesWhen.week() : null;   // a GM's page has no week buttons
     const I = await index(), to = through(await whole()); if (at && to && at !== lastWeek(to)) return weekHtml(kind, codes, I, at, to);
@@ -249,7 +251,7 @@
     if (kind === "card") {
       const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, 7, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n && !avg) return NONE;
       const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
-      const wk = `<div class="foot"><span>Last week, ${span(mon)}</span></div>`;
+      const wk = `<div class="foot"><span>${newest(mon, to)}</span></div>`;
       const mo = t.n && !t.nom;
       return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}${guess(t)}`, "transactions", about(t)) : avg ? (codes.length === 1 && t.t ? partBadge(t, avg) : avgBadge(avg, codes)) : "",
         t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : why("t", t, codes, D, I, mon),
@@ -261,7 +263,7 @@
     const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
     const change = (v, n, none) => [vs(v, " vs last year") || none, missing(n)].filter(Boolean).join(" · ") || "&nbsp;";
     return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", about(a), change(a.tvs, a.tgaps, "no count from last year yet")) : avg ? avgTile(avg) : ""}${tile("Money orders sold", orders(a), a.nom ? "not loaded for this week" : ordersVs(a, " vs last year") || "&nbsp;")}</div>
-      <div class="sub" style="margin:0 0 10px">${span(mon)}.${a.counted ? "" : a.t ? ` Last week is ${missing(a.tgaps)}, so its total isn't shown.` : " No transaction counts for last week."}</div>${avg ? chart(avg, wk, codes) : ""}
+      <div class="sub" style="margin:0 0 10px">${newest(mon, to)}.${a.counted ? "" : a.t ? ` That week is ${missing(a.tgaps)}, so its total isn't shown.` : " No transaction counts for that week."}</div>${avg ? chart(avg, wk, codes) : ""}
       <div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">Week</th><th>Transactions</th><th>vs last year</th><th>Money orders sold</th><th>vs last year</th></tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.tgaps ? `<div class="sub">${t.t ? missing(t.tgaps) : "no counts"}</div>` : ""}</td><td>${t.counted ? about(t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td><td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store traffic
