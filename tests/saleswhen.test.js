@@ -3,16 +3,16 @@ const test = require("node:test"), assert = require("node:assert");
 const W = require("../saleswhen.js"), C = require("../cstore-sales.js");
 const none = () => "", at = D => iso => D[iso] || 0, fill = (D, mon, v) => { for (let k = 0; k < 7; k++) D[W.add(mon, k)] = v; return D; };
 
-test("steps by a week and a year, Monday to Monday", () => {
-  assert.deepEqual(W.steps("2026-12-21", "2024-01-01", "2026-12-21"), { backYear: "2025-12-22", back: "2026-12-14", next: "2026-12-28", nextYear: "2027-12-20" });
-  assert.equal(W.mondayOf("2026-12-27"), "2026-12-21"); assert.equal(W.mondayOf("2026-12-21"), "2026-12-21");
+test("steps by a week and a year, Sunday to Sunday", () => {
+  assert.deepEqual(W.steps("2026-12-20", "2023-12-31", "2026-12-20"), { backYear: "2025-12-21", back: "2026-12-13", next: "2026-12-27", nextYear: "2027-12-19" });
+  assert.equal(W.weekOf("2026-12-26"), "2026-12-20"); assert.equal(W.weekOf("2026-12-20"), "2026-12-20");
 });
 test("stops where the loaded sales start, and a year ahead", () => {
-  assert.deepEqual(W.steps("2024-01-08", "2024-01-03", "2026-12-21"), { backYear: "", back: "2024-01-01", next: "2024-01-15", nextYear: "2025-01-06" });
-  assert.equal(W.steps("2024-01-01", "2024-01-03", "2026-12-21").back, "");
-  const far = W.steps("2027-12-20", "2024-01-01", "2026-12-21"); assert.deepEqual([far.next, far.nextYear, far.back], ["", "", "2027-12-13"]);
-  assert.equal(W.steps("2026-12-28", "2024-01-01", "2026-12-21").nextYear, "2027-12-20", "the year button stops at the end");
-  assert.equal(W.steps("2026-12-21", "", "2026-12-21").back, "", "nothing loaded, nowhere to go back to");
+  assert.deepEqual(W.steps("2024-01-07", "2024-01-02", "2026-12-20"), { backYear: "", back: "2023-12-31", next: "2024-01-14", nextYear: "2025-01-05" });
+  assert.equal(W.steps("2023-12-31", "2024-01-02", "2026-12-20").back, "");
+  const far = W.steps("2027-12-19", "2023-12-31", "2026-12-20"); assert.deepEqual([far.next, far.nextYear, far.back], ["", "", "2027-12-12"]);
+  assert.equal(W.steps("2026-12-27", "2023-12-31", "2026-12-20").nextYear, "2027-12-19", "the year button stops at the end");
+  assert.equal(W.steps("2026-12-20", "", "2026-12-20").back, "", "nothing loaded, nowhere to go back to");
 });
 test("the week and how far away it is, in words", () => {
   assert.deepEqual(["2026-12-14", "2026-11-30", "2026-12-28"].map(W.span), ["Dec 14 – 20, 2026", "Nov 30 – Dec 6, 2026", "Dec 28, 2026 – Jan 3, 2027"]);

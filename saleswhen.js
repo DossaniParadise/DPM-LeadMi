@@ -1,13 +1,14 @@
 /* LeadMi: which week the Sales tab is showing, and the controls that step it back and forward.
    One pick for the whole tab: it stays as you open a Director, a District Manager or a store, and covers Burger Kings and C-stores alike.
+   Weeks run Sunday to Saturday; `mon` is the week's first day, a Sunday.
    No pick means the latest: this week for Burger Kings (home.js), the last full week for C-stores (cstore-sales.js).
-   Last year is always 364 days back, so Mondays line up with Mondays. Forward stops a year ahead: past that, last year hasn't happened yet either. */
+   Last year is always 364 days back, so Sundays line up with Sundays. Forward stops a year ahead: past that, last year hasn't happened yet either. */
 (function (root) {
   "use strict";
   const AHEAD = 52;   // weeks
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const mondayOf = iso => add(iso, -((new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7));
+  const weekOf = iso => add(iso, -new Date(iso + "T12:00:00Z").getUTCDay());   // the Sunday it starts on. Payroll, overtime and labor weeks start on Monday and don't use this
   const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const fmt = (iso, o) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", Object.assign({ timeZone: "UTC" }, o));
   const MD = { month: "short", day: "numeric" };
@@ -21,7 +22,7 @@
     if (!n) return "This week"; if (n === -1) return "Last week"; if (n === 1) return "Next week";
     const k = Math.abs(n), way = n < 0 ? "ago" : "ahead"; return k % 52 ? `${k} weeks ${way}` : `${k / 52} year${k === 52 ? "" : "s"} ${way}`;
   }
-  // where each button goes, or "" when there's nothing there. mon: the week on screen; first: the oldest day of sales loaded; now: this week's Monday
+  // where each button goes, or "" when there's nothing there. mon: the week on screen; first: the oldest day of sales loaded; now: this week's first day
   function steps(mon, first, now) {
     const to = n => { const m = add(mon, n * 7); return (n < 0 ? first && add(m, 6) >= first : weeksFrom(now, m) <= AHEAD) ? m : ""; };
     const end = add(now, AHEAD * 7), nextYear = to(52) || end;   // within a year of the end, the year button goes to the end
@@ -48,7 +49,7 @@
 
   /* ---------- the pick and its controls ---------- */
   let picked = null, focus = "";   // focus: the button just pressed, so the keyboard stays on it after the redraw
-  const thisWeek = () => mondayOf(today());
+  const thisWeek = () => weekOf(today());
   function css() {
     if (document.getElementById("whenCss")) return;
     const s = document.createElement("style"); s.id = "whenCss"; s.textContent = `
@@ -87,6 +88,6 @@
     const b = e.target.closest && e.target.closest("[data-when]"); if (!b || b.disabled) return false;
     picked = b.dataset.when || null; focus = b.dataset.step; return true;
   }
-  root.LMSalesWhen = { week: () => picked, set: m => { picked = m || null; }, thisWeek, mondayOf, add, span, away, steps, compare: week, sum, change, bar, show, hold, click };
+  root.LMSalesWhen = { week: () => picked, set: m => { picked = m || null; }, thisWeek, weekOf, add, span, away, steps, compare: week, sum, change, bar, show, hold, click };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMSalesWhen;
 })(typeof window !== "undefined" ? window : globalThis);

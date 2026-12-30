@@ -512,8 +512,8 @@
     const days = Array.from({ length: 7 }, (_, i) => addDays(today, i)).map(fc);
     const t = days[0];
     const hrs = hourly(t), staff = staffPlan(num, t.iso, hrs);
-    // this week (Mon–Sun): actual where loaded, forecast for the rest
-    const wk = mondayOf(today), week = Array.from({ length: 7 }, (_, i) => addDays(wk, i)).map(d => { const a = d <= asOf ? tot(S, d) : 0; const f = a ? null : fc(d); return { iso: d, actual: a, f, val: a || (f && !f.closed ? f.total : 0) }; });
+    // this week (Sunday to Saturday, saleswhen.js): actual where loaded, forecast for the rest
+    const wk = W().weekOf(today), week = Array.from({ length: 7 }, (_, i) => addDays(wk, i)).map(d => { const a = d <= asOf ? tot(S, d) : 0; const f = a ? null : fc(d); return { iso: d, actual: a, f, val: a || (f && !f.closed ? f.total : 0) }; });
     const weekVal = week.reduce((a, x) => a + x.val, 0);
     // suggested staffing for each day of this week: forecast days use the forecast; days already
     // loaded use the actual sales spread over the usual hourly shape
@@ -526,7 +526,7 @@
     // holidays fall on different weekdays each year, so they're left out of the comparison on both sides
     let weekCmp = 0, weekLY = 0; week.forEach(x => { const ly = addDays(x.iso, -364), l = tot(S, ly); if (l && !holidayOf(x.iso) && !holidayOf(ly)) { weekLY += l; weekCmp += x.val; } });
     // last full week of loaded sales, vs same week last year
-    const lwEnd = addDays(mondayOf(asOf), dowOf(asOf) === 0 ? 6 : -1), lwStart = addDays(lwEnd, -6);
+    const lwEnd = addDays(W().weekOf(asOf), dowOf(asOf) === 6 ? 6 : -1), lwStart = addDays(lwEnd, -6);
     let lw = 0, lwLY = 0, lwCmp = 0, lwDays = 0; for (let i = 0; i < 7; i++) { const d = addDays(lwStart, i), x = tot(S, d); if (x) { lw += x; lwDays++; const ly = addDays(d, -364), l = tot(S, ly); if (l && !holidayOf(d) && !holidayOf(ly)) { lwLY += l; lwCmp += x; } } }
     // spikes in the last 6 loaded weeks: actual vs what the model expected a week before
     const spikes = [];

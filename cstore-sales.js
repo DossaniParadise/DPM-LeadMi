@@ -16,9 +16,9 @@
   const WEEKS = 8, KEYS = ["t", "i", "lo", "li", "mc", "ma", "mf"];
 
   /* ---------- working it out (also used by the tests) ---------- */
-  // the last full week, Monday to Sunday, in history that ends on `to`: its Monday
-  const lastWeek = to => { const dow = new Date(to + "T12:00:00Z").getUTCDay(); return add(to, -dow - 6); };
-  const lastYear = mon => add(mon, -364);   // the same week last year, Monday against Monday
+  // the last full week, Sunday to Saturday, in history that ends on `to`: its Sunday (called `mon` below)
+  const lastWeek = to => { const dow = new Date(to + "T12:00:00Z").getUTCDay(); return add(to, -((dow + 1) % 7) - 6); };
+  const lastYear = mon => add(mon, -364);   // the same week last year, Sunday against Sunday
   // one store's week. days: { "2026-12-14": {t, i, lo, li, mc, ma, mf, s} }
   // nol, nom: days with sales but no lottery or money order report loaded.
   // tgaps counts days without a transaction count. It's separate from the dollar gaps: a day can have one without the other.
@@ -36,7 +36,7 @@
     return w;
   }
   // several stores' week together, and the change from last year over the stores with both weeks complete
-  // W: { code: { Monday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
+  // W: { code: { Sunday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
   function together(byCode, codes, mon, len = 7, W) {
     const t = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };   // mnow, mwas: money orders sold
     codes.forEach(c => {
@@ -63,10 +63,10 @@
   // Daily counts -> an average week: each weekday averaged on its own, store by store, then added up. Only counted days
   // are averaged, so a day without a count is left out, never a zero. A store with no count for some weekday is left out whole.
   function weekly(byCode, codes, from, to) {
-    const h = Array(7).fill(0), dates = [], per = [];   // h: Monday first
+    const h = Array(7).fill(0), dates = [], per = [];   // h: Sunday first
     codes.forEach(c => {
       const sum = Array(7).fill(0), n = Array(7).fill(0), mine = [];
-      Object.entries((byCode || {})[c] || {}).forEach(([iso, x]) => { if (!(x.t > 0) || x.e || iso < from || iso > to) return; const k = (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7; sum[k] += +x.t; n[k]++; mine.push(iso); });
+      Object.entries((byCode || {})[c] || {}).forEach(([iso, x]) => { if (!(x.t > 0) || x.e || iso < from || iso > to) return; const k = new Date(iso + "T12:00:00Z").getUTCDay(); sum[k] += +x.t; n[k]++; mine.push(iso); });
       if (n.some(v => !v)) return;
       sum.forEach((v, k) => h[k] += v / n[k]); per.push(mine.length); dates.push(...mine);
     });
@@ -108,8 +108,8 @@
   }
 
   const readTraffic = (c, at) => { const id = c + "_traffic", k = id + "|" + at; return mem[k] || (mem[k] = readYear(id, at).catch(e => { delete mem[k]; throw e; })); };
-  // the traffic periods that are exactly one week, Monday to Sunday -> { Monday: transactions }
-  const weekTotals = doc => Object.fromEntries(Object.values((doc && doc.traffic) || {}).filter(p => add(p.from, 6) === p.to && new Date(p.from + "T12:00:00Z").getUTCDay() === 1).map(p => [p.from, p.h.reduce((a, v) => a + v, 0)]));
+  // the traffic periods that are exactly one week, Sunday to Saturday -> { Sunday: transactions }. Older Monday to Sunday ones are skipped, never mixed in
+  const weekTotals = doc => Object.fromEntries(Object.values((doc && doc.traffic) || {}).filter(p => add(p.from, 6) === p.to && new Date(p.from + "T12:00:00Z").getUTCDay() === 0).map(p => [p.from, p.h.reduce((a, v) => a + v, 0)]));
   async function weekCounts(codes) {
     const X = (await whole()).cstoreTraffic || {}, out = {};
     await Promise.all(codes.filter(c => (X.stores || {})[c]).map(async c => { out[c] = weekTotals(await readTraffic(c, X.at)); }));
@@ -175,7 +175,7 @@
   const partBadge = (t, avg) => { const v = t.t + avg.day * t.tgaps; return badge(`About ${nf.format(v)}`, "info", `An estimate: ${nf.format(t.t)} counted, plus the store's average day (${nf.format(avg.day)}) for each of the ${t.tgaps} missing.\n${COVERS}`, "transactions", v); };
   const COVERS = "Counts purchases with something other than gas in them. Lottery is included. Pay-at-the-pump and gas-only customers aren't counted.";
   const hour = h => (h % 12 || 12) + (h < 12 ? "am" : "pm");
-  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], VIEW = "leadmi_cs_chart";
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], VIEW = "leadmi_cs_chart";
   const view = () => { try { return localStorage.getItem(VIEW) === "week" ? "week" : "day"; } catch (e) { return "day"; } };
   const few = v => v < 10 ? String(Math.round(v * 10) / 10) : nf.format(v);
   // one bar per value, the busiest one darker. name, tip: what a bar is called and what its hover says

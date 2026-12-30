@@ -49,18 +49,18 @@ test("other files aren't taken for C-store sales, and a missing column stops it"
   assert.equal(S.csDailyDocs([["Store #", "Business Date", "Net Sales Amount"], ["2390", "2026-01-01", "5"]], C.codeByName), null);
   assert.throws(() => S.csDailyDocs([["Store", "Date", "Inside sales"], ["PQS #05", "2026-01-01", "5"]], C.codeByName), /Money order fees/);
 });
-test("weeks run Monday to Sunday, against the same week last year, only when both are complete", () => {
-  assert.deepEqual(["2026-12-20", "2026-12-22", "2026-12-26"].map(V.lastWeek), ["2026-12-14", "2026-12-14", "2026-12-14"]);
-  assert.equal(V.lastYear("2026-12-14"), "2025-12-15");
+test("weeks run Sunday to Saturday, against the same week last year, only when both are complete", () => {
+  assert.deepEqual(["2026-12-19", "2026-12-21", "2026-12-25"].map(V.lastWeek), ["2026-12-13", "2026-12-13", "2026-12-13"]);
+  assert.equal(V.lastYear("2026-12-13"), "2025-12-14");
   const fill = (mon, i) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { i, lo: 1, li: 1, mc: 1, ma: 10, mf: 1, s: "" }]));
-  const D = { A: Object.assign(fill("2026-12-14", 110), fill("2025-12-15", 100)), B: Object.assign(fill("2026-12-14", 500), fill("2025-12-15", 100)), N: {} };
-  D.B["2025-12-16"].s = "z";
-  const t = V.together(D, ["A", "B", "N"], "2026-12-14");
+  const D = { A: Object.assign(fill("2026-12-13", 110), fill("2025-12-14", 100)), B: Object.assign(fill("2026-12-13", 500), fill("2025-12-14", 100)), N: {} };
+  D.B["2025-12-15"].s = "z";
+  const t = V.together(D, ["A", "B", "N"], "2026-12-13");
   assert.deepEqual([t.n, t.i, t.compared, Math.round(t.vs * 100), t.gaps], [2, 4270, 1, 10, 0]);
-  const s = (d, v) => { D.A["2026-12-" + d].s = v; }, w = () => { const x = V.week(D.A, "2026-12-14"); return [x.gaps, x.late]; };
-  s(16, "z"); assert.deepEqual(w(), [1, 0]); assert.equal(V.together(D, ["A"], "2026-12-14").vs, null);
-  s(17, "c"); assert.deepEqual(w(), [0, 0], "the missed day's sales came in the next day");
-  s(16, ""); s(17, ""); s(14, "c"); assert.deepEqual(w(), [0, 1], "holds last week's sales");
+  const s = (d, v) => { D.A["2026-12-" + d].s = v; }, w = () => { const x = V.week(D.A, "2026-12-13"); return [x.gaps, x.late]; };
+  s(15, "z"); assert.deepEqual(w(), [1, 0]); assert.equal(V.together(D, ["A"], "2026-12-13").vs, null);
+  s(16, "c"); assert.deepEqual(w(), [0, 0], "the missed day's sales came in the next day");
+  s(15, ""); s(16, ""); s(13, "c"); assert.deepEqual(w(), [0, 1], "holds last week's sales");
 });
 
 /* CStorePro reports exactly as they download: title rows, header, Totals row */
@@ -105,12 +105,12 @@ test("money orders compare how many were sold, over stores with both weeks compl
   assert.equal(V.ordersVs(one, " vs LY", true), "");
 });
 
-test("last year's week total stands in when its days aren't loaded", () => {
-  const h = n => Array(24).fill(n), doc = { traffic: { a: { from: "2025-12-15", to: "2025-12-21", h: h(10) }, b: { from: "2025-12-16", to: "2025-12-22", h: h(9) }, c: { from: "2025-06-23", to: "2025-12-21", h: h(99) } } };
-  assert.deepEqual(V.weekTotals(doc), { "2025-12-15": 240 }); assert.deepEqual(V.weekTotals(null), {});
-  const now = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-14", k), { t: 40, i: 5, s: "" }])), D = { A: now, B: now }, t = V.together(D, ["A", "B"], "2026-12-14", 7, { A: V.weekTotals(doc) });
+test("last year's week total stands in when its days aren't loaded, and an old Monday to Sunday total never does", () => {
+  const h = n => Array(24).fill(n), doc = { traffic: { a: { from: "2025-12-14", to: "2025-12-20", h: h(10) }, b: { from: "2025-12-15", to: "2025-12-21", h: h(9) }, c: { from: "2025-06-22", to: "2025-12-20", h: h(99) } } };
+  assert.deepEqual(V.weekTotals(doc), { "2025-12-14": 240 }); assert.deepEqual(V.weekTotals(null), {});
+  const now = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add("2026-12-13", k), { t: 40, i: 5, s: "" }])), D = { A: now, B: now }, t = V.together(D, ["A", "B"], "2026-12-13", 7, { A: V.weekTotals(doc) });
   assert.deepEqual([t.tnow, t.twas, t.tcompared, t.t], [280, 240, 1, 560], "only the store with a last year is compared");
-  assert.equal(V.together(D, ["A", "B"], "2026-12-14").tvs, null);
+  assert.equal(V.together(D, ["A", "B"], "2026-12-13").tvs, null);
 });
 
 test("Paycom's Time Detail Report becomes punches by store and day, without codes or badge numbers", () => {
@@ -189,12 +189,12 @@ test("approvals and a different home store are kept apart from the punches, with
 });
 test("an average week averages each weekday over its counted days only, store by store", () => {
   const run = (mon, n, f) => Object.fromEntries(Array.from({ length: n }, (_, k) => [add(mon, k), { t: f(k) }]));
-  const A = Object.assign(run("2026-07-13", 7, () => 100), run("2026-12-14", 7, k => k === 4 ? 300 : 100)); delete A["2026-12-14"].t; A["2026-06-01"] = { t: 9999 };
-  const w = V.weekly({ A, B: run("2026-12-14", 7, () => 50), C: run("2026-12-14", 3, () => 70) }, ["A", "B", "C"], "2026-06-23", "2026-12-22");
-  assert.deepEqual([w.h, w.week, w.n, w.least, w.most, w.from, w.to], [[150, 150, 150, 150, 250, 150, 150], 1150, 2, 7, 13, "2026-07-13", "2026-12-20"]);
-  assert.equal(V.weekly({ A: {} }, ["A"], "2026-06-23", "2026-12-22"), null);
-  const t = { from: "2026-06-23", to: "2026-12-22", h: Array(24).fill(5) };
-  assert.match(V.chart(t, w, ["A", "B", "C"]), /Based on 7 to 13 counted days per store between Jul 13 and Dec 20; the other days aren't loaded\. From 2 of 3 stores/);
+  const A = Object.assign(run("2026-07-12", 7, () => 100), run("2026-12-13", 7, k => k === 4 ? 300 : 100)); delete A["2026-12-13"].t; A["2026-05-31"] = { t: 9999 };
+  const w = V.weekly({ A, B: run("2026-12-13", 7, () => 50), C: run("2026-12-13", 3, () => 70) }, ["A", "B", "C"], "2026-06-22", "2026-12-21");
+  assert.deepEqual([w.h, w.week, w.n, w.least, w.most, w.from, w.to], [[150, 150, 150, 150, 250, 150, 150], 1150, 2, 7, 13, "2026-07-12", "2026-12-19"]);
+  assert.equal(V.weekly({ A: {} }, ["A"], "2026-06-22", "2026-12-21"), null);
+  const t = { from: "2026-06-22", to: "2026-12-21", h: Array(24).fill(5) };
+  assert.match(V.chart(t, w, ["A", "B", "C"]), /Based on 7 to 13 counted days per store between Jul 12 and Dec 19; the other days aren't loaded\. From 2 of 3 stores/);
   assert.doesNotMatch(V.chart(t, null, ["A"]), /data-cschart/, "no button until there are daily counts");
 });
 test("C-stores show transactions, never dollars, and say so when a week has no counts", async () => {
@@ -211,9 +211,9 @@ test("C-stores show transactions, never dollars, and say so when a week has no c
 });
 test("a store's card sorts by its counted days plus an average day when a day is missing, and money orders by how many more or fewer than last year", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), days = (mon, t, mc, skip) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, lo: 1, li: 1, mc, ma: 5, mf: 1, s: "" }, k === skip ? {} : { t })]));
-  const docs = { PQS01_2026: { days: days("2026-12-14", 100, 1) }, PQS01_2025: { days: days("2025-12-15", 125, 2) }, PQS02_2026: { days: days("2026-12-14", 90, 6, 3) }, PQS02_2025: { days: days("2025-12-15", 90, 4) }, PQS02_traffic: { traffic: { a: { from: "2026-06-23", to: "2026-12-20", h: Array(24).fill(181 * 5) } } } };
-  const span = { from: "2025-01-01", to: "2026-12-20" }, stores = { PQS01: span, PQS02: span }, was = globalThis.FS;
-  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-20", stores, yearAt: { 2025: 7, 2026: 7 } }, cstoreHours: { to: "2026-12-20", stores }, cstoreTraffic: { at: 7, stores: { PQS02: span } } };
+  const docs = { PQS01_2026: { days: days("2026-12-13", 100, 1) }, PQS01_2025: { days: days("2025-12-14", 125, 2) }, PQS02_2026: { days: days("2026-12-13", 90, 6, 3) }, PQS02_2025: { days: days("2025-12-14", 90, 4) }, PQS02_traffic: { traffic: { a: { from: "2026-06-22", to: "2026-12-19", h: Array(24).fill(181 * 5) } } } };
+  const span = { from: "2024-12-31", to: "2026-12-19" }, stores = { PQS01: span, PQS02: span }, was = globalThis.FS;
+  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-19", stores, yearAt: { 2025: 7, 2026: 7 } }, cstoreHours: { to: "2026-12-19", stores }, cstoreTraffic: { at: 7, stores: { PQS02: span } } };
   globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
   delete require.cache[require.resolve("../cstore-sales.js")]; const F = require("../cstore-sales.js");
   const out = {}; const card = code => new Promise(res => { const s = { dataset: { cssales: "card", codes: code }, closest: () => null, set innerHTML(h) { res(h); } }; F.fill({ querySelectorAll: () => [s] }); });
@@ -223,23 +223,23 @@ test("a store's card sorts by its counted days plus an average day when a day is
   assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "660", "About 660"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"]]);
 });
 test("a store with no past weeks at all doesn't blank the others' week, but one missing week out of a few does", async () => {
-  const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), mon = "2026-02-02", codes = ["PQS01", "PQS02", "PQS03"], docs = {}, span = { from: "2025-06-23", to: "2026-12-20" }, stores = Object.fromEntries(codes.map(c => [c, span]));
+  const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), mon = "2026-02-01", codes = ["PQS01", "PQS02", "PQS03"], docs = {}, span = { from: "2025-06-22", to: "2026-12-19" }, stores = Object.fromEntries(codes.map(c => [c, span]));
   codes.forEach(c => { docs[c + "_2026"] = { days: Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), { i: 100, mc: 0, ma: 0, s: "" }])) }; });
   const weeks = (...M) => ({ traffic: Object.fromEntries(M.map(m => [m, { from: m, to: shift(m, 6), h: Array(24).fill(10) }])) });
-  Object.assign(docs, { PQS01_traffic: weeks(mon, "2026-02-09"), PQS02_traffic: weeks(mon, "2026-02-09") });
-  const I = { cstore: { to: "2026-12-20", stores, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores }, cstoreTraffic: { at: 1, stores: { PQS01: span, PQS02: span } } }, was = globalThis.FS;
+  Object.assign(docs, { PQS01_traffic: weeks(mon, "2026-02-08"), PQS02_traffic: weeks(mon, "2026-02-08") });
+  const I = { cstore: { to: "2026-12-19", stores, yearAt: {} }, cstoreHours: { to: "2026-12-19", stores }, cstoreTraffic: { at: 1, stores: { PQS01: span, PQS02: span } } }, was = globalThis.FS;
   globalThis.LeadMiSalesIndex = I; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
-  const fresh = () => { delete require.cache[require.resolve("../cstore-sales.js")]; return require("../cstore-sales.js").weekHtml("card", codes, I.cstore, mon, "2026-12-20"); };
+  const fresh = () => { delete require.cache[require.resolve("../cstore-sales.js")]; return require("../cstore-sales.js").weekHtml("card", codes, I.cstore, mon, "2026-12-19"); };
   try {
     const h = await fresh(); assert.match(h, /480/); assert.match(h, /7 days of transactions missing/);
-    docs.PQS02_traffic = weeks("2026-02-09"); assert.match(await fresh(), /No transaction counts for this week/);
+    docs.PQS02_traffic = weeks("2026-02-08"); assert.match(await fresh(), /No transaction counts for this week/);
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
 test("a filled-in day says About, and a blank that's there for good says why", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), wk = (mon, f) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, mc: 0, ma: 0, s: "" }, f(k))]));
-  const docs = { PQS01_2026: { days: wk("2026-12-14", k => k ? { t: 100, e: 0 } : { t: 100, e: 10 }) }, PQS01_2025: { days: wk("2025-12-15", () => ({ t: 140 })) }, PQS02_2026: { days: wk("2026-12-14", () => ({ t: 50 })) }, PQS03_2026: { days: wk("2026-12-14", () => ({ t: 60 })) }, PQS03_2025: { days: wk("2025-12-15", k => k === 6 ? { s: "z", i: 0 } : {}) } };
-  const span = { from: "2024-01-01", to: "2026-12-20" }, stores = { PQS01: span, PQS02: { from: "2026-07-07", to: "2026-12-20" }, PQS03: span }, was = globalThis.FS;
-  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-20", stores, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores } }; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
+  const docs = { PQS01_2026: { days: wk("2026-12-13", k => k ? { t: 100, e: 0 } : { t: 100, e: 10 }) }, PQS01_2025: { days: wk("2025-12-14", () => ({ t: 140 })) }, PQS02_2026: { days: wk("2026-12-13", () => ({ t: 50 })) }, PQS03_2026: { days: wk("2026-12-13", () => ({ t: 60 })) }, PQS03_2025: { days: wk("2025-12-14", k => k === 6 ? { s: "z", i: 0 } : {}) } };
+  const span = { from: "2023-12-31", to: "2026-12-19" }, stores = { PQS01: span, PQS02: { from: "2026-07-06", to: "2026-12-19" }, PQS03: span }, was = globalThis.FS;
+  globalThis.LeadMiSalesIndex = { cstore: { to: "2026-12-19", stores, yearAt: {} }, cstoreHours: { to: "2026-12-19", stores } }; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
   delete require.cache[require.resolve("../cstore-sales.js")]; const F = require("../cstore-sales.js"), card = code => new Promise(res => F.fill({ querySelectorAll: () => [{ dataset: { cssales: "card", codes: code }, closest: () => null, set innerHTML(h) { res(h); } }] }));
   try {
     const [a, b, c, d] = await Promise.all(["PQS01", "PQS02", "PQS03", "PCW01"].map(card));
@@ -248,8 +248,8 @@ test("a filled-in day says About, and a blank that's there for good says why", a
     assert.doesNotMatch([b, c].join().replace(/data-tip="[^"]*"/g, "").match(/<span class="tmtip"[^>]*>[^<]*/g).join(), /"[^"]*"[^>]*>[^<]*\d/, "no digits, or the card would sort by them");
     const W = globalThis.LMSalesWhen, now = W.thisWeek;
     try {
-      W.thisWeek = () => "2026-12-21"; assert.match(await card("PQS01"), />Last week, Dec 14 to Dec 20</);
-      W.thisWeek = () => "2026-12-28"; assert.match(await card("PQS01"), />Newest full week loaded, Dec 14 to Dec 20\. Counts stop at Dec 20</, "older counts aren't called last week");
+      W.thisWeek = () => "2026-12-20"; assert.match(await card("PQS01"), />Last week, Dec 13 to Dec 19</);
+      W.thisWeek = () => "2026-12-27"; assert.match(await card("PQS01"), />Newest full week loaded, Dec 13 to Dec 19\. Counts stop at Dec 19</, "older counts aren't called last week");
     } finally { W.thisWeek = now; }
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
