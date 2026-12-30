@@ -24,18 +24,21 @@ const S = v => ({ stringValue: v }), db = {   // the rest of the fake database, 
   "employees/ee_GONE": { fields: { name: S("Ana Ruiz"), storeNum: S("101"), status: S("T") } },
 };
 const idKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
-const docs = {}, mails = [];
+const docs = {}, mails = []; let saves = 0;
 global.fetch = async (url, opt = {}) => {
   const j = (status, body) => ({ ok: status < 300, status, json: async () => body });
   if (url.includes("dpm-alignment")) return j(200, MASTER);
   if (url.includes("oauth2.googleapis.com")) return j(200, { access_token: "at", expires_in: 3600 });
   if (url.includes("securetoken@system")) return j(200, { k1: idKey.publicKey.export({ type: "spki", format: "pem" }) });
+  if (url.endsWith("/documents:commit")) {   // like Firestore, refuses a save over a record that isn't the one named
+    const { update, currentDocument: want } = JSON.parse(opt.body).writes[0], id = update.name.split("/").pop(), had = docs[id];
+    if (want.exists === false ? had : !had || had.updateTime !== want.updateTime) return j(want.exists === false ? 409 : 400, { error: { status: want.exists === false ? "ALREADY_EXISTS" : "FAILED_PRECONDITION" } });
+    docs[id] = { fields: update.fields, updateTime: "t" + ++saves }; return j(200, { writeResults: [{ updateTime: docs[id].updateTime }] });
+  }
   if (url.endsWith(":runQuery")) return j(200, [{ readTime: "x" }]);
   if (url.includes("firestore.googleapis.com") && !url.includes("/login_codes/")) { const d = db[url.split("/documents/")[1]]; return d ? j(200, d) : j(404, {}); }
   if (url.includes("firestore.googleapis.com")) {
-    const id = url.split("/").pop();
-    if (opt.method === "PATCH") { docs[id] = JSON.parse(opt.body); return j(200, docs[id]); }
-    return docs[id] ? j(200, docs[id]) : j(404, {});
+    return docs[url.split("/").pop()] ? j(200, docs[url.split("/").pop()]) : j(404, {});
   }
   if (url.includes("postmarkapp")) { mails.push(JSON.parse(opt.body)); return j(200, { ErrorCode: 0 }); }
   throw new Error("unexpected " + url);
@@ -152,6 +155,24 @@ test("five wrong tries burn the code", async () => {
   for (let i = 0; i < 5; i++) await call({ action: "verify", email: "cee@dossaniparadise.com", code: bad });
   const r = await call({ action: "verify", email: "cee@dossaniparadise.com", code });
   assert.equal(r.code, 400); assert.equal(r.body.error, "tries");
+});
+
+test("the limits hold for requests that arrive together", async () => {
+  for (const k in docs) delete docs[k];
+  const email = "cee@dossaniparadise.com", before = mails.length;
+  const sent = await Promise.all(Array.from({ length: 10 }, () => call({ action: "send", email })));
+  assert.equal(sent.filter(r => r.code === 200).length, 1); assert.equal(mails.length, before + 1);
+  const code = mails[mails.length - 1].Subject.slice(0, 6), bad = i => String((Number(code) + 1 + i) % 1e6).padStart(6, "0");
+  const r = await Promise.all(Array.from({ length: 50 }, (_, i) => call({ action: "verify", email, code: bad(i) })));
+  assert.ok(r.filter(x => x.body.error === "wrong").length <= 5);
+  assert.ok(r.every(x => x.code === 400 || x.code === 429));
+  for (let i = 0; i < 5; i++) await call({ action: "verify", email, code: bad(i) });
+  assert.equal((await call({ action: "verify", email, code })).body.error, "tries");
+  // the right code, sent twice at once, signs in once
+  for (const k in docs) delete docs[k];
+  await call({ action: "send", email });
+  const c2 = mails[mails.length - 1].Subject.slice(0, 6), two = await Promise.all([1, 2].map(() => call({ action: "verify", email, code: c2 })));
+  assert.equal(two.filter(x => x.code === 200).length, 1);
 });
 
 test("service-account key survives pasting", () => {
