@@ -730,7 +730,7 @@
       if (L.under.length) A.push({ c: "up", lab: 1, t: `<b>Usually lighter than the guide in ${L.under.length} hour${L.under.length === 1 ? "" : "s"} of the day</b> (${L.under.slice(0, 4).map(o => `${hlab(o.h)} ${o.act.toFixed(1)} on vs ${o.sug.toFixed(1)}`).join(", ")}). An average day, ${labSpan(L)}. Check speed of service at those hours.` });
       if (!L.over.length && !L.under.length) A.push({ c: "ok", lab: 1, t: `<b>Staffing usually matches the guide.</b> An average day, ${labSpan(L)}: ${nf0.format(L.hours)} hours worked vs ${nf0.format(L.sugHours)} suggested.` });
     }
-    if (p.ot && p.ot.length) A.push({ c: p.ot.some(e => e.hours >= 40) ? "bad" : "up", lab: 1, t: `<b>Overtime watch (week of ${dlab(p.ot.weekStart, { month: "short", day: "numeric" })}, punches through ${dlab(p.ot.through, { month: "short", day: "numeric" })}):</b> ${p.ot.slice(0, 5).map(e => `${esc(e.name)} ${e.hours.toFixed(1)} h`).join(", ")}${p.ot.length > 5 ? ` and ${p.ot.length - 5} more` : ""}.` });
+    if (p.ot && p.ot.length) A.push({ c: p.ot.some(e => e.hours >= 40) ? "bad" : "up", lab: 1, t: `<b>Overtime watch (payroll week from Monday, ${dlab(p.ot.weekStart, { month: "short", day: "numeric" })}, punches through ${dlab(p.ot.through, { month: "short", day: "numeric" })}):</b> ${p.ot.slice(0, 5).map(e => `${esc(e.name)} ${e.hours.toFixed(1)} h`).join(", ")}${p.ot.length > 5 ? ` and ${p.ot.length - 5} more` : ""}.` });
     return A;
   }
   // People the store needs this week, from the week's suggested hours. Managers on the clock per open
@@ -783,7 +783,7 @@
   // Falls back to this week only when there's no full week of sales yet, and says so (N.thisWeek).
   function avgNeed(p) {
     if (!p || p.none) return null; const G = guideFor(p.num); let A = null;
-    try { A = avgWeek(p, G, periodsFor(p.today).week.from); } catch (e) { A = null; }
+    try { A = avgWeek(p, G, mondayOf(p.today)); } catch (e) { A = null; }
     if (A) return weekNeed({ num: p.num, week: A.D, S: p.S, asOf: p.asOf, G, avg: A });
     const N = p.week ? weekNeed(p) : null; if (N) N.thisWeek = true; return N;
   }
@@ -1110,7 +1110,7 @@
     return { from, to: addDays(from, 13), known };
   }
   function periodsFor(today) {
-    const pp = payPeriod(today), m0 = today.slice(0, 8) + "01", m1 = addDays(addDays(m0, 32).slice(0, 8) + "01", -1), wk = mondayOf(today);
+    const pp = payPeriod(today), m0 = today.slice(0, 8) + "01", m1 = addDays(addDays(m0, 32).slice(0, 8) + "01", -1), wk = root.LMSalesWhen.weekOf(today);   // the same week as the Sales tab
     return { week: { key: "week", label: "This week", from: wk, to: addDays(wk, 6) },
              pay: { key: "pay", label: pp.known ? "Pay period" : "2 weeks", from: pp.from, to: pp.to },
              month: { key: "month", label: dlab(m0, { month: "long" }), from: m0, to: m1 } };
@@ -1183,7 +1183,7 @@
     if (!p) return blank(`<div class="hnote">Loading…</div>`);
     if (p.none) return blank(`<div class="hnote">No sales history loaded for this store.</div>`);
     const G = tmGuideFor(num), sp = spmhFor(G, num), own = G.own[num], PS = periodsFor(p.today);
-    const R = { week: tmPeriod(p, PS.week, G), pay: tmPeriod(p, PS.pay, G), month: tmPeriod(p, PS.month, G), avg: avgWeek(p, G, PS.week.from), avgm: avgMonth(p, G) };
+    const R = { week: tmPeriod(p, PS.week, G), pay: tmPeriod(p, PS.pay, G), month: tmPeriod(p, PS.month, G), avg: avgWeek(p, G, mondayOf(p.today)), avgm: avgMonth(p, G) };
     const V = R[TM.view] || R.week, A = R.avg || R.week;
     const out = {};
     const e0 = GUIDE.stores && GUIDE.stores[num];
@@ -1246,7 +1246,7 @@
       <table class="hhtab tmtab">${parts.map(([l, v, sg]) => `<tr><td>${l}</td><td>${Math.abs(v) > 0.5 ? (v > 0 ? "+" : "−") + nf0.format(Math.abs(v)) : "–"}</td></tr>`).join("")}<tr><td><b>Suggested</b></td><td><b>${nf0.format(V.hours)}</b></td></tr></table>
 `;
     // the days (week or pay period) or the weeks (month)
-    const rows = TM.view === "month" ? (() => { const W = []; V.D.forEach(x => { const k = mondayOf(x.iso), l = W[W.length - 1]; if (l && l.k === k) { l.sales += x.sales; l.hours += x.hours; l.open += x.open; l.to = x.iso; } else W.push({ k, from: x.iso, to: x.iso, sales: x.sales, hours: x.hours, open: x.open }); });
+    const rows = TM.view === "month" ? (() => { const W = []; V.D.forEach(x => { const k = root.LMSalesWhen.weekOf(x.iso), l = W[W.length - 1]; if (l && l.k === k) { l.sales += x.sales; l.hours += x.hours; l.open += x.open; l.to = x.iso; } else W.push({ k, from: x.iso, to: x.iso, sales: x.sales, hours: x.hours, open: x.open }); });
         return W.map(x => `<tr><td>${dlab(x.from, { month: "short", day: "numeric" })}–${x.to.slice(8).replace(/^0/, "")}</td><td>${usdK(x.sales)}</td><td><b>${nf0.format(x.hours)}</b></td><td class="hmuted">${x.open}</td></tr>`); })()
       : V.D.map(x => `<tr><td>${DOWS[dowOf(x.iso)]}${x.avg ? "" : " " + x.iso.slice(5).replace("-", "/")}</td><td>${x.sales ? usdK(x.sales) : "Closed"}${x.actual ? '<span class="hmuted"> a</span>' : ""}</td><td><b>${x.hours ? nf1(x.hours) : ""}</b></td><td class="hmuted">${x.open || ""}</td></tr>`);
     out.detail = `<table class="hhtab tmtab tmdays"><tr><th>${TM.view === "month" ? "Week" : "Day"}</th><th>Sales</th><th>Hours</th><th>Open</th></tr>${rows.join("")}</table>`;
@@ -1283,7 +1283,7 @@
   }
   function needOf(n, G) {
     const p = ALLP[n] || TM.pics[n]; if (!p || p.none) return null;
-    const A = avgWeek(p, G, periodsFor(p.today).week.from); if (!A) return null;
+    const A = avgWeek(p, G, mondayOf(p.today)); if (!A) return null;
     const N = weekNeed({ num: n, week: A.D, S: p.S, asOf: p.asOf, G, avg: A }); if (!N) return null;
     const M = peopleBy(N), Q = N.sp;
     return { s: N.crew + N.shift, sc: N.crew, ss: N.shift, h: Q ? Q.crew + Q.shift : N.crew + N.shift, hc: Q ? Q.crew : N.crew, hs: Q ? Q.shift : N.shift, m: M.crew + M.shift };
@@ -1438,7 +1438,7 @@
     else if (t.dataset.tmsales) {   // typed sales for one period: the store's whole forecast scales to match
       const n = t.dataset.num, p = TM.pics[n]; if (!p || p.none) return;
       const key = t.dataset.tmsales, keep = TM.k[n]; delete TM.k[n]; const G0 = tmGuide();
-      const r = key === "avg" ? avgWeek(p, G0, periodsFor(p.today).week.from) : key === "avgm" ? avgMonth(p, G0) : tmPeriod(p, periodsFor(p.today)[key], G0), base = r ? r.base : 0; const v = parseMoney(t.value); t.dataset.full = Math.round(v); TM.k[n] = base ? Math.max(0, v) / base : keep;
+      const r = key === "avg" ? avgWeek(p, G0, mondayOf(p.today)) : key === "avgm" ? avgMonth(p, G0) : tmPeriod(p, periodsFor(p.today)[key], G0), base = r ? r.base : 0; const v = parseMoney(t.value); t.dataset.full = Math.round(v); TM.k[n] = base ? Math.max(0, v) / base : keep;
       return tmRefresh(t);
     } else return;
     tmRefresh();
@@ -1571,7 +1571,7 @@
       <div class="hvt"><div class="hk">Suggested labor today</div><div class="hv">${nf0.format(tHrs)} hrs</div><div class="hs">${tHrs ? usd(tToday / tHrs) + " sales per labor hour" : ""}</div></div>
       <div class="hvt ${tWeekLY ? LMTone.ly(tWeekCmp / tWeekLY - 1) : ""}"><div class="hk">This week</div><div class="hv">${usdT(tWeek)}</div><div class="hs">${tWeekLY ? toned(LMTone.ly(tWeekCmp / tWeekLY - 1), `${pctS(tWeekCmp / tWeekLY - 1)} vs same week last year`) + " (stores open both years)" : ""}</div></div>
       ${lvRows.length ? (() => { const V = idealVerdict(lvW); return `<div class="hvt ${V.cls}"><div class="hk">Last 6 weeks vs BK Ideal</div><div class="hv">${toned(V.cls, pctS(lvW.pct))}</div><div class="hs">${nf0.format(Math.abs(Math.round(lvW.dh)))} hrs a week ${lvW.dh > 0 ? "over" : "under"} across ${lvRows.length} stores · ~${usd(Math.abs(lvW.dd))}</div></div>`; })() : `<div class="hvt ${over > 20 ? "bad" : "ok"}"><div class="hk">Hours over the guide</div><div class="hv">${nf0.format(over)} hrs</div><div class="hs">an average day of the last 6 weeks, ${labRows.length} stores with enough punches</div></div>`}
-      <div class="hvt ${otN ? "bad" : spikes ? "warn" : "ok"}"><div class="hk">Heads up</div><div class="hv">${spikes + otN}</div><div class="hs">${spikes} store${spikes === 1 ? "" : "s"} with repeated sales spikes · ${otN} people at 40+ hrs this week</div></div>
+      <div class="hvt ${otN ? "bad" : spikes ? "warn" : "ok"}"><div class="hk">Heads up</div><div class="hv">${spikes + otN}</div><div class="hs">${spikes} store${spikes === 1 ? "" : "s"} with repeated sales spikes · ${otN} people at 40+ hrs in the payroll week, from Monday</div></div>
     </div>
     ${where.length ? `<div class="hcard"><h3>Where to look<span class="hr">last 6 weeks vs BK Ideal, compared with the chain's ${pctS(lvW.pct)}</span></h3><div class="hwhere">${where.map(({ r, off }) => { const w = r.lv.long, V = idealVerdict(w); return `<div class="row" data-store="${esc(r.num)}"><b>${esc(storeName(r.num))}</b><span>${off > 0 ? `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(off * 100)} points heavier than the chain` : `${idealPct(w.pct)} ${esc(V.head)}, ${Math.round(-off * 100)} points leaner than the chain${w.vsSch != null && w.vsSch < -0.1 ? `; worked ${Math.round(-w.vsSch * 100)}% under its own schedule` : ""}`}</span><span class="hmuted">~${usd(Math.abs(w.dd))} a week</span></div>`; }).join("")}</div></div>` : ""}
     <div class="hcard"><h3>Stores<span class="hr">click a store for its plan</span></h3><div class="htbl"><table class="hst"><tr><th>Store</th><th>Today</th><th>vs normal</th><th>Suggested hrs</th><th>Peak people</th><th>This week</th><th>vs last year</th><th>${lvRows.length ? "vs BK Ideal" : "Labor vs guide"}</th><th>Heads up</th></tr>
@@ -1893,7 +1893,7 @@
     if (num in GOALS.v) return GOALS.v[num];
     const p = ALLP[num] || TM.pics[num]; if (!p) { goalLoad(num); return GOAL_WAIT; }
     let out = null;
-    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, periodsFor(p.today).week.from), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true, avg: A }), M = N && peopleBy(N);
+    try { const G = guideFor(num), A = !p.none && avgWeek(p, G, mondayOf(p.today)), N = A && weekNeed({ num, week: A.D, S: p.S, asOf: p.asOf, G, goal: true, avg: A }), M = N && peopleBy(N);
       if (M) out = { crew: M.crew, shift: M.shift, label: M.label, why: M.why, from: A.per.from, to: A.per.to, need: weekByHour(A, withExp(G)) }; } catch (e) { out = null; }
     return (GOALS.v[num] = out);
   };
