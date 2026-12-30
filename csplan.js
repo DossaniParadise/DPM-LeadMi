@@ -3,11 +3,12 @@
    each position has on in each hour. Each store has one for Mon–Thu (alike at C-stores), Fri, Sat and Sun; all seven days are saved. Beside it, each hour shows how many people punches actually had on,
    an average of that weekday over the latest 6 full weeks, colored when it's off the plan by half a person or more.
 
-   Where plans come from: the labor modules Directors keep (one workbook per store, "PQS5.xlsx"; Rick's are the layout read here, and other
-   Directors' may differ, so a file that won't read says how). "Load Labor Module" in Settings → C-store coverage plans, or a drop on a store's
-   plan box, reads them in the browser and
-   saves the grid; a file's one day becomes all seven, and #12's "After 90 days" sheet is used over its "First 90 days". Stores with no file show
-   "No plan yet". Everyone with the store sees it.
+   Where plans come from: the labor modules Directors keep. Rick's are one workbook per store ("PQS5.xlsx"); Vishal's is one workbook with a tab
+   per store (PQS #1, Paradise Car Wash, Scarborough Travel Center…) and a Crew / AGM / GM summary right of TOTAL, which isn't read. A file that
+   won't read says how. "Load Labor Module" in Settings → C-store coverage plans, or a drop on a store's plan box, reads them in the browser and
+   saves the grid; a file's one day becomes all seven, and #12's "After 90 days" sheet is used over its "First 90 days". A tab whose store can't
+   be told is picked from a list. Half a person in a box counts as one (the grid holds whole people), and the list says how many were rounded.
+   "Weekend Hours" in the files have no hour, so they aren't on the grid. Stores with no file show "No plan yet". Everyone with the store sees it.
 
    Who changes what: admins for C-stores, and anyone an admin ticks in Settings → People & access (config/cs_limits), set how many hourly hours a
    week the store can have and load labor modules. The store's Director, District Manager and GM arrange people on the grids within that, on the
@@ -42,31 +43,49 @@
   const hourOf = v => { const m = String(v == null ? "" : v).match(/^\s*0?(\d{1,2})\s*(am|pm)/i); return m ? (+m[1] % 12) + (/pm/i.test(m[2]) ? 12 : 0) : null; };
   const clean = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
   // a file's store: "PQS5.xlsx", "PQS 15", "HOPE  PQS # 5" -> "PQS05"
-  function codeOf(...names) { for (const n of names) { const m = String(n || "").match(/PQS\s*#?\s*(\d{1,2})(?!\d)/i); if (m) return "PQS" + m[1].padStart(2, "0"); } return ""; }
+  // Vishal's workbook has a tab per store, titled "PQS #1", "Paradise Car Wash" (tab "PCW 1"), "Scarborough Travel Center", "Scarborough Car Wash"
+  function codeOf(...names) {
+    for (const n of names) { const t = String(n || ""), m = t.match(/PQS\s*#?\s*(\d{1,2})(?!\d)/i) || t.match(/^\s*P\s*(\d{1,2})(?!\d)[\s-]/); if (m) return "PQS" + m[1].padStart(2, "0");
+      const w = t.match(/(?:\bPCW|paradise\s*car\s*wash)\s*#?\s*0*(\d{1,2})(?!\d)/i); if (w) return "PCW" + w[1].padStart(2, "0"); }
+    for (const n of names) { const t = String(n || ""); if (/scarborough\s*car\s*wash/i.test(t)) return "SCW"; if (/scarborough\s*travel|^\s*scarborough\s*$/i.test(t)) return "STS"; }
+    return "";
+  }
   /* rows: one sheet as rows of cells (XLSX sheet_to_json header:1, raw values) -> { title, pos, grid: [position][24], rate, salary, benefits } or null.
      Columns are the positions between the hours and TOTAL; "Weekend Hours" and "Pay Rate" aren't positions. A GM is salaried unless the header says hourly. */
   function parse(rows) {
     const hi = rows.findIndex(r => (r || []).some(c => /cashier|kitchen|\bgm\b|agm/i.test(clean(c)))); if (hi < 0) return null;
     const H = rows[hi].map(clean), cols = [];
-    H.forEach((h, j) => { if (j && h && !/total|pay rate|weekend/i.test(h)) cols.push({ j, n: h.replace(/\s*\/\s*$/, ""), s: /\bgm\b/i.test(h) && !/hourly/i.test(h) && !/cashier/i.test(h) }); });
+    const end = H.findIndex((h, j) => j && /^total/i.test(h));   // positions stop at TOTAL: Vishal's sheets have a Crew / AGM / GM summary to its right
+    // a header merged across two columns (#2's "Stocking Cleaning/ weekend") leaves the second one blank: it takes the name on its left
+    const used = j => rows.slice(hi + 1).some(R => R && hourOf(R[0]) != null && typeof R[j] === "number" && R[j] > 0);
+    for (let j = 2; j < (end < 0 ? H.length : end); j++) if (!H[j] && H[j - 1] && used(j)) H[j] = H[j - 1];
+    H.forEach((h, j) => { if (j && h && (end < 0 || j < end) && !/total|pay rate|^weekend/i.test(h)) cols.push({ j, n: h.replace(/\s*\/\s*$/, ""), s: /\bgm\b/i.test(h) && !/hourly/i.test(h) && !/cashier/i.test(h) }); });
     if (!cols.length) return null;
-    const grid = cols.map(() => Array(24).fill(0)); let hours = 0;
+    const grid = cols.map(() => Array(24).fill(0)), half = []; let hours = 0;
     for (let k = hi + 1; k < rows.length; k++) {
       const R = rows[k] || [], h = hourOf(R[0]); if (h == null) continue; hours++;
-      cols.forEach((c, i) => { const v = R[c.j]; if (typeof v === "number" && v > 0) grid[i][h] = Math.min(9, Math.round(v)); });
+      cols.forEach((c, i) => { const v = R[c.j]; if (typeof v === "number" && v > 0) { grid[i][h] = Math.min(9, Math.max(1, Math.round(v))); if (v % 1) half.push(c.n); } });
     }
     if (hours < 12) return null;
     const pay = H.findIndex(h => /pay rate/i.test(h)), at = re => { const R = rows.find(r => re.test(clean((r || [])[0]))); return R ? R.slice(1).find(v => typeof v === "number") : undefined; };
     let rate; if (pay >= 0) for (let k = hi + 1; k < rows.length && rate == null; k++) { const v = (rows[k] || [])[pay]; if (typeof v === "number" && v > 0 && v < 100) rate = v; }
     const keep = cols.map((c, i) => grid[i].some(Boolean) || !/clean|stock|weekend/i.test(c.n));   // empty "Cleaning stocking" columns are notes, not seats
-    return { title: clean((rows[0] || [])[0]), pos: cols.filter((c, i) => keep[i]).map(c => ({ n: c.n, s: c.s })), grid: grid.filter((g, i) => keep[i]), rate, salary: at(/salary/i), benefits: at(/tax and benefits|benefits/i) };
+    return { title: clean((rows[0] || [])[0]), pos: cols.filter((c, i) => keep[i]).map(c => ({ n: c.n, s: c.s })), grid: grid.filter((g, i) => keep[i]), rate, salary: at(/salary/i), benefits: at(/tax and benefits|benefits/i), half: half.length };
   }
-  // a workbook (XLSX) -> its plan: the "after 90 days" sheet if there is one, else the first sheet that reads
-  function fromBook(X, wb, fileName) {
-    const names = wb.SheetNames.slice().sort((a, b) => (/after/i.test(b) ? 1 : 0) - (/after/i.test(a) ? 1 : 0));
-    for (const n of names) { const p = parse(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); if (p) return Object.assign(p, { code: codeOf(fileName, p.title, n), sheet: n, file: fileName }); }
-    return null;
+  /* a workbook (XLSX) -> its plans, one per store. Rick's are one store a workbook ("PQS5.xlsx"); Vishal's is one workbook with a tab per store.
+     A store with an "After 90 days" sheet uses it over its "First 90 days". A sheet whose store can't be told is kept with code "", for picking by hand.
+     A workbook with one plan takes its store from the file name if its sheet doesn't say. */
+  function fromBooks(X, wb, fileName) {
+    const names = wb.SheetNames.slice().sort((a, b) => (/after/i.test(b) ? 1 : 0) - (/after/i.test(a) ? 1 : 0)), out = [], seen = new Set();
+    for (const n of names) { if (wb.Workbook && wb.Workbook.Sheets) { const W = wb.Workbook.Sheets.find(x => x.name === n); if (W && W.Hidden) continue; }
+      const p = parse(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); if (!p) continue;
+      const code = codeOf(p.title, n); if (code && seen.has(code)) continue; if (code) seen.add(code);
+      out.push(Object.assign(p, { code, sheet: n, file: fileName })); }
+    if (out.length === 1 && !out[0].code) out[0].code = codeOf(fileName);
+    if (out.length > 1 || (out[0] && !out[0].code)) out.forEach(p => { if (p.code && root.LMCStore && root.LMCStore.known && root.LMCStore.known() && !root.LMCStore.find(p.code)) p.code = ""; });
+    return wb.SheetNames.map(n => out.find(p => p.sheet === n)).filter(Boolean);   // in the workbook's own tab order
   }
+  const fromBook = (X, wb, fileName) => { const L = fromBooks(X, wb, fileName); return L.find(p => p.code) || L[0] || null; };
 
   /* ---------- the plan ---------- */
   const enc = g => g.map(v => String(Math.max(0, Math.min(9, v | 0)))).join(""), dec = s => Array.from({ length: 24 }, (_, h) => +(String(s || "")[h] || 0));
@@ -307,7 +326,7 @@
 
   /* ---------- Settings → C-store coverage plans ---------- */
   const ED = { code: "", P: null, pay: null, d: 1, files: null, dirty: false };
-  const stores = () => root.LMCStore ? root.LMCStore.all().filter(r => /^PQS|^STS/.test(r.code)) : [];
+  const stores = () => root.LMCStore ? root.LMCStore.all() : [];   // car washes too: Vishal's workbook has theirs
   const nameOf = c => { const r = root.LMCStore && root.LMCStore.find(c); return (r && r.name) || c; };
   const blank = code => ({ code, cap: null, pos: [{ n: "Cashier 1", s: false }, { n: "Cashier 2", s: false }, { n: "GM", s: true }], days: Object.fromEntries(WEEK.map(k => [k, [Array(24).fill(0), Array(24).fill(0), Array(24).fill(0)]])), file: "" });
   const copy = P => JSON.parse(JSON.stringify(P));
@@ -330,17 +349,19 @@
     const opts = stores().map(r => `<option value="${esc(r.code)}"${r.code === ED.code ? " selected" : ""}>${esc(r.name)}${r.code in PLAN && !PLAN[r.code] ? " · no plan" : ""}</option>`).join("");
     m.innerHTML = `<div class="cspm-box" role="dialog" aria-label="C-store coverage plans" data-cspdrop="${ED.one ? esc(ED.code) : ""}">
       <div style="display:flex;align-items:center;gap:10px"><h3>C-store coverage plans</h3><span style="flex:1"></span><button class="btn" data-cspclose>Close</button></div>
-      <p class="csp-note">Who is on in each hour, for every day of the week. Admins, and the people they pick in Settings, set how many hourly hours a week each store can have; the GM arranges people within that.${ED.one ? "" : " Load each store's labor module (one Excel workbook per store, like PQS5.xlsx) to start."}</p>
+      <p class="csp-note">Who is on in each hour, for every day of the week. Admins, and the people they pick in Settings, set how many hourly hours a week each store can have; the GM arranges people within that.${ED.one ? "" : " Load the labor modules (a workbook per store like PQS5.xlsx, or one workbook with a tab per store) to start."}</p>
       <div class="cspm-row">${ED.one ? `<b>${esc(nameOf(ED.code))}</b>` : `<label class="btn"><input type="file" accept=".xlsx,.xls" multiple data-cspfiles hidden> Load Labor Module</label><span class="csp-note">or drag all of them in here at once</span>${ED.files ? "" : `<select data-cspstore style="min-width:220px">${opts}</select>`}`}</div>
       ${ED.files ? files() : editor()}</div>`;
   }
   function files() {
     const F = ED.files, ok = F.filter(f => f.plan && f.plan.code && f.on);
-    return `<h4 style="margin:6px 0">Read ${F.length} file${F.length === 1 ? "" : "s"}</h4><ul>${F.map((f, i) => !f.plan ? `<li class="warn">${esc(f.name)}: couldn't read it. LeadMi looks for one sheet with positions across the top (Cashier, Kitchen, GM…), hours down the side (5am – 6am, 6am – 7am…) and the number of people on in each box. If this labor module is laid out another way, send it to IT so LeadMi can learn it.</li>`
+    const nf = new Set(F.map(f => f.name)).size, nt = F.filter(f => f.many).length;
+    return `<h4 style="margin:6px 0">Read ${nf} file${nf === 1 ? "" : "s"}${nt ? `, ${nt} store tabs` : ""}</h4><ul>${F.map((f, i) => !f.plan ? `<li class="warn">${esc(f.name)}: couldn't read it. LeadMi looks for one sheet with positions across the top (Cashier, Kitchen, GM…), hours down the side (5am – 6am, 6am – 7am…) and the number of people on in each box. If this labor module is laid out another way, send it to IT so LeadMi can learn it.</li>`
+      : !f.plan.code && f.many ? `<li class="warn">${esc(f.name)}, tab "${esc(f.plan.sheet)}" (${esc(f.plan.title)}): which store is this? <select data-cspfilestore="${i}"><option value="">Pick the store…</option>${stores().map(r => `<option value="${esc(r.code)}">${esc(r.name)}</option>`).join("")}</select> or leave it out.</li>`
       : !f.plan.code ? `<li class="warn">${esc(f.name)}: couldn't tell which store it is (no "PQS" number in the name or title). Rename it like PQS5.xlsx, or drop it on that store's plan box.</li>`
-      : f.other ? `<li class="warn">${esc(f.name)}: this is ${esc(nameOf(f.plan.code))}'s file, not this store's. Load it on that store or in Settings.</li>`
-      : (() => { const x = dayOf({ pos: f.plan.pos, days: { 1: f.plan.grid } }, 1);
-        return `<li><label><input type="checkbox" data-cspfile="${i}"${f.on ? " checked" : ""}> <b>${esc(nameOf(f.plan.code))}</b></label> · ${esc(f.name)}${f.plan.sheet && /90/.test(f.plan.sheet) ? ` (sheet "${esc(f.plan.sheet)}")` : ""}${f.mine ? " (no store number in it, so it goes to this store)" : ""} · ${f.plan.pos.map(p => esc(p.n)).join(", ")} · ${x.hours} hours a day, ${x.hourly} hourly${f.had ? ' · <span class="warn">replaces the saved plan</span>' : ""}</li>`; })()).join("")}</ul>
+      : f.other ? `<li class="warn">${esc(f.name)}${f.many ? `, tab "${esc(f.plan.sheet)}"` : ""}: this is ${esc(nameOf(f.plan.code))}'s, not this store's. Load it on that store or in Settings.</li>`
+      : (() => { const x = dayOf({ pos: f.plan.pos, days: { 1: f.plan.grid } }, 1), tab = f.many || (f.plan.sheet && /\d+\s*days/i.test(f.plan.sheet));
+        return `<li><label><input type="checkbox" data-cspfile="${i}"${f.on ? " checked" : ""}> <b>${esc(nameOf(f.plan.code))}</b></label> · ${esc(f.name)}${tab ? ` (tab "${esc(f.plan.sheet)}")` : ""}${f.mine ? " (no store number in it, so it goes to this store)" : ""}${f.picked ? " (store picked by hand)" : ""} · ${f.plan.pos.map(p => esc(p.n) + (p.s ? " (salaried)" : "")).join(", ")} · ${x.hours} hours a day, ${x.hourly} hourly, so ${x.hourly * 7} hourly a week${f.plan.half ? ` · <span class="warn">${f.plan.half} half-person box${f.plan.half === 1 ? "" : "es"} rounded to whole people</span>` : ""}${f.had ? ' · <span class="warn">replaces the saved plan</span>' : ""}</li>`; })()).join("")}</ul>
       <p class="csp-note">Each file's one day becomes all seven days; change any day afterwards.${payOK() ? " Pay rate, salary and benefits are saved where only admins with pay access can see them." : " You don't have pay access, so pay rates in the files are skipped."}</p>
       <div class="cspm-row"><button class="btn" data-cspcancel>Cancel</button><button class="btn primary" data-cspsavefiles ${ok.length ? "" : "disabled"}>Save ${ok.length} plan${ok.length === 1 ? "" : "s"}</button></div>`;
   }
@@ -357,7 +378,6 @@
     return `<div class="cspm-row"><div class="seg csp-days">${tabs}</div><span class="csp-note">Click a box to add a person (click again for 2, then empty).</span></div>
       ${mix ? `<div class="cspm-row csp-mix"><span class="c-warn"><b>Monday to Thursday aren't the same in this saved plan.</b> Pick the day Mon–Thu should use:</span>${[1, 2, 3, 4].map(k => `<button class="btn sm" data-cspmon="${k}">${DOW[k]} (${dayOf(P, k).hours} hrs)</button>`).join("")}</div>` : ""}
       <div class="cspm-row"><span class="csp-note">Copy ${gName(d)} to:</span><button class="btn sm" data-cspcopy="all"${mix ? " disabled" : ""}>Every day</button>${GROUPS.filter(g => g.k !== d).map(g => `<button class="btn sm" data-cspcopy="${g.k}"${mix ? " disabled" : ""}>${g.n}</button>`).join("")}<span style="flex:1"></span>${ED.posEdit ? '<button class="btn sm" data-cspadd>+ Position</button>' : ""}<button class="btn sm" data-csppos aria-pressed="${!!ED.posEdit}">${ED.posEdit ? "Done with positions" : "Edit positions"}</button></div>
-      ${me ? `<div class="csp-mekey" role="status">${me.none ? `No punches for <b>${esc(me.name)}</b> on ${d === 1 ? "Mon–Thu" : gName(d) + "s"} in the last 6 weeks.` : `Shaded: the hours <b>${esc(me.name)}</b> usually works on ${d === 1 ? "Mon–Thu" : gName(d) + "s"}, last 6 weeks. <span class="csp-sw m1"></span>rarely <span class="csp-sw m2"></span><span class="csp-sw m3"></span><span class="csp-sw m4"></span>most days.`} Click them again to clear.</div>` : ""}
       <div class="csp-wrap"><table class="csp"><thead><tr><th></th>${head}<th class="tot">Total</th></tr></thead><tbody>${body}</tbody>
       <tfoot><tr><td class="hr">Hours</td>${G.map(g => `<td>${g.reduce((a, b) => a + b, 0) || ""}</td>`).join("")}<td class="tot">${D.hours}</td></tr></tfoot></table></div>
       ${lines([dayRow(d, D), weekRow(weekOf(P))].concat(limitRows(vsCap(P), null)))}
@@ -410,6 +430,7 @@
     if (t.matches("[data-cspstore]")) { if (ED.dirty && !confirmLeave()) { t.value = ED.code; return; } return pick(t.value); }
     if (t.matches("[data-cspsal]")) { ED.P.pos[+t.dataset.cspsal].s = t.checked; return touch(); }
     if (t.matches("[data-cspfile]")) { ED.files[+t.dataset.cspfile].on = t.checked; return draw(); }
+    if (t.matches("[data-cspfilestore]")) { const f = ED.files[+t.dataset.cspfilestore]; if (!t.value) return; f.plan.code = t.value; f.picked = true; f.on = true; await load(t.value).catch(() => null); f.had = !!PLAN[t.value]; return draw(); }
     if (t.matches("[data-cspfiles]")) return readFiles(t.files, "");
   }
   // Labor module workbooks -> the list to check before saving. only: one store's code (its page), so another store's file is set aside
@@ -417,11 +438,18 @@
     const F = [...list].filter(f => /\.xlsx?$/i.test(f.name)); if (!F.length) { if (root.toast) toast("Those aren't Excel files. Use the stores' labor modules (.xlsx)."); return; }
     const X = root.lmLib ? await root.lmLib("XLSX") : root.XLSX; if (!X) { if (root.toast) toast("The spreadsheet reader didn't load. Try again."); return; }
     const out = [];
-    for (const f of F) { let plan = null; try { plan = fromBook(X, X.read(await f.arrayBuffer(), { type: "array" }), f.name); } catch (x) { console.warn("plan file", x); }
-      if (plan && plan.code) await load(plan.code).catch(() => null);
-      const mine = !!(only && plan && !plan.code); if (mine) plan.code = only;   // dropped on a store's box: a file with no store number is that store's
-      const other = !!(only && plan && plan.code !== only);
-      out.push({ name: f.name, plan, other, mine, on: !!(plan && plan.code) && !other, had: !!(plan && plan.code && PLAN[plan.code]) }); }
+    for (const f of F) { let L = []; try { L = fromBooks(X, X.read(await f.arrayBuffer(), { type: "array" }), f.name); } catch (x) { console.warn("plan file", x); }
+      if (!L.length) { out.push({ name: f.name, plan: null }); continue; }
+      const many = L.length > 1;
+      if (only) {   // dropped on a store's box: that store's tab, or a file (or its one tab) with no store in it
+        const own = L.find(p => p.code === only), bare = L.filter(p => !p.code);
+        L = own ? [own] : bare.length === 1 ? bare : L;
+        if (!own && bare.length === 1) { L[0].code = only; L[0].mine = true; }
+      }
+      for (const plan of L) {
+        if (plan.code) await load(plan.code).catch(() => null);
+        const other = !!(only && plan.code !== only);
+        out.push({ name: f.name, many, plan, other, mine: !!plan.mine, on: !!plan.code && !other, had: !!(plan.code && PLAN[plan.code]) }); } }
     ED.files = out; draw();
   }
   // files dropped or picked on a store's box (code) or in Settings ("")
@@ -452,6 +480,6 @@
     let t = 0; root.addEventListener("leadmi-goals", () => { clearTimeout(t); t = setTimeout(() => fill(document), 500); });   // punches arrived (turnover.js)
     root.addEventListener("leadmi-scope", () => { Object.keys(PLAN).forEach(k => delete PLAN[k]); Object.keys(PAY).forEach(k => delete PAY[k]); });
   }
-  root.LMCsPlan = { limitersChanged: limitsChanged, whoTip, badge, hrsPill, HRS, side, GROUPS, mixed, fit, mgrWords, parse, fromBook, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
+  root.LMCsPlan = { limitersChanged: limitsChanged, whoTip, badge, hrsPill, HRS, side, GROUPS, mixed, fit, mgrWords, parse, fromBook, fromBooks, codeOf, dayOf, weekOf, vsCap, everyDay, toPlan, toDoc, actual, view, slot, fill, open, load };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCsPlan;
 })(typeof window !== "undefined" ? window : globalThis);

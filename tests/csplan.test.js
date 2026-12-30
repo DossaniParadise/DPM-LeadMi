@@ -59,3 +59,19 @@ test("hovering an hour lists who usually works it, most often first, of how many
     assert.ok(P.whoTip("PQS09", [6], 7).endsWith("Nobody punched in this hour."));
   } finally { global.LMTurnover = was; }
 });
+
+// a made-up workbook in the shape of Vishal's: one tab per store, a Crew / AGM / GM summary right of TOTAL, a header merged over two columns, a half person
+test("a workbook with a tab per store: each tab is its own plan, the summary right of TOTAL isn't a position", () => {
+  const tab = (title, extra) => [[title], ["", "Cashier 1", "Stocking\nCleaning/ weekend", "", "GM", "Weekend Hours", "TOTAL", "Avg.\nPay Rate", "", "", "Crew", "AGM", "GM", "Total"]]
+    .concat(hrs.map((h, i) => [h, 1, "", i >= 8 && i <= 15 ? 1 : "", i < 10 ? (i === 9 ? extra : 1) : "", "", "", "", "", "Weekday Hours", 40, 0, 0, 40]));
+  const sheets = { "P1-Hrly Post": tab("PQS #1", 1), "PCW 1 ": tab("Paradise Car Wash", 1), "Scarborough ": tab("Scarborough Travel Center", 0.5), "7-11 Post": tab("Some Other Store", 1), "New Weekly Hours": [["Store", "Hours"]] };
+  const X = { utils: { sheet_to_json: ws => ws } }, wb = { SheetNames: Object.keys(sheets), Sheets: sheets };
+  const L = P.fromBooks(X, wb, "Labor Modules 2027.xlsx");
+  assert.deepStrictEqual(L.map(p => p.code), ["PQS01", "PCW01", "STS", ""]);   // the last one is picked by hand
+  const p = L[0];
+  assert.deepStrictEqual(p.pos.map(x => x.n), ["Cashier 1", "Stocking Cleaning/ weekend", "GM"]);   // no Crew / AGM / GM from the summary
+  assert.strictEqual(p.grid[1].reduce((a, b) => a + b), 8); assert.strictEqual(p.half, 0);
+  assert.strictEqual(L[2].half, 1); assert.strictEqual(L[2].grid[2][14], 1);   // half a person shows as one, and is counted
+  assert.strictEqual(P.codeOf("x", "Scarborough Car Wash"), "SCW");
+  assert.strictEqual(P.fromBook(X, wb, "x.xlsx").code, "PQS01");
+});
