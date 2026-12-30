@@ -291,8 +291,9 @@ async function readCode(sa, id) {
   const r = await fetch(docUrl(sa, id), { headers: { Authorization: "Bearer " + await accessToken(sa) } });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error("Couldn't read the code store (" + r.status + ")");
-  const f = (await r.json()).fields || {};
+  const doc = await r.json(), f = doc.fields || {};
   return {
+    at: doc.updateTime || "",   // which save this is; writeCode only replaces the one it was given
     hash: (f.hash || {}).stringValue || "",
     salt: (f.salt || {}).stringValue || "",
     exp: Number((f.exp || {}).integerValue || 0),
@@ -300,14 +301,19 @@ async function readCode(sa, id) {
     sends: ((f.sends || {}).arrayValue || {}).values ? f.sends.arrayValue.values.map(v => Number(v.integerValue)) : [],
   };
 }
-async function writeCode(sa, id, d) {
+/** Saves over the record as it was read (prev from readCode, or null when there was none). Returns the new save's time, or "" if the record changed meanwhile, and then nothing is saved. */
+async function writeCode(sa, id, d, prev) {
   const fields = {
     hash: { stringValue: d.hash }, salt: { stringValue: d.salt },
     exp: { integerValue: String(d.exp) }, tries: { integerValue: String(d.tries) },
     sends: { arrayValue: { values: d.sends.map(t => ({ integerValue: String(t) })) } },
   };
-  const r = await fetch(docUrl(sa, id), { method: "PATCH", headers: { Authorization: "Bearer " + await accessToken(sa), "Content-Type": "application/json" }, body: JSON.stringify({ fields }) });
-  if (!r.ok) throw new Error("Couldn't save the code (" + r.status + ")");
+  const url = docUrl(sa, id), name = url.slice(url.indexOf("projects/")), currentDocument = prev ? { updateTime: prev.at } : { exists: false };
+  const r = await fetch(url.slice(0, url.lastIndexOf("/login_codes/")) + ":commit", { method: "POST", headers: { Authorization: "Bearer " + await accessToken(sa), "Content-Type": "application/json" }, body: JSON.stringify({ writes: [{ update: { name, fields }, currentDocument }] }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j.writeResults[0].updateTime;
+  if (["FAILED_PRECONDITION", "ALREADY_EXISTS", "ABORTED", "NOT_FOUND"].includes((j.error || {}).status)) return "";
+  throw new Error("Couldn't save the code (" + r.status + ")");
 }
 
 /* ---------- email ---------- */
@@ -373,7 +379,7 @@ module.exports = async (req, res) => {
     const list = await adminList(sa), role = roleFor(master, email, list.on);
     if (!role) return res.status(404).json({ error: "unknown", message: "We couldn't find that email in FindMi. Check it's the email on file." });
     const id = sha256("leadmi-login:" + email);
-    const now = Date.now();
+    const now = Date.now(), busy = () => res.status(429).json({ error: "wait", message: "Wait a few seconds, then try again." });
 
     if (action === "send") {
       const prev = await readCode(sa, id);
@@ -382,23 +388,28 @@ module.exports = async (req, res) => {
       if (sends.length >= MAX_SENDS_PER_HOUR) return res.status(429).json({ error: "limit", message: "Too many codes for this email. Try again in an hour." });
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
       const salt = crypto.randomBytes(16).toString("hex");
-      await writeCode(sa, id, { hash: sha256(salt + code), salt, exp: now + CODE_TTL_MS, tries: 0, sends: sends.concat(now) });
+      if (!await writeCode(sa, id, { hash: sha256(salt + code), salt, exp: now + CODE_TTL_MS, tries: 0, sends: sends.concat(now) }, prev)) return busy();
       await sendCode(cfg, email, code, nameFor(master, email));
       return res.status(200).json({ ok: true });
     }
 
     if (action === "verify") {
       const code = String(body.code || "").replace(/\D/g, "");
-      const d = await readCode(sa, id);
-      if (!d || !d.hash || now > d.exp) return res.status(400).json({ error: "expired", message: "That code has expired. Send a new one." });
-      if (d.tries >= MAX_TRIES) return res.status(400).json({ error: "tries", message: "Too many wrong tries. Send a new code." });
+      // Count the try first, then look at the code.
+      let d = null, at = "";
+      for (let i = 0; i < 3 && !at; i++) {
+        d = await readCode(sa, id);
+        if (!d || !d.hash || now > d.exp) return res.status(400).json({ error: "expired", message: "That code has expired. Send a new one." });
+        if (d.tries >= MAX_TRIES) return res.status(400).json({ error: "tries", message: "Too many wrong tries. Send a new code." });
+        at = await writeCode(sa, id, Object.assign({}, d, { tries: d.tries + 1 }), d);
+      }
+      if (!at) return busy();
       const ok = code.length === 6 && crypto.timingSafeEqual(Buffer.from(sha256(d.salt + code)), Buffer.from(d.hash));
       if (!ok) {
-        await writeCode(sa, id, Object.assign({}, d, { tries: d.tries + 1 }));
         const left = MAX_TRIES - d.tries - 1;
         return res.status(400).json({ error: "wrong", message: left > 0 ? `That code isn't right. ${left} ${left === 1 ? "try" : "tries"} left.` : "That code isn't right. Send a new code." });
       }
-      await writeCode(sa, id, Object.assign({}, d, { hash: "", exp: 0, tries: 0 }));   // one use
+      if (!await writeCode(sa, id, Object.assign({}, d, { hash: "", exp: 0, tries: 0 }), { at })) return busy();   // one use
       return res.status(200).json(await grant(sa, master, email, role, list));
     }
 
