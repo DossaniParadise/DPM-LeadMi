@@ -1,0 +1,4 @@
+# GitHub Pages publishes only the page's own files. Everything else in the repository stays out of the site,
+# new files included, unless it's listed here. Keep in step with .vercelignore, which does the same for Vercel.
+exclude: ["*"]
+include: ["index.html", "*.js", "*.png", "favicon.ico", "favicon.svg", "site.webmanifest"]
