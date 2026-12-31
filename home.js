@@ -1607,7 +1607,7 @@
       LMOrg.on("home", () => renderHome());
       el.innerHTML = `<div class="home"><div class="hhead lm-thead"><h2>${esc(LMOrg.at().here.name)}</h2></div><div class="lm-tools" id="homeTools"></div><div id="homeOrg"></div></div>`; LMOrg.csView($("homeOrg"));
       LMCSales.whole().then(I => { const to = LMCSales.through(I); if (seq !== renderSeq || !to) return; const latest = LMCSales.lastWeek(to), from = LMCSales.firstCount(I, LMOrg.at().here.stores.map(s => s.num));
-        if (from) W().show(el, W().bar(W().week() || latest, from, latest, "traffic")); if ($("homeTools") && !$("homeTools").innerHTML) $("homeTools").remove(); }).catch(() => {}); return;
+        if (from) W().show(el, W().traffic(from, latest, to)); if ($("homeTools") && !$("homeTools").innerHTML) $("homeTools").remove(); }).catch(() => {}); return;
     }
     if (!fsOK()) { el.innerHTML = `<div class="home"><div class="hcard"><div class="hnote">Connecting…</div></div></div>`; return; }
     if (!INDEX) await loadMeta();

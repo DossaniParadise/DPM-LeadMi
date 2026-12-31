@@ -2,7 +2,8 @@
    One pick for the whole tab: it stays as you open a Director, a District Manager or a store, and covers Burger Kings and C-stores alike.
    Weeks run Sunday to Saturday; `mon` is the week's first day, a Sunday.
    No pick means the latest: this week for Burger Kings (home.js), the last full week for C-stores (cstore-sales.js).
-   Last year is always 364 days back, so Sundays line up with Sundays. Forward stops a year ahead: past that, last year hasn't happened yet either. */
+   C-stores can also show a whole calendar month (`month`, its first day); Burger Kings always go by the week.
+   Last year is always 364 days back, so Sundays line up with Sundays. A month's last year is the same month. Forward stops a year ahead: past that, last year hasn't happened yet either. */
 (function (root) {
   "use strict";
   const AHEAD = 52;   // weeks
@@ -48,7 +49,7 @@
   const change = w => w.cmpL > 0 ? w.cmp / w.cmpL - 1 : null;
 
   /* ---------- the pick and its controls ---------- */
-  let picked = null, focus = "";   // focus: the button just pressed, so the keyboard stays on it after the redraw
+  let picked = null, month = null, focus = "";   // focus: the button just pressed, so the keyboard stays on it after the redraw
   const thisWeek = () => weekOf(today());
   function css() {
     if (document.getElementById("whenCss")) return;
@@ -75,6 +76,27 @@
       <div class="wl" aria-live="polite"><b><span class="wd">${esc(span(mon))}</span><span class="ws">${esc(span(mon).replace(/, \d{4} –/, " –"))}</span></b><span>${away(weeksFrom(now, mon))}</span></div>
       ${b("next", S.next, `<span class="wd">Week </span>›`, "Forward one week", far)}${b("nextYear", S.nextYear, `<span class="wd">Year </span>»`, "Forward one year", far)}<button type="button" class="now" data-step="now" data-when=""${mon === latest ? ` disabled style="visibility:hidden"` : ""}>${latest === now ? `<span class="wd">Back to this week</span><span class="ws">Now</span>` : `<span class="wd">Back to latest</span><span class="ws">Latest</span>`}</button></div>`;
   }
+  /* ---------- C-stores: a week or a whole month ---------- */
+  const monthOf = iso => iso.slice(0, 8) + "01", addMonths = (m, n) => { const k = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + n; return `${Math.floor(k / 12)}-${String(k % 12 + 1).padStart(2, "0")}-01`; };
+  const monthName = m => fmt(m, { month: "long", year: "numeric" });
+  // The switch, shown by the buttons and again on the table of weeks or months. to: the last day with counts; latest: the last full week.
+  // Each side opens on what's on screen now: a week's month, and a month's last full week.
+  function units(to, latest) {
+    const w = picked || latest, cap = monthOf(to), end = add(w, 6), m = month || (end > to ? cap : monthOf(end));
+    const wk = m === monthOf(end) ? w : m === cap ? latest : add(weekOf(addMonths(m, 1)), -7);
+    const b = (u, when, l) => `<button type="button" data-step="${u}" data-unit="${u}" data-when="${when}" class="${(u === "month") === !!month ? "on" : ""}" aria-pressed="${(u === "month") === !!month}">${l}</button>`;
+    return `<div class="seg" role="group" aria-label="Show weeks or months">${b("week", wk === latest ? "" : wk, "Week")}${b("month", m, "Month")}</div>`;
+  }
+  // the controls for C-stores. Months stop at the newest one with counts
+  function traffic(first, latest, to) {
+    const wrap = h => `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px">${units(to, latest)}${h}</div>`; if (!month) return wrap(bar(picked || latest, first, latest, "traffic"));
+    css(); const cap = monthOf(to), back = n => { const m = addMonths(month, -n); return m >= monthOf(first) ? m : ""; }, on = n => { const m = addMonths(month, n); return month >= cap ? "" : m > cap ? cap : m; };
+    const b = (k, when, html, label) => `<button type="button" data-step="${k}" data-unit="month" data-when="${when}"${when ? "" : " disabled"} aria-label="${label}" title="${when ? `${label}: ${monthName(when)}` : k.startsWith("back") ? "No older traffic loaded" : "No newer traffic loaded"}">${html}</button>`;
+    const n = Math.round((Date.parse(monthOf(today())) - Date.parse(month)) / 2629746e3), away = !n ? "This month" : n === 1 ? "Last month" : n % 12 ? `${n} months ago` : `${n / 12} year${n === 12 ? "" : "s"} ago`;
+    return wrap(`<div class="when" role="group" aria-label="Month shown">${b("backYear", back(12), `«<span class="wd"> Year</span>`, "Back one year")}${b("back", back(1), `‹<span class="wd"> Month</span>`, "Back one month")}
+      <div class="wl" aria-live="polite"><b>${monthName(month)}</b><span>${away}</span></div>
+      ${b("next", on(1), `<span class="wd">Month </span>›`, "Forward one month")}${b("nextYear", on(12), `<span class="wd">Year </span>»`, "Forward one year")}<button type="button" class="now" data-step="now" data-unit="month" data-when="${cap}"${month === cap ? ` disabled style="visibility:hidden"` : ""}><span class="wd">Back to latest</span><span class="ws">Latest</span></button></div>`);
+  }
   // puts the controls on the Sales tab and gives the keyboard back to the button that was pressed
   function show(view, html) {   // an opened store has its own spot, since opening one scrolls past the tools row
     const spot = view.querySelector("[data-whenrow]"), tools = view.querySelector("#homeTools"), el = spot || tools; if (!el) return;
@@ -86,8 +108,9 @@
   // a click anywhere on the Sales tab; true when it was one of these buttons
   function click(e) {
     const b = e.target.closest && e.target.closest("[data-when]"); if (!b || b.disabled) return false;
-    picked = b.dataset.when || null; focus = b.dataset.step; return true;
+    if (b.dataset.unit === "month") month = b.dataset.when; else { picked = b.dataset.when || null; month = null; }
+    focus = b.dataset.step; return true;
   }
-  root.LMSalesWhen = { week: () => picked, set: m => { picked = m || null; }, thisWeek, weekOf, add, span, away, steps, compare: week, sum, change, bar, show, hold, click };
+  root.LMSalesWhen = { week: () => picked, month: () => month, set: (m, mo) => { picked = m || null; month = mo || null; }, thisWeek, weekOf, add, span, away, steps, compare: week, sum, change, bar, units, traffic, monthOf, addMonths, monthName, show, hold, click };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMSalesWhen;
 })(typeof window !== "undefined" ? window : globalThis);

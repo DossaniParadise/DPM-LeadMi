@@ -39,3 +39,17 @@ test("a C-store week still going is compared over the days loaded so far", () =>
   assert.deepEqual([t.gaps, t.i, t.now, t.was, t.vs, t.tvs], [0, 300, 300, 200, 0.5, 0.5]);
   assert.equal(C.together(D, ["A"], "2026-12-21").vs, null, "a full week needs all seven days");
 });
+
+test("C-stores switch between a week and a month, each opening on what's on screen", () => {
+  const was = globalThis.document; globalThis.document = { getElementById: () => true };
+  const go = (step, h) => { const m = h.match(new RegExp(`data-step="${step}"(?: data-unit="(\\w+)")? data-when="([^"]*)"`)); W.click({ target: { closest: () => ({ dataset: { step, unit: m[1], when: m[2] } }) } }); return [W.week(), W.month()]; };
+  const bar = () => W.traffic("2025-06-22", "2026-12-20", "2026-12-29");
+  try {
+    W.set(null); assert.deepEqual(go("month", bar()), [null, "2026-12-01"]); assert.match(bar(), /December 2026/); assert.match(bar(), /data-step="next"[^>]* disabled/, "no month after the newest");
+    assert.deepEqual(go("back", bar()), [null, "2026-11-01"]); assert.deepEqual(go("week", bar()), ["2026-11-22", null], "a month's last full week");
+    assert.deepEqual(go("month", bar()), ["2026-11-22", "2026-11-01"]); assert.deepEqual(go("backYear", bar()), ["2026-11-22", "2025-11-01"]);
+    assert.deepEqual(go("nextYear", bar()), ["2026-11-22", "2026-11-01"]); assert.deepEqual(go("now", bar()), ["2026-11-22", "2026-12-01"]); assert.deepEqual(go("week", bar()), [null, null], "the latest week again");
+    W.set(null, "2025-06-01"); assert.match(bar(), /data-step="back"[^>]* disabled/, "nothing older loaded");
+    W.set("2027-03-07"); assert.deepEqual(go("month", bar()), ["2027-03-07", "2026-12-01"], "a week to come opens the newest month");
+  } finally { W.set(null); globalThis.document = was; }
+});
