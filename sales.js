@@ -320,13 +320,20 @@
   }
   /* A day with a hole is still counted when most of it is there: each blank hour gets the store's usual count for that hour (the middle one of its complete days,
      the same weekday when it has 3), and the day is marked with how much of it is a guess. It's left out when the guess would be more than what was counted, or
-     when the day still comes out under 70% of a usual one, since then more than the blank hours is missing. */
+     when the day still comes out under 70% of a usual one, since then more than the blank hours is missing.
+     On a day that's slow at every store, like Christmas, a usual one is as slow as the middle store with a complete day (pace). */
   const LOW = 0.7;
-  function csFill(H, hole, iso, days) {   // days: [[iso, hours]], the store's complete days
-    const wd = d => new Date(d + "T12:00:00Z").getUTCDay(), same = days.filter(([d]) => wd(d) === wd(iso)), L = (same.length >= 3 ? same : days).map(x => x[1]); if (L.length < 3) return null;
-    const mid = a => { a.sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }, sum = A => A.reduce((a, v) => a + v, 0);
+  const mid = a => { a.sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }, sum = A => A.reduce((a, v) => a + v, 0);
+  // the store's days to go by, the same weekday when it has 3. days: [[iso, hours]], the store's complete days
+  const alike = (iso, days) => { const wd = d => new Date(d + "T12:00:00Z").getUTCDay(), same = days.filter(([d]) => wd(d) === wd(iso)); return (same.length >= 3 ? same : days).map(x => x[1]); };
+  function pace(iso, good) {
+    const R = Object.values(good).flatMap(days => { const x = days.find(([d]) => d === iso), L = alike(iso, days); return x && L.length >= 3 ? [sum(x[1]) / mid(L.map(sum))] : []; });
+    return R.length >= 5 ? Math.min(1, mid(R)) : 1;
+  }
+  function csFill(H, hole, iso, days, slow) {   // slow: that day's pace
+    const L = alike(iso, days); if (L.length < 3) return null;
     const got = sum(H), e = Math.round(hole.reduce((a, h) => a + mid(L.map(o => o[h])), 0));
-    return e <= got && got + e >= LOW * mid(L.map(sum)) ? e : null;
+    return e <= got && got + e >= LOW * slow * mid(L.map(sum)) ? e : null;
   }
   const isDayHours = h => ["store", "date", "hour starting", "transactions"].every(x => h.includes(x));
   function csDayHours(rows, codeOf) {
@@ -347,7 +354,7 @@
     by.forEach((H, id) => {
       const [code, iso] = id.split("|"), y = iso.slice(0, 4), md = iso.slice(5), t = H.reduce((a, v) => a + (v || 0), 0);
       if (H.includes(null)) { left.partial++; return; } if (!t) { left.empty++; return; }
-      const e = holes.has(id) ? csFill(H, holes.get(id), iso, good[code] || []) : 0; if (e == null) { left.holes.push({ code, iso }); return; }
+      const e = holes.has(id) ? csFill(H, holes.get(id), iso, good[code] || [], pace(iso, good)) : 0; if (e == null) { left.holes.push({ code, iso }); return; }
       if (e) filled.push({ code, iso, e });
       const put = (key, what) => docs[key] || (docs[key] = Object.assign({ store: code, year: y, cs: true }, what));
       put(code + "_" + y, { days: {} }).days[md] = { t: t + e, e };   // e: always there, so loading a corrected day clears an old guess
