@@ -1,9 +1,9 @@
 /* LeadMi: C-store traffic, on the tab that reads Traffic when only C-stores are on screen.
-   Traffic is the number of transactions. No sales dollars are shown anywhere: they are saved, and only used to spot missing days and holidays.
+   Traffic is the number of transactions. Inside sales dollars aren't shown anywhere: they are saved, and only used to spot missing days and holidays.
    Saved by the sales import (sales.js, csDailyDocs) as sales_daily/{code}_{YYYY}, one record per C-store per year.
    Traffic is what C-store labor goes by. A week without counts says so.
-   Money orders show how many were sold, not dollars. CStorePro's lottery report has dollars only, so lottery isn't shown; lottery rung up at a register is
-   already in the transactions. Lottery and money order dollars are still saved.
+   Money orders show how many were sold, not dollars. CStorePro's lottery report has dollars only, so the cards show lottery (online and
+   instant together) in dollars; lottery rung up at a register is already in the transactions. Money order dollars are still saved.
    A day with no inside sales, or one nobody entered, is a gap, not a slow day. A catch-up day holds the
    missed days before it, so a week with both is whole. A week still missing a day, or holding last week's, isn't compared with last year.
    Each browser keeps the years it has read and reads one again only after an import that changed that year (sales_index.cstore.yearAt). */
@@ -38,11 +38,11 @@
   // several stores' week together, and the change from last year over the stores with both weeks complete
   // W: { code: { Sunday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
   function together(byCode, codes, mon, len = 7, W) {
-    const t = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0 };   // mnow, mwas: money orders sold
+    const t = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0, lnow: 0, lwas: 0, lcompared: 0 };   // mnow, mwas: money orders sold. lnow, lwas: lottery dollars
     codes.forEach(c => {
       const w = week(byCode[c], mon, len); if (w.gaps === len && w.tgaps === len) return;
       const y = week(byCode[c], lastYear(mon), len); t.n++; t.e += w.e; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
-      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } }
+      if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } if (!w.nol && !y.nol) { t.lnow += w.lo + w.li; t.lwas += y.lo + y.li; t.lcompared++; } }
       const was = y.tgaps ? len === 7 && ((W || {})[c] || {})[lastYear(mon)] : y.t;
       if (!w.tgaps && was > 0) { t.tnow += w.t; t.twas += was; t.tcompared++; }
     });
@@ -157,7 +157,7 @@
     if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = Object.keys(D[c] || {}).sort()[0] || "", ly = lastYear(mon), days = n => `${n} ${n === 1 ? "day" : "days"}`;
     if (from > add(ly, 6) && ly >= (I.from || "")) return says("Not open then", `This store's first day in CStorePro is ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
     if (what === "t") return t.tgaps ? says("Days missing", `CStorePro has too little for ${days(t.tgaps)} of this week, so it can't be compared fairly.`) : says("No counts then", "CStorePro has no complete transaction count for this store for the same week last year.");
-    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : was.late || week(D[c], mon).late ? says("Can't compare", "One of these two weeks includes money orders from the week before, entered late in CStorePro.") : "";
+    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : was.late || week(D[c], mon).late ? says("Can't compare", "One of these two weeks includes a day from the week before, entered late in CStorePro.") : "";
   }
   const unentered = t => t.gaps ? `\n${t.gaps} ${t.gaps === 1 ? "day isn't" : "days aren't"} entered in CStorePro, so this may be low.` : "";
   // a store the CStorePro files don't cover, like the car washes
@@ -169,8 +169,13 @@
     if (t.n === 1) return badge(d ? `${d > 0 ? "+" : "−"}${nf.format(Math.abs(d))}` : "Same", t.mwas >= FEW && root.LMTone ? root.LMTone.ly(d / t.mwas) : "na", `${nf.format(t.mwas)} sold the same week last year.\n${tip}`, "orders vs ly", d);
     return t.mwas >= FEW ? lyBadge(t.mnow / t.mwas - 1, tip, "orders vs ly") : badge(ordersVs(t, "", true), "na", tip);
   }
-  // a card's lines, always these four: a count and how it compares with last year (dmcard.js)
-  const lines = (tx, txLy, mo, moLy) => root.LMDmCard ? root.LMDmCard.lines([["Transactions", tx], ["vs last year", txLy], ["Money orders", mo], ["vs last year", moLy]], "far") : [tx, txLy, mo, moLy].join(" ");
+  // Lottery on a card. A week with only some of its lottery loaded shows none of it, like money orders.
+  const LOTTERY = "Lottery sold, online and instant together, in dollars. CStorePro doesn't count tickets.";
+  const lotteryOf = t => t.n && !t.nol && t.gaps < 7 * t.n ? "$" + nf.format(t.lo + t.li) : "–";
+  const lotteryBadge = (t, when) => lotteryOf(t) === "–" ? "" : badge(lotteryOf(t), "info", `${when}.\n${LOTTERY}${unentered(t)}`, "lottery", Math.round(t.lo + t.li));
+  const lotteryLy = (t, tip) => t.nol || !(t.lwas > 0) ? "" : lyBadge(t.lnow / t.lwas - 1, tip, "lottery vs ly");
+  // a card's lines, always these six: a count and how it compares with last year (dmcard.js)
+  const lines = (tx, txLy, mo, moLy, lo, loLy) => root.LMDmCard ? root.LMDmCard.lines([["Transactions", tx], ["vs last year", txLy], ["Money orders", mo], ["vs last year", moLy], ["Lottery", lo], ["vs last year", loLy]], "far") : [tx, txLy, mo, moLy, lo, loLy].join(" ");
   const avgBadge = (t, codes) => (badge(`About ${nf.format(t.day * 7)}`, "info", `An estimate for a week, not a count: the average day (${nf.format(t.day)}, ${day(t.from)} to ${day(t.to)}) times 7.\n${COVERS}${t.n < codes.length ? `\nFrom ${t.n} of ${codes.length} stores.` : ""}`, "transactions", t.day * 7));
   const partBadge = (t, avg) => { const v = t.t + avg.day * t.tgaps; return badge(`About ${nf.format(v)}`, "info", `An estimate: ${nf.format(t.t)} counted, plus the store's average day (${nf.format(avg.day)}) for each of the ${t.tgaps} missing.\n${COVERS}`, "transactions", v); };
   const COVERS = "Counts purchases with something other than gas in them. Lottery is included. Pay-at-the-pump and gas-only customers aren't counted.";
@@ -221,7 +226,8 @@
       const tip = (l, f, n) => `${l} vs the same week last year, ${when(ly)}${soFar}.${b.n && f(b) !== dash ? `\n${f(b)} last year.` : ""}${c.n && f(c) !== dash ? `\n${f(c)} two years ago.` : ""}${some(n)}`;
       const past = (f, v, rank) => b.n && f(b) !== dash ? badge(`${f(b)} last year`, "na", `${when(ly)}${soFar}.`, rank, v) : "";
       const L = lines(a.counted ? countBadge(a.t, `${when(mon)}.\n${COVERS}${guess(a)}`, "transactions", about(a)) : "", a.counted && a.tvs != null ? lyBadge(a.tvs, tip("Transactions", T, a.tcompared), "transactions vs ly") : past(T, b.t, "transactions last year") || why("t", a, codes, D, I, mon),
-        a.n && M(a) !== dash ? countBadge(a.mc, `${when(mon)}.\nHow many money orders were sold.${unentered(a)}`, "orders") : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M, b.mc, "orders last year") || why("m", a, codes, D, I, mon));
+        a.n && M(a) !== dash ? countBadge(a.mc, `${when(mon)}.\nHow many money orders were sold.${unentered(a)}`, "orders") : "", (M(a) !== dash && ordersBadge(a, tip("Money orders", M, a.mcompared))) || past(M, b.mc, "orders last year") || why("m", a, codes, D, I, mon),
+        lotteryBadge(a, when(mon)), lotteryLy(a, tip("Lottery", lotteryOf, a.lcompared)) || past(lotteryOf, Math.round(b.lo + b.li), "lottery last year") || why("l", a, codes, D, I, mon));
       return L + (seen ? missingLine(a.n ? a.tgaps : 0, "transactions") : NOCOUNT) + (state && !ahead ? `<div class="foot"><span>${state[0].toUpperCase() + state.slice(1)}</span></div>` : "");
     }
     const sub = (v, n) => [vs(v, " vs last year"), missing(n)].filter(Boolean).join(" · ") || state || "&nbsp;", Y = t => t.n ? t : null;
@@ -255,7 +261,8 @@
       const mo = t.n && !t.nom;
       return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}${guess(t)}`, "transactions", about(t)) : avg ? (codes.length === 1 && t.t ? partBadge(t, avg) : avgBadge(avg, codes)) : "",
         t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : why("t", t, codes, D, I, mon),
-        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.${unentered(t)}`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) || why("m", t, codes, D, I, mon) : "") + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
+        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.${unentered(t)}`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) || why("m", t, codes, D, I, mon) : "",
+        lotteryBadge(t, span(mon)), lotteryLy(t, "Lottery vs the same week last year." + some(t.lcompared)) || why("l", t, codes, D, I, mon)) + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
     }
     const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), W = await weekCounts(mine), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m, 7, W))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table

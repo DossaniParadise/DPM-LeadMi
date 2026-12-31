@@ -197,7 +197,7 @@ test("an average week averages each weekday over its counted days only, store by
   assert.match(V.chart(t, w, ["A", "B", "C"]), /Based on 7 to 13 counted days per store between Jul 12 and Dec 19; the other days aren't loaded\. From 2 of 3 stores/);
   assert.doesNotMatch(V.chart(t, null, ["A"]), /data-cschart/, "no button until there are daily counts");
 });
-test("C-stores show transactions, never dollars, and say so when a week has no counts", async () => {
+test("C-stores show transactions, and dollars only for lottery on a card, and say so when a week has no counts", async () => {
   const add2 = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), docs = { PQS05_2026: { store: "PQS05", days: {}, traffic: {} } };
   for (let k = 0; k < 7; k++) { docs.PQS05_2026.days[add2("2026-11-02", k).slice(5)] = { t: 300, i: 4321, lo: 50, li: 60, mc: 1, ma: 200, mf: 1, s: "" }; docs.PQS05_2026.days[add2("2026-08-03", k).slice(5)] = { i: 4321, lo: 50, li: 60, mc: 1, ma: 200, mf: 1, s: "" }; }
   const I = { cstore: { to: "2026-12-27", stores: { PQS05: { from: "2024-01-01", to: "2026-12-27" } }, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores: { PQS05: { from: "2026-06-23", to: "2026-12-20" } } }, cstoreTraffic: { stores: { PQS05: { from: "2025-10-27", to: "2025-12-21" } } } };
@@ -205,7 +205,8 @@ test("C-stores show transactions, never dollars, and say so when a week has no c
   require("../saleswhen.js"); globalThis.LeadMiSalesIndex = I; const was = globalThis.FS; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
   try {
     const seen = await Promise.all([["card", "2026-11-02"], ["panel", "2026-11-02"], ["card", "2026-08-03"], ["panel", "2026-08-03"]].map(([kind, mon]) => V.weekHtml(kind, ["PQS05"], I.cstore, mon, V.through(I))));
-    seen.forEach(h => assert.doesNotMatch(h, /\$|\bsales\b|4,321|30,247/i));
+    assert.match(seen[0], />\$770</); assert.doesNotMatch(seen[1], /\$/);
+    seen.forEach(h => assert.doesNotMatch(h.replace(">$770<", ""), /\$|\bsales\b|4,321|30,247/i));
     assert.match(seen[0], /class="pill info tmtip"[^>]*data-rank="transactions" data-rankv="2100"[^>]*>2,100</, "a badge that sorts by the week's total"); assert.match(seen[1], /2,100/); assert.match(seen[2], /No transaction counts for this week/); assert.match(seen[3], /no count for this week/);
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
@@ -219,8 +220,8 @@ test("a store's card sorts by its counted days plus an average day when a day is
   const out = {}; const card = code => new Promise(res => { const s = { dataset: { cssales: "card", codes: code }, closest: () => null, set innerHTML(h) { res(h); } }; F.fill({ querySelectorAll: () => [s] }); });
   try { for (const c of Object.keys(stores)) out[c] = [...(await card(c)).matchAll(/class="pill (\w+)[^>]*?data-rank="([^"]+)" data-rankv="([^"]+)"[^>]*>([^<]+)</g)].map(m => m.slice(1)); }
   finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
-  assert.deepEqual(out.PQS01.map(x => x.slice(1)), [["transactions", "700", "700"], ["transactions vs ly", "-20", "−20%"], ["orders", "7", "7"], ["orders vs ly", "-7", "−7"]]);
-  assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "660", "About 660"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"]]);
+  assert.deepEqual(out.PQS01.map(x => x.slice(1)), [["transactions", "700", "700"], ["transactions vs ly", "-20", "−20%"], ["orders", "7", "7"], ["orders vs ly", "-7", "−7"], ["lottery", "14", "$14"], ["lottery vs ly", "0", "0%"]]);
+  assert.deepEqual(out.PQS02.map(x => x.slice(1)), [["transactions", "660", "About 660"], ["orders", "42", "42"], ["orders vs ly", "14", "+14"], ["lottery", "14", "$14"], ["lottery vs ly", "0", "0%"]]);
 });
 test("a store with no past weeks at all doesn't blank the others' week, but one missing week out of a few does", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), mon = "2026-02-01", codes = ["PQS01", "PQS02", "PQS03"], docs = {}, span = { from: "2025-06-22", to: "2026-12-19" }, stores = Object.fromEntries(codes.map(c => [c, span]));
@@ -242,6 +243,11 @@ test("a day missing an hour counts when every store was that slow, like Christma
   assert.deepEqual(fill(true), [[{ code: "PQS01", iso: "2026-12-25", e: 20 }], []]);
   assert.deepEqual(fill(false), [[], [{ code: "PQS01", iso: "2026-12-25" }]]);
 });
+test("lottery is compared only at stores with both weeks complete, and not at all when a day's lottery isn't loaded", () => {
+  const wk = (mon, lo, li) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [add(mon, k), { i: 5, s: "", lo, li }])), L = D => { const t = V.together(D, Object.keys(D), "2026-12-13"); return [t.lo + t.li, t.lnow, t.lwas, t.lcompared, t.nol]; };
+  const D = { A: Object.assign(wk("2026-12-13", 10, 20), wk("2025-12-14", 15, 25)), N: wk("2026-12-13", 1, 1) };
+  assert.deepEqual(L(D), [224, 210, 280, 1, 0]); delete D.A["2026-12-14"].lo; assert.deepEqual(L(D).slice(1), [0, 0, 0, 1]);
+});
 test("a filled-in day says About, and a blank that's there for good says why", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), wk = (mon, f) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, mc: 0, ma: 0, s: "" }, f(k))]));
   const docs = { PQS01_2026: { days: wk("2026-12-13", k => k ? { t: 100, e: 0 } : { t: 100, e: 10 }) }, PQS01_2025: { days: wk("2025-12-14", () => ({ t: 140 })) }, PQS02_2026: { days: wk("2026-12-13", () => ({ t: 50 })) }, PQS03_2026: { days: wk("2026-12-13", () => ({ t: 60 })) }, PQS03_2025: { days: wk("2025-12-14", k => k === 6 ? { s: "z", i: 0 } : {}) } };
@@ -251,7 +257,7 @@ test("a filled-in day says About, and a blank that's there for good says why", a
   try {
     const [a, b, c, d] = await Promise.all(["PQS01", "PQS02", "PQS03", "PCW01"].map(card));
     assert.match(a, />About 700</); assert.match(a, /About 10 of this is the usual count/); assert.match(a, />−29%</); assert.match(a, />Same</, "none sold either year is still a count"); assert.doesNotMatch(a, /missing<|avg/);
-    assert.equal(b.match(/>Not open then</g).length, 2); assert.match(c, />No counts then</); assert.match(c, />Days missing then</); assert.match(d, /CStorePro has no traffic for this location/);
+    assert.equal(b.match(/>Not open then</g).length, 3); assert.match(c, />No counts then</); assert.match(c, />Days missing then</); assert.match(d, /CStorePro has no traffic for this location/);
     assert.doesNotMatch([b, c].join().replace(/data-tip="[^"]*"/g, "").match(/<span class="tmtip"[^>]*>[^<]*/g).join(), /"[^"]*"[^>]*>[^<]*\d/, "no digits, or the card would sort by them");
     const W = globalThis.LMSalesWhen, now = W.thisWeek;
     try {
