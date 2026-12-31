@@ -144,7 +144,7 @@
   // a store's lines, in the order of its District Manager's card
   function storeRows(num) {
     const D = root.LMDmCard, see = !!(root.LMClock && root.LMClock.canSee()), S = onBench() ? root.LeadMiStaffing.csLines(num) : null; if (!D) return "";
-    return D.lines([S && see && ["No punches", S.out], see && ["Clock-ins", root.LMHabits ? root.LMHabits.bare(num) : ""], ["Turnover", root.LMOrg.bare(turn(num), "Turnover ")], ["Shifts", leads("line", num)], ["Hours", root.LMCsPlan ? root.LMCsPlan.hrsPill(num) : ""], S && ["Promote", S.promo]].filter(Boolean)) + (S ? S.more : "");
+    return D.lines([S && see && ["Manager punches", S.out], see && ["Team punches", root.LMHabits ? root.LMHabits.bare(num) : ""], ["Turnover", root.LMOrg.bare(turn(num), "Turnover ")], ["Shifts", leads("line", num)], ["Hours", root.LMCsPlan ? root.LMCsPlan.hrsPill(num) : ""], S && ["Promote", S.promo]].filter(Boolean)) + (S ? S.more : "");
   }
   const turn = code => root.LMTurnover ? root.LMTurnover.cs(code) : "";   // people who left, from punches (turnover.js)
   const leads = (f, ...a) => root.LMShiftLead ? root.LMShiftLead[f](...a) : "";   // shifts with no manager (shiftlead.js)
@@ -183,7 +183,7 @@
           ["People", [S.actions]],
           ["Shifts", [leads("pill", n.num, true)]],
           ["Turnover", [root.LMOrg.bare(turn(n.num), "Turnover ")]],
-          ["Clock-ins", [root.LMOrg.bare(root.LMHabits ? root.LMHabits.pill(n.num, true) : "", "Clock-ins: "), openStore(n.num), autoStore(n.num)]]])}</div>
+          ["Team punches", [root.LMOrg.bare(root.LMHabits ? root.LMHabits.pill(n.num, true) : "", "Team punches: "), openStore(n.num), autoStore(n.num)]]])}</div>
       ${root.LMCsPlan ? `<div class="cs-split"><div class="cs-plan">${root.LMCsPlan.slot(n.num)}</div><div class="cs-people">${S.board}</div></div>` : S.board}${onBench() && root.LeadMiStaffing && root.LeadMiStaffing.csCover ? root.LeadMiStaffing.csCover(n.num) : ""}${root.LMHabits ? root.LMHabits.panel(n.num) : ""}</div>`;
   }
   root.LMCStore = { book, finder, oldNames: olds, mgrBook, mgrHours, mgrUsual: () => USUAL.slice(), mgrLeads, all: () => ROWS.slice().sort((a, b) => a.name.localeCompare(b.name)), build, rows, key, known: () => ROWS.length > 0, copies, payOf, people, roster, moves, card, note, panel, codeOf, codeByName, isCStore, byEmail: e => ROWS.find(r => r.email && r.email === String(e || "").trim().toLowerCase()) || null, find: code => ROWS.find(r => r.code === code) || null };   // find("PQS05"): its FindMi storeNumber and ll, for nearby stores

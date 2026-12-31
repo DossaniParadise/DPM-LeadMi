@@ -5,7 +5,7 @@ const words = h => h.replace(/<[^>]+>/g, "|").split("|").map(x => x.trim()).filt
 
 test("every line shows, in the same order, good ones and ones with no data too", () => assert.deepEqual(
   words(D.html({ shifts: { grade: "medium", note: "1 no manager" }, turn: null, clock: { grade: "good" }, hire: { grade: "poor", note: "22 people" } }, [{ text: "2 closer to home" }, null])),
-  ["Hire", "Poor", "22 people", "Clock-ins", "Good", "Turnover", "No data yet", "Shifts", "Medium", "1 no manager", "2 closer to home"]));
+  ["Hire", "Poor", "22 people", "Team punches", "Good", "Turnover", "No data yet", "Shifts", "Medium", "1 no manager", "2 closer to home"]));
 test("by stores: none is good, one is medium, 2 or more and a quarter of them is poor", () =>
   assert.deepEqual([[0, 6], [1, 2], [2, 8], [2, 9], [3, 10]].map(x => D.byStores(...x)), ["good", "medium", "poor", "medium", "poor"]));
 test("hiring: 3 or more a store on average is poor", () => assert.deepEqual([[0, 6], [15, 6], [18, 6]].map(x => D.byHire(...x)), ["good", "medium", "poor"]));
