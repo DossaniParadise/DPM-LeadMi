@@ -46,7 +46,7 @@
   /* days: the store's daily records {iso: {t, i, s}}; wx: {iso: w}; today: the first day to forecast.
      -> { asOf, days: [{iso, t, base, w, wf, lift, holiday}] }, or { asOf, why } when the counts can't carry a forecast */
   function forecast(days, wx, today) {
-    const vals = {}; Object.entries(days || {}).forEach(([d, x]) => { if (x && x.t > 0 && d < today) vals[d] = +x.t; });
+    const vals = {}; Object.entries(days || {}).forEach(([d, x]) => { if (x && x.t > 0 && !x.e && d < today) vals[d] = +x.t; });
     const asOf = last(vals); if (!asOf) return { asOf, why: "none" };
     if (gap(asOf, today) > STALE) return { asOf, why: "old" };
     const dry = series(vals, wx), asIs = series(vals), out = [];
