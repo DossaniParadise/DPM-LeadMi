@@ -562,7 +562,8 @@
     const short = shortOf(s), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     return short ? B(short === 1 ? "1 person" : `${short} people`, "bad", short) : B(extra ? `Full, ${extra} extra` : "Full", "ok", -extra);
   }
-  const outBadge = (n, text, tip) => LMDmCard.badge(n ? esc(text) : "Good", n ? "bad" : "ok", n ? tip : "Every salaried GM and AGM is clocking in.", "out", n);
+  // One store's Manager punches: poor when a GM isn't clocking in, fair when it's only an AGM. n: how many aren't, gm: a GM is one of them
+  const outBadge = (n, gm, tip) => LMDmCard.badge(!n ? "Good" : gm ? "Poor" : "Fair", !n ? "ok" : gm ? "bad" : "warn", n ? `${gm ? "Poor: a GM" : "Fair: an AGM"} isn't clocking in.\n${tip}` : "Every salaried GM and AGM is clocking in.", "out", n && (gm ? 10 : 0) + n);
   const promoBadge = (n, tip) => LMDmCard.badge(n ? `${n} to consider` : "None", n ? "ok" : "na", n ? tip : "Nobody to consider promoting right now.", "promo", n);
   // under the lines, only when there's something to say, so nothing above it moves
   const moreLine = (ready, risk) => ready || risk ? `<div class="foot"><span>${ready ? `<span data-rank="ready" data-rank0>${ready} ready</span>` : ""}${ready && risk ? " · " : ""}${risk ? `<span class="c-bad" data-rank="risk" data-rank0>${risk} at risk</span>` : ""}</span></div>` : "";
@@ -1093,7 +1094,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), see = !!(global.LMClock && LMClock.canSee()), w = IDEAL.data[st.num], off = w && w.pct != null ? Math.round(w.pct * 100) : 0;
         return `<div class="sub org-who">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}<span hidden data-rank="seats" data-rankv="${(st.gm.length ? 0 : 1.001) + (agmHeld(st) ? 0 : 1)}"></span></div>
-          ${LMDmCard.lines([["Hire", hireBadge(st)], see && ["Manager punches", LMClock.result() ? outBadge(co.length, co.length && LMClock.kinds(co), co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) : ""], see && ["Team punches", habits("bare", st.num)], ["Turnover", LMOrg.bare(turnPill(st.num), "Turnover ")], ["Shifts", leads("line", st.num)],
+          ${LMDmCard.lines([["Hire", hireBadge(st)], see && ["Manager punches", LMClock.result() ? outBadge(co.length, co.some(e => e.title === "GM"), co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) : ""], see && ["Team punches", habits("bare", st.num)], ["Turnover", LMOrg.bare(turnPill(st.num), "Turnover ")], ["Shifts", leads("line", st.num)],
             ["Hours", w && w.pct != null ? LMDmCard.badge(off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "On Ideal", LMTone.ideal(w.pct), idealTip(w), "ideal", w.pct) : ""], seesPromo() && ["Promote", promoBadge(upCount(st), varianceTip(st))]].filter(Boolean))}
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span></div>${moreLine(st.counts.R + st.counts.R1, st.counts.AR)}`;
       },
@@ -1401,7 +1402,7 @@
     csPrep(); const L = codes.map(csModel), sum = f => L.reduce((a, s) => a + f(s), 0), ready = s => s.counts.R + s.counts.R1, risk = s => s.counts.AR, up = s => csUp(s).length, outOf = s => global.LMCsTeam ? LMCsTeam.clocks([s]).filter(r => r.kind === "out") : [], off = L.flatMap(outOf);
     const by = (f, head) => head + "\n" + L.filter(f).sort((a, b) => f(b) - f(a)).slice(0, 8).map(s => `• ${s.name}: ${f(s)}`).join("\n");
     const one = (f, text, tone, head) => { const n = sum(f); return n ? { n, text: `${n} ${text}`, tone, tip: by(f, head) } : null; };
-    return { out: off.length ? { n: off.length, text: LMCsTeam.kinds(off), tone: "bad", tip: `${LMCsTeam.RULE}:\n${off.slice(0, 8).map(r => `• ${r.s.name}: ${r.p.name} (${r.title})`).join("\n")}` } : null,
+    return { out: off.length ? { n: off.length, gm: off.some(r => r.title === "GM"), text: LMCsTeam.kinds(off), tone: "bad", tip: `${LMCsTeam.RULE}:\n${off.slice(0, 8).map(r => `• ${r.s.name}: ${r.p.name} (${r.title})`).join("\n")}` } : null,
       ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
   }
   // The "Manager punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
@@ -1414,7 +1415,7 @@
   // the lines only Bench Plan has on a C-store's card (cstore.js), and what's under them
   function csLines(code) {
     const c = csCounts([code]), some = global.LMCsTeam && LMCsTeam.clocks([csModel(code)]).length;
-    return { out: some ? outBadge(c.out ? c.out.n : 0, c.out && c.out.text, c.out && c.out.tip) : "", promo: promoBadge(c.promo ? c.promo.n : 0, c.promo && c.promo.tip), more: moreLine(c.ready ? c.ready.n : 0, c.risk ? c.risk.n : 0) };
+    return { out: some ? outBadge(c.out ? c.out.n : 0, c.out && c.out.gm, c.out && c.out.tip) : "", promo: promoBadge(c.promo ? c.promo.n : 0, c.promo && c.promo.tip), more: moreLine(c.ready ? c.ready.n : 0, c.risk ? c.risk.n : 0) };
   }
   // Bench Plan's cards, search and lists of names over the C-stores at this level
   function csTop() {
