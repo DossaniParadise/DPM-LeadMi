@@ -235,6 +235,13 @@ test("a store with no past weeks at all doesn't blank the others' week, but one 
     docs.PQS02_traffic = weeks("2026-02-08"); assert.match(await fresh(), /No transaction counts for this week/);
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
+test("a day missing an hour counts when every store was that slow, like Christmas, and not when only this one was", () => {
+  const fill = slow => { const rows = [["Store", "Date", "Day", "Hour starting", "Transactions"]];
+    for (let s = 1; s <= 7; s++) for (let w = 0; w < 5; w++) for (let h = 0; h < 24; h++) { const iso = add("2026-11-27", w * 7), low = w === 4 && (slow || s === 1); rows.push(["PQS #0" + s, iso, "", String(h), w === 4 && s === 1 && h === 8 ? "" : low ? 11 : 20]); }
+    const r = S.csDayHours(rows, n => n.replace("PQS #", "PQS")); return [r.filled, r.left.holes]; };
+  assert.deepEqual(fill(true), [[{ code: "PQS01", iso: "2026-12-25", e: 20 }], []]);
+  assert.deepEqual(fill(false), [[], [{ code: "PQS01", iso: "2026-12-25" }]]);
+});
 test("a filled-in day says About, and a blank that's there for good says why", async () => {
   const shift = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), wk = (mon, f) => Object.fromEntries(Array.from({ length: 7 }, (_, k) => [shift(mon, k).slice(5), Object.assign({ i: 100, mc: 0, ma: 0, s: "" }, f(k))]));
   const docs = { PQS01_2026: { days: wk("2026-12-13", k => k ? { t: 100, e: 0 } : { t: 100, e: 10 }) }, PQS01_2025: { days: wk("2025-12-14", () => ({ t: 140 })) }, PQS02_2026: { days: wk("2026-12-13", () => ({ t: 50 })) }, PQS03_2026: { days: wk("2026-12-13", () => ({ t: 60 })) }, PQS03_2025: { days: wk("2025-12-14", k => k === 6 ? { s: "z", i: 0 } : {}) } };

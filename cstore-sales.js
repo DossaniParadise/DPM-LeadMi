@@ -154,10 +154,10 @@
   // Why a store's line is blank, when it won't fill in by itself. No digits in the words: cardsort.js would sort by them.
   const says = (text, tip) => `<span class="tmtip" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
   function why(what, t, codes, D, I, mon) {
-    if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = ((I.stores || {})[c] || {}).from || "", ly = lastYear(mon), days = n => `${n} ${n === 1 ? "day" : "days"}`;
-    if (from > add(ly, 6)) return says("Not open then", `This store's first sales in CStorePro are from ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
+    if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = Object.keys(D[c] || {}).sort()[0] || "", ly = lastYear(mon), days = n => `${n} ${n === 1 ? "day" : "days"}`;
+    if (from > add(ly, 6) && ly >= (I.from || "")) return says("Not open then", `This store's first day in CStorePro is ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
     if (what === "t") return t.tgaps ? says("Days missing", `CStorePro has too little for ${days(t.tgaps)} of this week, so it can't be compared fairly.`) : says("No counts then", "CStorePro has no complete transaction count for this store for the same week last year.");
-    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : "";
+    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : was.late || week(D[c], mon).late ? says("Can't compare", "One of these two weeks includes money orders from the week before, entered late in CStorePro.") : "";
   }
   const unentered = t => t.gaps ? `\n${t.gaps} ${t.gaps === 1 ? "day isn't" : "days aren't"} entered in CStorePro, so this may be low.` : "";
   // a store the CStorePro files don't cover, like the car washes
