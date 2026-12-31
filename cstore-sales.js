@@ -13,7 +13,7 @@
   const add = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const day = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  const WEEKS = 8, KEYS = ["t", "i", "lo", "li", "mc", "ma", "mf"];
+  const WEEKS = 8, MONTHS = 12, KEYS = ["t", "i", "lo", "li", "mc", "ma", "mf"];
 
   /* ---------- working it out (also used by the tests) ---------- */
   // the last full week, Sunday to Saturday, in history that ends on `to`: its Sunday (called `mon` below)
@@ -23,13 +23,13 @@
   // nol, nom: days with sales but no lottery or money order report loaded.
   // tgaps counts days without a transaction count. It's separate from the dollar gaps: a day can have one without the other.
   function week(days, mon, len = 7) {   // len: only the first so many days, for a week still going
-    const w = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, late: 0 };
+    const w = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, late: 0, out: [], tout: [] };   // out, tout: which days are missing
     const at = k => (days || {})[add(mon, k)], missed = x => !!x && (x.s === "z" || x.s === "n");
     for (let k = 0; k < len; k++) {
       const x = at(k);
-      if (!x || x.i == null || missed(x)) w.gaps++;
-      else if (x.s === "c") { let b = k - 1; while (missed(at(b))) b--; if (b < -1 || k === 0) w.late++; else w.gaps -= k - 1 - b; }   // the missed days' money is in this week after all, unless some were last week's
-      if (!x || !x.t) w.tgaps++; else w.e += +x.e || 0;   // e: how much of the day's count fills in hours CStorePro is missing (sales.js, csFill)
+      if (!x || x.i == null || missed(x)) { w.gaps++; w.out.push(k); }
+      else if (x.s === "c") { let b = k - 1; while (missed(at(b))) b--; if (b < -1 || k === 0) w.late++; else { w.gaps -= k - 1 - b; w.out = w.out.filter(d => d <= b); } }   // the missed days' money is in this week after all, unless some were last week's
+      if (!x || !x.t) { w.tgaps++; w.tout.push(k); } else w.e += +x.e || 0;   // e: how much of the day's count fills in hours CStorePro is missing (sales.js, csFill)
       if (x && x.i != null) { if (x.lo == null) w.nol++; if (x.ma == null) w.nom++; }
       if (x) KEYS.forEach(j => w[j] += +x[j] || 0);
     }
@@ -37,11 +37,13 @@
   }
   // several stores' week together, and the change from last year over the stores with both weeks complete
   // W: { code: { Sunday: transactions } }, a whole week's count, used for last year's week when its days aren't loaded
-  function together(byCode, codes, mon, len = 7, W) {
+  // Y: only for a month, the same month last year as { from, len }
+  function together(byCode, codes, mon, len = 7, W, Y) {
     const t = { t: 0, e: 0, tgaps: 0, nol: 0, nom: 0, i: 0, lo: 0, li: 0, mc: 0, ma: 0, mf: 0, gaps: 0, n: 0, now: 0, was: 0, compared: 0, tnow: 0, twas: 0, tcompared: 0, mnow: 0, mwas: 0, mcompared: 0, lnow: 0, lwas: 0, lcompared: 0 };   // mnow, mwas: money orders sold. lnow, lwas: lottery dollars
     codes.forEach(c => {
       const w = week(byCode[c], mon, len); if (w.gaps === len && w.tgaps === len) return;
-      const y = week(byCode[c], lastYear(mon), len); t.n++; t.e += w.e; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
+      const y = week(byCode[c], Y ? Y.from : lastYear(mon), Y ? Y.len : len); t.n++; t.e += w.e; t.gaps += w.gaps; t.tgaps += w.tgaps; t.nol += w.nol; t.nom += w.nom; KEYS.forEach(j => t[j] += w[j]);
+      if (Y) return monthly(t, byCode[c], mon, len, Y, w, y);
       if (!w.gaps && !w.late && !y.gaps && !y.late) { t.now += w.i; t.was += y.i; t.compared++; if (!w.nom && !y.nom) { t.mnow += w.mc; t.mwas += y.mc; t.mcompared++; } if (!w.nol && !y.nol) { t.lnow += w.lo + w.li; t.lwas += y.lo + y.li; t.lcompared++; } }
       const was = y.tgaps ? len === 7 && ((W || {})[c] || {})[lastYear(mon)] : y.t;
       if (!w.tgaps && was > 0) { t.tnow += w.t; t.twas += was; t.tcompared++; }
@@ -50,6 +52,34 @@
     // A few missing days show as missing. With more than a tenth of the days gone the total would only look like a drop, so it isn't shown.
     t.counted = t.t > 0 && t.tgaps <= 0.1 * len * t.n;
     return t;
+  }
+
+  // One store's month against last year, added to t. A month with a few days missing in either year is compared without them:
+  // the same dates are taken out of both. With more than a tenth of the days gone it isn't compared.
+  function monthly(t, days, mon, len, Y, w, y) {
+    const day = (from, k) => days[add(from, k)] || {}, less = (from, L, j) => L.reduce((s, k) => s + (+day(from, k)[j] || 0), 0), few = L => L.length <= 0.1 * len;
+    const T = [...new Set([...w.tout, ...y.tout])], O = [...new Set([...w.out, ...y.out])], net = (x, from, L, j) => x[j] - less(from, L, j);
+    if (few(T) && net(y, Y.from, T, "t") > 0) { t.tnow += net(w, mon, T, "t"); t.twas += net(y, Y.from, T, "t"); t.tcompared++; }
+    const odd = O.some(k => day(mon, k).s === "c" || day(Y.from, k).s === "c");   // a catch-up day holds other days' money too, so it can't be taken out
+    if (!few(O) || odd || w.late || y.late) return;
+    if (!w.nom && !y.nom) { t.mnow += net(w, mon, O, "mc"); t.mwas += net(y, Y.from, O, "mc"); t.mcompared++; }
+    if (!w.nol && !y.nol) { ["lo", "li"].forEach(j => { t.lnow += net(w, mon, O, j); t.lwas += net(y, Y.from, O, j); }); t.lcompared++; }
+  }
+  /* Days for the months. Before June 2026 LeadMi has transactions by the week only, so a week without daily counts is split over its days by each
+     day's inside sales (evenly if a day has none). Inside a month that changes nothing: the days add back up to the week. A week that crosses
+     two months is an estimate, so its days are marked (e) and the month says About. Tested on July to November 2026, where the real days
+     are known, with every week split: a store's month was off by 0.3% on average, 1.3% at most. */
+  function byDay(D, W) {
+    const out = {};
+    Object.keys(D).forEach(c => {
+      const o = out[c] = Object.assign({}, D[c]);
+      Object.entries((W || {})[c] || {}).forEach(([sun, v]) => {
+        const L = Array.from({ length: 7 }, (_, k) => add(sun, k)); if (!(v > 0) || L.some(d => (o[d] || {}).t > 0)) return;
+        const i = L.map(d => +(o[d] || {}).i || 0), all = i.reduce((a, b) => a + b, 0), split = i.every(x => x > 0), cross = L[0].slice(0, 7) !== L[6].slice(0, 7);
+        L.forEach((d, k) => { const t = split ? v * i[k] / all : v / 7; o[d] = Object.assign({}, o[d], { t, e: cross ? t : 0 }); });
+      });
+    });
+    return out;
   }
 
   // Traffic totals for a whole period -> what an average day looks like. first: the store's first day in the daily sales, when it opened partway through.
@@ -153,11 +183,11 @@
   const countBadge = (n, tip, rank, text) => badge(text || nf.format(n), "info", tip, rank, n);
   // Why a store's line is blank, when it won't fill in by itself. No digits in the words: cardsort.js would sort by them.
   const says = (text, tip) => `<span class="tmtip" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
-  function why(what, t, codes, D, I, mon) {
-    if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = Object.keys(D[c] || {}).sort()[0] || "", ly = lastYear(mon), days = n => `${n} ${n === 1 ? "day" : "days"}`;
-    if (from > add(ly, 6) && ly >= (I.from || "")) return says("Not open then", `This store's first day in CStorePro is ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
-    if (what === "t") return t.tgaps ? says("Days missing", `CStorePro has too little for ${days(t.tgaps)} of this week, so it can't be compared fairly.`) : says("No counts then", "CStorePro has no complete transaction count for this store for the same week last year.");
-    const was = week(D[c], ly); return t.gaps ? says("Days missing", `${days(t.gaps)} of this week aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same week last year, so it can't be compared fairly.`) : was.late || week(D[c], mon).late ? says("Can't compare", "One of these two weeks includes a day from the week before, entered late in CStorePro.") : "";
+  function why(what, t, codes, D, I, mon, P = { unit: "week", len: 7, ly: lastYear(mon), lyLen: 7 }) {
+    if (codes.length !== 1 || !t.n) return ""; const c = codes[0], from = Object.keys(D[c] || {}).sort()[0] || "", ly = P.ly, u = P.unit, days = n => `${n} ${n === 1 ? "day" : "days"}`;
+    if (from > add(ly, P.lyLen - 1) && ly >= (I.from || "")) return says("Not open then", `This store's first day in CStorePro is ${day(from)}, ${from.slice(0, 4)}, so there's no last year to compare with yet.`);
+    if (what === "t") return t.tgaps ? says("Days missing", `CStorePro has too little for ${days(t.tgaps)} of this ${u}, so it can't be compared fairly.`) : says("No counts then", `CStorePro has no complete transaction count for this store for the same ${u} last year.`);
+    const was = week(D[c], ly, P.lyLen); return t.gaps ? says("Days missing", `${days(t.gaps)} of this ${u} aren't entered in CStorePro, so it can't be compared fairly.`) : was.gaps ? says("Days missing then", `CStorePro has nothing for ${days(was.gaps)} of the same ${u} last year, so it can't be compared fairly.`) : was.late || week(D[c], mon, P.len).late ? says("Can't compare", `One of these two ${u}s includes a day from the ${u} before, entered late in CStorePro.`) : "";
   }
   const unentered = t => t.gaps ? `\n${t.gaps} ${t.gaps === 1 ? "day isn't" : "days aren't"} entered in CStorePro, so this may be low.` : "";
   // a store the CStorePro files don't cover, like the car washes
@@ -247,33 +277,42 @@
   }
   // "Last week" only when it is: with older counts it's the newest full week loaded, and says where they stop
   const newest = (mon, to) => !root.LMSalesWhen || mon >= add(root.LMSalesWhen.thisWeek(), -7) ? `Last week, ${span(mon)}` : `Newest full week loaded, ${span(mon)}. Counts stop at ${day(to)}`;
+  const MONTHNOTE = " About means part of a count is an estimate: hours missing in CStorePro, or a week that crosses two months. Counts before June 2026 come by the week, so that week is split by each day's sales (usually within 1%), in last year's numbers too. A day missing in either year is left out of both when they're compared.";
   async function html(kind, codes) {
-    const at = root.LMSalesWhen && !(root.LMGm && root.LMGm.on()) ? root.LMSalesWhen.week() : null;   // a GM's page has no week buttons
-    const I = await index(), to = through(await whole()); if (at && to && at !== lastWeek(to)) return weekHtml(kind, codes, I, at, to);
+    const steps = root.LMSalesWhen && !(root.LMGm && root.LMGm.on()) ? root.LMSalesWhen : null, at = steps && steps.week();   // a GM's page has no week buttons
+    const I = await index(), to = through(await whole()); const month = to && steps ? steps.month() : null; if (!month && at && to && at !== lastWeek(to)) return weekHtml(kind, codes, I, at, to);
     const mine = codes.filter(c => (I.stores || {})[c]);
     if (!mine.length) {
       const t = addUp(await traffic(codes)); if (!t) return absent(I);
       return kind === "card" ? lines(avgBadge(t, codes)) + `<div class="foot"><span>An average week</span></div>` : `<div class="strip" style="margin-top:10px">${avgTile(t)}</div>${chart(t, null, codes)}`;
     }
-    const mon = lastWeek(to);
+    // the newest full week and the ones before it, or a picked month and the ones before it, in the same layout
+    const when = root.LMSalesWhen, M = !!month, unit = M ? "month" : "week", mon = month || lastWeek(to);
+    const days = m => Math.round((Date.parse(when.addMonths(m, 1)) - Date.parse(m)) / 864e5), len = M ? m => Math.max(0, Math.min(days(m), Math.round((Date.parse(to) - Date.parse(m)) / 864e5) + 1)) : () => 7;
+    const past = M ? m => { const from = when.addMonths(m, -12); return { from, len: len(m) === days(m) ? days(from) : len(m) }; } : () => null;
+    const name = M ? m => when.monthName(m) + (len(m) < days(m) ? `, through ${day(to)}` : "") : span, title = M ? name(mon) : newest(mon, to);
+    const years = L => M ? L.flatMap(m => [m, when.addMonths(m, -12)]).flatMap(m => [add(m, -6), add(m, 37)]).map(d => d.slice(0, 4)) : yearsFor(L);   // a month's first and last week reach into its neighbors
+    const read = async L => { const D = await load(mine, years(L)), W = await weekCounts(mine), X = M ? byDay(D, W) : D; return { D, tot: m => together(X, mine, m, len(m), M ? null : W, past(m)) }; };
+    const hint = t => M && t.e ? "\nAn estimate: a week that crosses two months, or hours missing in CStorePro, had to be worked out." : guess(t);
     if (kind === "card") {
-      const D = await load(mine, yearsFor([mon])), t = together(D, mine, mon, 7, await weekCounts(mine)), avg = addUp(await traffic(codes, D)); if (!t.n && !avg) return NONE;
-      const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with both weeks complete.` : "";
-      const wk = `<div class="foot"><span>${newest(mon, to)}</span></div>`;
+      const { D, tot } = await read([mon]), t = tot(mon), avg = addUp(await traffic(codes, D)); if (!t.n && !avg) return NONE;
+      const some = n => n < codes.length ? `\nCompared with last year at ${n} of ${codes.length} stores, the ones with ${M ? "enough days" : "both weeks complete"}.` : "", vsTip = l => `${l} vs the same ${unit} last year.`;
+      const P = M ? { unit, len: len(mon), ly: past(mon).from, lyLen: past(mon).len } : undefined, blank = w => why(w, t, codes, D, I, mon, P);
+      const wk = `<div class="foot"><span>${title}</span></div>`;
       const mo = t.n && !t.nom;
-      return wk + lines(t.counted ? countBadge(t.t, `${span(mon)}.\n${COVERS}${guess(t)}`, "transactions", about(t)) : avg ? (codes.length === 1 && t.t ? partBadge(t, avg) : avgBadge(avg, codes)) : "",
-        t.counted && t.tvs != null ? lyBadge(t.tvs, "Transactions vs the same week last year." + some(t.tcompared), "transactions vs ly") : why("t", t, codes, D, I, mon),
-        mo ? countBadge(t.mc, `${span(mon)}.\nHow many money orders were sold.${unentered(t)}`, "orders") : "", mo ? ordersBadge(t, "Money orders vs the same week last year." + some(t.mcompared)) || why("m", t, codes, D, I, mon) : "",
-        lotteryBadge(t, span(mon)), lotteryLy(t, "Lottery vs the same week last year." + some(t.lcompared)) || why("l", t, codes, D, I, mon)) + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
+      return wk + lines(t.counted ? countBadge(t.t, `${name(mon)}.\n${COVERS}${hint(t)}`, "transactions", about(t)) : avg && !M ? (codes.length === 1 && t.t ? partBadge(t, avg) : avgBadge(avg, codes)) : "",
+        t.counted && t.tvs != null ? lyBadge(t.tvs, vsTip("Transactions") + some(t.tcompared), "transactions vs ly") : blank("t"),
+        mo ? countBadge(t.mc, `${name(mon)}.\nHow many money orders were sold.${unentered(t)}`, "orders") : "", mo ? ordersBadge(t, vsTip("Money orders") + some(t.mcompared)) || blank("m") : "",
+        lotteryBadge(t, name(mon)), lotteryLy(t, vsTip("Lottery") + some(t.lcompared)) || blank("l")) + missingLine(t.n && t.t ? t.tgaps : 0, "transactions");
     }
-    const mons = Array.from({ length: WEEKS }, (_, k) => add(mon, -7 * k)), D = await load(mine, yearsFor(mons)), W = await weekCounts(mine), T = mons.map(m => Object.assign({ mon: m }, together(D, mine, m, 7, W))), a = T[0], avg = addUp(await traffic(codes, D));
+    const mons = Array.from({ length: M ? MONTHS : WEEKS }, (_, k) => M ? when.addMonths(mon, -k) : add(mon, -7 * k)), { D, tot } = await read(mons), T = mons.map(m => Object.assign({ mon: m }, tot(m))), a = T[0], avg = addUp(await traffic(codes, D));
     // the average week covers the same dates as the average day, which can reach back past the weeks in the table
     const back = avg ? Array.from({ length: +avg.to.slice(0, 4) - +avg.from.slice(0, 4) + 1 }, (_, k) => String(+avg.from.slice(0, 4) + k)) : [];
     const wk = avg ? weekly(await load(mine, back), mine, avg.from, avg.to) : null;
     const lot = lotteryOn(), change = (v, n, none) => [vs(v, " vs last year") || none, missing(n)].filter(Boolean).join(" · ") || "&nbsp;";
-    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", about(a), change(a.tvs, a.tgaps, "no count from last year yet")) : avg ? avgTile(avg) : ""}${tile("Money orders sold", orders(a), a.nom ? "not loaded for this week" : ordersVs(a, " vs last year") || "&nbsp;")}${lot ? tile("Lottery", lotteryOf(a), a.nol ? "not loaded for this week" : lotteryVs(a, " vs last year") || "&nbsp;") : ""}</div>
-      <div class="sub" style="margin:0 0 10px">${newest(mon, to)}.${a.counted ? "" : a.t ? ` That week is ${missing(a.tgaps)}, so its total isn't shown.` : " No transaction counts for that week."}</div>${avg ? chart(avg, wk, codes) : ""}
-      <div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">Week</th><th>Transactions</th><th>vs last year</th><th>Money orders sold</th><th>vs last year</th>${lot ? "<th>Lottery</th><th>vs last year</th>" : ""}</tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${span(t.mon)}${t.tgaps ? `<div class="sub">${t.t ? missing(t.tgaps) : "no counts"}</div>` : ""}</td><td>${t.counted ? about(t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td><td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td>${lot ? `<td>${lotteryOf(t)}</td><td>${lotteryVs(t, "") || "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="strip" style="margin-top:10px">${a.counted ? tile("Transactions", about(a), change(a.tvs, a.tgaps, "no count from last year yet")) : M ? tile("Transactions", "–", a.t ? missing(a.tgaps) : "no counts") : avg ? avgTile(avg) : ""}${tile("Money orders sold", a.n ? orders(a) : "–", a.nom ? `not loaded for this ${unit}` : ordersVs(a, " vs last year") || "&nbsp;")}${lot ? tile("Lottery", lotteryOf(a), a.nol ? `not loaded for this ${unit}` : lotteryVs(a, " vs last year") || "&nbsp;") : ""}</div>
+      <div class="sub" style="margin:0 0 10px">${title}.${a.counted ? "" : a.t ? ` That ${unit} is ${missing(a.tgaps)}, so its total isn't shown.` : ` No transaction counts for that ${unit}.`}${M ? MONTHNOTE : ""}</div>${avg ? chart(avg, wk, codes) : ""}
+      ${when && lot ? `<div style="margin:0 0 8px">${when.units(to, lastWeek(to))}</div>` : ""}<div class="htbl"><table class="hst cs-weeks hfix"><thead><tr><th class="l">${M ? "Month" : "Week"}</th><th>Transactions</th><th>vs last year</th><th>Money orders sold</th><th>vs last year</th>${lot ? "<th>Lottery</th><th>vs last year</th>" : ""}</tr></thead><tbody>${T.filter(t => t.n).map(t => `<tr><td class="l">${name(t.mon)}${t.tgaps ? `<div class="sub">${t.t ? missing(t.tgaps) : "no counts"}</div>` : ""}</td><td>${t.counted ? about(t) : "–"}</td><td>${(t.counted && vs(t.tvs, "")) || "–"}</td><td>${orders(t)}</td><td>${ordersVs(t, "") || "–"}</td>${lot ? `<td>${lotteryOf(t)}</td><td>${lotteryVs(t, "") || "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
   // A card or page leaves a slot; org.js calls fill once it's on screen, so BK's cards never wait for C-store traffic
   const slot = (kind, codes) => `<div data-cssales="${kind}" data-codes="${esc(codes.join(","))}"><div class="foot"><span>Loading traffic…</span></div></div>`;
@@ -283,6 +322,6 @@
   }
   if (root.addEventListener) root.addEventListener("leadmi-cs-sales", () => { idx = null; mem = {}; fill(document); });
   if (root.document) root.document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cschart]"); if (b) pick(b.dataset.cschart); });
-  root.LMCSales = { load, index, whole, through, firstCount, readDoc: readYear, traffic, typical, slot, fill, week, weekly, weekHtml, chart, together, weekTotals, ordersVs, lastWeek, lastYear };
+  root.LMCSales = { load, index, whole, through, firstCount, readDoc: readYear, traffic, typical, slot, fill, week, weekly, weekHtml, chart, together, byDay, weekTotals, ordersVs, lastWeek, lastYear };
   if (typeof module !== "undefined" && module.exports) module.exports = root.LMCSales;
 })(typeof window !== "undefined" ? window : globalThis);

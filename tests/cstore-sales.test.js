@@ -267,3 +267,20 @@ test("a filled-in day says About, and a blank that's there for good says why", a
     } finally { W.thisWeek = now; }
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
+
+test("a week's count is split over its days for the months: exact inside a month, marked as an estimate across two", () => {
+  const wk = (sun, i) => Object.fromEntries(i.map((v, k) => [add(sun, k), { i: v, s: "" }])), sum = (o, a, b) => Object.keys(o).filter(d => d >= a && d <= b).reduce((s, d) => s + (o[d].t || 0), 0);
+  const D = { A: Object.assign(wk("2025-10-26", [100, 100, 100, 100, 100, 200, 300]), wk("2025-11-02", [1, 2, 3, 4, 5, 6, 7]), wk("2025-11-09", [1, 0, 1, 1, 1, 1, 1]), { "2025-11-16": { i: 5, t: 50, s: "" } }) };
+  const o = V.byDay(D, { A: { "2025-10-26": 1000, "2025-11-02": 280, "2025-11-09": 70, "2025-11-16": 999 } }).A;
+  assert.deepEqual([sum(o, "2025-10-26", "2025-10-31"), sum(o, "2025-11-01", "2025-11-01"), o["2025-11-01"].e], [700, 300, 300]);
+  assert.deepEqual([Math.round(sum(o, "2025-11-02", "2025-11-08")), o["2025-11-02"].e, o["2025-11-10"].t], [280, 0, 10]);
+  assert.equal(o["2025-11-16"].t, 50, "a week with daily counts keeps them"); assert.equal(D.A["2025-11-02"].t, undefined, "the loaded days aren't changed");
+});
+test("a month missing a day in either year is compared without that date, and not at all with too many missing", () => {
+  const month = (m, n, t) => Object.fromEntries(Array.from({ length: n }, (_, k) => [add(m, k), { i: 5, s: "", t, lo: 10, li: 0, mc: 1, ma: 1 }]));
+  const D = { A: Object.assign(month("2026-11-01", 30, 90), month("2025-11-01", 30, 100)) }, run = () => { const t = V.together(D, ["A"], "2026-11-01", 30, null, { from: "2025-11-01", len: 30 }); return [t.tnow, t.twas, t.lnow, t.lwas, t.mcompared]; };
+  assert.deepEqual(run(), [2700, 3000, 300, 300, 1]);
+  delete D.A["2026-11-10"]; delete D.A["2025-11-20"]; assert.deepEqual(run(), [2520, 2800, 280, 280, 1]);
+  D.A["2025-11-10"].s = "c"; assert.deepEqual(run().slice(2), [0, 0, 0], "a catch-up day holds other days' money");
+  for (let k = 0; k < 3; k++) delete D.A[add("2026-11-01", k)]; assert.deepEqual(run(), [0, 0, 0, 0, 0]);
+});
