@@ -562,7 +562,7 @@
     const short = shortOf(s), extra = Math.max(0, s.varShift) + Math.max(0, s.varTeam);
     return short ? B(short === 1 ? "1 person" : `${short} people`, "bad", short) : B(extra ? `Full, ${extra} extra` : "Full", "ok", -extra);
   }
-  const outBadge = (n, text, tip) => LMDmCard.badge(n ? esc(text) : "Good", n ? "bad" : "ok", n ? tip : "Every GM and AGM is clocking in.", "out", n);
+  const outBadge = (n, text, tip) => LMDmCard.badge(n ? esc(text) : "Good", n ? "bad" : "ok", n ? tip : "Every salaried GM and AGM is clocking in.", "out", n);
   const promoBadge = (n, tip) => LMDmCard.badge(n ? `${n} to consider` : "None", n ? "ok" : "na", n ? tip : "Nobody to consider promoting right now.", "promo", n);
   // under the lines, only when there's something to say, so nothing above it moves
   const moreLine = (ready, risk) => ready || risk ? `<div class="foot"><span>${ready ? `<span data-rank="ready" data-rank0>${ready} ready</span>` : ""}${ready && risk ? " · " : ""}${risk ? `<span class="c-bad" data-rank="risk" data-rank0>${risk} at risk</span>` : ""}</span></div>` : "";
@@ -993,7 +993,7 @@
     const seats = [a.gmOpen ? `${a.gmOpen} GM${a.gmOpen === 1 ? "" : "s"}` : "", a.agmOpen ? `${a.agmOpen} AGM${a.agmOpen === 1 ? "" : "s"}` : ""].filter(Boolean), at = f => list.filter(f).length, by = f => D.byStores(at(f), list.length), open1 = s => !s.gm.length || !agmHeld(s), out1 = s => clockOut([s]).length;
     R.hire = list.length ? { grade: D.byHire(a.hire, a.n), note: a.hire ? a.hire === 1 ? "1 person" : `${a.hire} people` : "", v: a.hire, why: a.hire ? `${D.byHire(a.hire, a.n) === "poor" ? "Poor" : "Medium"}: ${a.hire} ${a.hire === 1 ? "person" : "people"} to hire, about ${tenth(a.hire / a.n)} a store.` : "", tip: T.hire } : null;
     R.seats = list.length ? { grade: by(open1), why: D.why(at(open1), list.length, "an open GM or AGM seat"), note: seats.join(", "), v: a.gmOpen * 1.001 + a.agmOpen, tip: seats.length ? [T.gm, T.agm].filter(Boolean).join("\n") : "Every store has a GM and an AGM." } : null;
-    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(out1), why: D.why(at(out1), list.length, LMClock.WHAT), note: LMClock.kinds(a.clock), v: a.clock.length, tip: a.clock.length ? T.clock : "Every GM and AGM is clocking in." } : null;
+    R.out = global.LMClock && LMClock.canSee() && LMClock.result() ? { grade: by(out1), why: D.why(at(out1), list.length, LMClock.WHAT), note: LMClock.kinds(a.clock), v: a.clock.length, tip: a.clock.length ? T.clock : "Every salaried GM and AGM is clocking in." } : null;
     R.hours = w ? { grade: LMTone.idealGrade(w.pct), why: `${{ good: "Good", medium: "Medium", poor: "Poor" }[LMTone.idealGrade(w.pct)]}: hours are ${off ? `${Math.abs(off)}% ${off > 0 ? "over" : "under"}` : "on"} BK Ideal, ${idealFmt(w.from)} to ${idealFmt(w.to)}.`, note: off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "on Ideal", v: Math.abs(off), tip: `An average week: ${Math.round(w.ah).toLocaleString()} hours worked, ${Math.round(w.ih).toLocaleString()} BK Ideal.${T.ideal ? "\n" + T.ideal : ""}` } : null;
     R.staff = list.length ? { note: `${a.shift}, goal ${a.target}`, v: a.target ? a.shift / a.target : null, tip: T.shift } : null;
     return D.html(R, n.kind === "dm" ? [idea(a.risk, "at risk", "risk"), idea(a.ready, "ready to move up", "ready"), idea(a.promo, "to consider promoting", "promo"), idea(a.near, "closer to home", "near")] : [], open);
@@ -1093,7 +1093,7 @@
         const who = (arr, t) => arr.length ? esc(arr.map(p => p.name).join(", ")) : `<b style="color:var(--bad,#b91c1c)">⚠ ${t} open</b>`;
         const co = clockOut([st]), see = !!(global.LMClock && LMClock.canSee()), w = IDEAL.data[st.num], off = w && w.pct != null ? Math.round(w.pct * 100) : 0;
         return `<div class="sub org-who">GM ${who(st.gm, "GM")}<br>AGM ${who(st.agm, "AGM")}<span hidden data-rank="seats" data-rankv="${(st.gm.length ? 0 : 1.001) + (agmHeld(st) ? 0 : 1)}"></span></div>
-          ${LMDmCard.lines([["Hire", hireBadge(st)], see && ["No punches", LMClock.result() ? outBadge(co.length, co.length && LMClock.kinds(co), co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) : ""], see && ["Clock-ins", habits("bare", st.num)], ["Turnover", LMOrg.bare(turnPill(st.num), "Turnover ")], ["Shifts", leads("line", st.num)],
+          ${LMDmCard.lines([["Hire", hireBadge(st)], see && ["Manager punches", LMClock.result() ? outBadge(co.length, co.length && LMClock.kinds(co), co.map(e => `${titleName(e.name)} (${e.title}): ${LMClock.lastTxt(e)}`).join("\n")) : ""], see && ["Team punches", habits("bare", st.num)], ["Turnover", LMOrg.bare(turnPill(st.num), "Turnover ")], ["Shifts", leads("line", st.num)],
             ["Hours", w && w.pct != null ? LMDmCard.badge(off > 3 ? `${off}% over Ideal` : off < -3 ? `${-off}% under Ideal` : "On Ideal", LMTone.ideal(w.pct), idealTip(w), "ideal", w.pct) : ""], seesPromo() && ["Promote", promoBadge(upCount(st), varianceTip(st))]].filter(Boolean))}
           <div class="foot"><span><span data-rank="shift">Shift managers ${st.have.shift}/${st.noPunch && st.T.src.shift === "default" ? "–" : st.target}</span> · <span data-rank="team">team ${st.have.team}/${st.T.team != null && !(st.noPunch && st.T.src.team === "default") ? st.T.team : "–"}</span></span></div>${moreLine(st.counts.R + st.counts.R1, st.counts.AR)}`;
       },
@@ -1252,7 +1252,7 @@
         (P => P.length && !agmHeld(s) ? { text: `⬆ ${P.length} to consider for AGM`, tone: "info", tip: `For the open AGM seat:\n${moveUpWords(P)}\nThey've been with us longer than ${PROMO_PCT}% of shift managers. (Over ${fmtMo(promoCut(s.num, "shift").m)})` } : null)(promoOf(s, false, "shift"))]],
       ["Shifts", [...(shiftsOf(s) ? LMShift.chips(shiftsOf(s)) : []), leads("pill", s.num, true)]],
       ["Turnover", [LMOrg.bare(turnPill(s.num), "Turnover ")]],
-      ["Clock-ins", [LMOrg.bare(habits("pill", s.num, true), "Clock-ins: ")]],
+      ["Team punches", [LMOrg.bare(habits("pill", s.num, true), "Team punches: ")]],
     ]);
   }
   function benchSheet(s, M) {
@@ -1404,12 +1404,12 @@
     return { out: off.length ? { n: off.length, text: LMCsTeam.kinds(off), tone: "bad", tip: `${LMCsTeam.RULE}:\n${off.slice(0, 8).map(r => `• ${r.s.name}: ${r.p.name} (${r.title})`).join("\n")}` } : null,
       ready: one(ready, "ready to move up", "", "Ready to move up now or within a month:"), risk: one(risk, "at risk", "bad", "At risk of leaving. Talk with them this week:"), promo: one(up, "to consider promoting", "", `With us longer than ${PROMO_PCT}% of C-store people in the same job:`) };
   }
-  // The "No punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
+  // The "Manager punches" line on a card of C-stores (dmcard.js), or null when nobody's punches can say
   function csOut(n) {
     if (!global.LMCsTeam || !global.LMDmCard) return null;
     csPrep(); const all = g => LMCsTeam.clocks(g.stores.map(s => csModel(s.num))), out = g => all(g).filter(r => r.kind === "out"), O = out(n), hits = new Set(O.map(r => r.s.num)).size; if (!all(n).length) return null;
     return { grade: LMDmCard.byStores(hits, n.stores.length), why: LMDmCard.why(hits, n.stores.length, LMClock.WHAT), note: O.length ? LMCsTeam.kinds(O) : "", v: O.length,
-      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) + (n.kind === "dm" ? "" : ` at ${LMOrg.nums(g.stores.filter(s => L.some(r => r.s.num === s.num)))}`) } : null; }) : "Every GM and AGM is clocking in." };
+      tip: O.length ? LMOrg.tipLines(n, g => { const L = out(g); return L.length ? { v: L.length, t: LMCsTeam.kinds(L) + (n.kind === "dm" ? "" : ` at ${LMOrg.nums(g.stores.filter(s => L.some(r => r.s.num === s.num)))}`) } : null; }) : "Every salaried GM and AGM is clocking in." };
   }
   // the lines only Bench Plan has on a C-store's card (cstore.js), and what's under them
   function csLines(code) {

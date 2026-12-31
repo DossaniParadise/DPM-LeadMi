@@ -1,6 +1,6 @@
 /* LeadMi: how well each store clocks in and out. One small badge that says more the further you zoom in:
      a District Manager                    good, medium or poor on their card, with which stores on hover (dmcard.js)
-     a store's card                        "Clock-ins: poor", with the reasons on hover
+     a store's card                        "Team punches: poor", with the reasons on hover
      an opened store                       the same badge, and a list of who and why
      a person                              "5 of 12 not clocked"
 
@@ -85,6 +85,7 @@
   const badge = (text, tone, tip, v) => `<span class="pill ${tone} tmtip lm-habit"${v == null ? "" : ` data-rank="habit" data-rankv="${v}"`} style="text-decoration:none" tabindex="0" data-tip="${esc(tip)}">${text}</span>`;
   const WORDS = { missed: n => `${n} missed a clock-in or clock-out`, edited: n => `${n} typed in by a manager`, typed: n => `${n} with hours but no clock times`, auto: n => `${n} look${n === 1 ? "s" : ""} auto-filled` };
   const reasons = o => KINDS.filter(k => o[k]).map(k => WORDS[k](o[k]));
+  const WHO = "Everyone's shifts at the store count, managers too.";
   const RULE = `Poor is ${pct(POOR)} of shifts or more. Good is under ${pct(FAIR)}.`;
   const sum = s => s.bad ? `${s.bad} of ${s.of} shifts (${pct(s.bad / s.of)}) weren't really clocked, ${day(s.from)} to ${day(s.to)}` : `All ${s.of} shifts were clocked, ${day(s.from)} to ${day(s.to)}`;
 
@@ -93,18 +94,18 @@
   // one store
   function pill(num, opened) {
     const s = get(num), g = grade(s); if (!g) return "";
-    return badge(`Clock-ins: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"), s.of ? s.bad / s.of : null);
+    return badge(`Team punches: ${g}`, TONE[g], [sum(s) + (s.bad ? ":" : ".")].concat(reasons(s).map(x => "• " + x), past(s), WHO, RULE, g !== "good" ? "One good week brings it back to good." : fixed(s) ? "The latest week was good, so the store is back to good." : "", s.bad && !opened ? "Open the store to see who." : "").filter(Boolean).join("\n"), s.of ? s.bad / s.of : null);
   }
-  // one store's Clock-ins line on its card (dmcard.js): the same badge without the label
-  const bare = num => root.LMOrg.bare(pill(num), "Clock-ins: ");
-  // several stores together (a node from org.js), for a card's Clock-ins line (dmcard.js)
+  // one store's Team punches line on its card (dmcard.js): the same badge without the label
+  const bare = num => root.LMOrg.bare(pill(num), "Team punches: ");
+  // several stores together (a node from org.js), for a card's Team punches line (dmcard.js)
   function group(n) {
     if (!canSee() || !root.LMOrg) return null;
     const of = (L, g) => L.filter(s => gradeOf(s.num) === g).length, all = n.stores.filter(s => gradeOf(s.num)).length; if (!all) return null;
     const poor = of(n.stores, "poor"), fair = of(n.stores, "fair"), hits = poor || fair, g = poor ? "poor" : "fair";
     if (!hits) return { grade: "good", tip: "Every store with punches clocks in and out well." };
     return { grade: poor ? root.LMDmCard.byStores(poor, all) : "medium", note: `${hits} of ${all} miss ${poor ? "a lot" : "some"}`, v: hits / all,
-      why: `${poor ? root.LMDmCard.why(poor, all, "poor clock-ins") : `Medium: ${fair} of ${all} stores ${fair === 1 ? "has" : "have"} fair clock-ins.`}\n${poor ? `${pct(POOR)} of shifts or more` : `${pct(FAIR)} to ${pct(POOR)} of shifts`} were missed, typed in by a manager or auto-filled.`, tip: root.LMOrg.tipLines(n, x => {
+      why: `${poor ? root.LMDmCard.why(poor, all, "poor team punches") : `Medium: ${fair} of ${all} stores ${fair === 1 ? "has" : "have"} fair team punches.`}\n${poor ? `${pct(POOR)} of shifts or more` : `${pct(FAIR)} to ${pct(POOR)} of shifts`} were missed, typed in by a manager or auto-filled. Managers' shifts count too.`, tip: root.LMOrg.tipLines(n, x => {
       const k = of(x.stores, g); if (!k) return null; if (n.kind !== "dm") return { v: k, t: root.LMOrg.nums(x.stores.filter(s => gradeOf(s.num) === g)) };
       const s = get(x.stores[0].num); return { v: s.bad / s.of, t: `${s.bad} of ${s.of} shifts` };
     }) };
@@ -114,7 +115,7 @@
   let shown = false;
   function panel(num) {
     const s = get(num); if (!grade(s) || !s.bad) return "";
-    return `<details class="stf-sec lm-habits"${shown ? " open" : ""}><summary>Clock-ins: ${esc(sum(s))}</summary><div class="why">${esc([reasons(s).join(" · "), past(s)].filter(Boolean).join(" · "))}</div>
+    return `<details class="stf-sec lm-habits"${shown ? " open" : ""}><summary>Team punches: ${esc(sum(s))}</summary><div class="why">${esc([reasons(s).join(" · "), past(s)].filter(Boolean).join(" · "))}</div>
       ${s.people.map(p => `<div class="r"><b>${esc(nice(p.name))}</b><span class="n">${p.bad} of ${p.of} shifts, ${p.week.of ? `${p.week.bad} of ${p.week.of} in the latest week` : "none in the latest week"}</span><span class="w">${esc(reasons(p).join(", "))}</span></div>`).join("")}</details>`;
   }
   // one person's tile. Auto-filled times have a tag of their own (autofill.js), so they aren't counted here. One clean week clears it.
