@@ -172,8 +172,8 @@
      work alike. The coverage plan sits on the left and the people on the right, so neither is far down the page (stacked on a phone, plan first). No goals, open seats or hours until C-stores have rules of their own. */
   function panel(n) {
     if (root.LMGm && root.LMGm.on()) { const ids = new Map(roster(n.num).map(x => [x.row, x.id])); return root.LMGm.page(rowOf(n), jobsIn(people(n.num)), n.num, p => ids.get(p)); }   // a GM gets one short page (gmview.js)
-    const stepped = root.LMSalesWhen && root.LMSalesWhen.week();   // the next 7 days don't belong above another week
-    if (sales()) { const r = rowOf(n); return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div><div data-whenrow></div>${root.LMCForecast && !stepped ? root.LMCForecast.slot(n.num) : ""}${sales().slot("panel", [n.num])}`; }
+    if (sales()) { const r = rowOf(n);   // the week buttons sit right above the numbers they change, under the next 7 days, which stay put
+      return `<div class="org-ph"><span class="kind store">Store</span><span class="ttl">${esc(r.name)}</span><span class="sub">${esc(r.dm || "No District Manager")}</span></div>${root.LMCForecast ? root.LMCForecast.slot(n.num) : ""}<div data-whenrow></div>${sales().slot("panel", [n.num])}`; }
     const r = rowOf(n), SF = root.LeadMiStaffing; if (!SF) return "";
     SF.css(); const S = SF.csSheet(n.num);
     const src = "People, jobs and time with the company come from the HR report.";

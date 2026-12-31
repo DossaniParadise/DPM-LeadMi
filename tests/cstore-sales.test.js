@@ -197,7 +197,7 @@ test("an average week averages each weekday over its counted days only, store by
   assert.match(V.chart(t, w, ["A", "B", "C"]), /Based on 7 to 13 counted days per store between Jul 12 and Dec 19; the other days aren't loaded\. From 2 of 3 stores/);
   assert.doesNotMatch(V.chart(t, null, ["A"]), /data-cschart/, "no button until there are daily counts");
 });
-test("C-stores show transactions, and dollars only for lottery on a card, and say so when a week has no counts", async () => {
+test("C-stores show transactions, and dollars only for lottery, never on a GM's page, and say so when a week has no counts", async () => {
   const add2 = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), docs = { PQS05_2026: { store: "PQS05", days: {}, traffic: {} } };
   for (let k = 0; k < 7; k++) { docs.PQS05_2026.days[add2("2026-11-02", k).slice(5)] = { t: 300, i: 4321, lo: 50, li: 60, mc: 1, ma: 200, mf: 1, s: "" }; docs.PQS05_2026.days[add2("2026-08-03", k).slice(5)] = { i: 4321, lo: 50, li: 60, mc: 1, ma: 200, mf: 1, s: "" }; }
   const I = { cstore: { to: "2026-12-27", stores: { PQS05: { from: "2024-01-01", to: "2026-12-27" } }, yearAt: {} }, cstoreHours: { to: "2026-12-20", stores: { PQS05: { from: "2026-06-23", to: "2026-12-20" } } }, cstoreTraffic: { stores: { PQS05: { from: "2025-10-27", to: "2025-12-21" } } } };
@@ -205,9 +205,10 @@ test("C-stores show transactions, and dollars only for lottery on a card, and sa
   require("../saleswhen.js"); globalThis.LeadMiSalesIndex = I; const was = globalThis.FS; globalThis.FS = { db: 1, doc: (_, a, id) => id, getDoc: async id => ({ exists: () => !!docs[id], data: () => docs[id] }) };
   try {
     const seen = await Promise.all([["card", "2026-11-02"], ["panel", "2026-11-02"], ["card", "2026-08-03"], ["panel", "2026-08-03"]].map(([kind, mon]) => V.weekHtml(kind, ["PQS05"], I.cstore, mon, V.through(I))));
-    assert.match(seen[0], />\$770</); assert.doesNotMatch(seen[1], /\$/);
-    seen.forEach(h => assert.doesNotMatch(h.replace(">$770<", ""), /\$|\bsales\b|4,321|30,247/i));
+    assert.match(seen[0], />\$770</); assert.match(seen[1], /Lottery<\/div><div class="v">\$770</);
+    seen.forEach(h => assert.doesNotMatch(h.replaceAll(">$770<", ""), /\$|\bsales\b|4,321|30,247/i));
     assert.match(seen[0], /class="pill info tmtip"[^>]*data-rank="transactions" data-rankv="2100"[^>]*>2,100</, "a badge that sorts by the week's total"); assert.match(seen[1], /2,100/); assert.match(seen[2], /No transaction counts for this week/); assert.match(seen[3], /no count for this week/);
+    globalThis.LMGm = { on: () => true }; assert.doesNotMatch(await V.weekHtml("panel", ["PQS05"], I.cstore, "2026-11-02", V.through(I)), /\$|>Lottery</); delete globalThis.LMGm;
   } finally { globalThis.FS = was; delete globalThis.LeadMiSalesIndex; }
 });
 test("a store's card sorts by its counted days plus an average day when a day is missing, and money orders by how many more or fewer than last year", async () => {
